@@ -59,7 +59,7 @@ async function readyGrooming({ serviceAmount, prepaidAmount = 0, surcharge = 0 }
   return { async collect(amountVnd, tipVnd, expectedVersion, paidAt) {
     time = +paidAt;
     return writer.recordCashPayment(staff, String(spaId), { amountVnd, tipVnd, cashGivenVnd: amountVnd + tipVnd,
-      expectedVersion, ...(tipVnd > 0 && { tipSitterId: String(sitterId) }) });
+      expectedVersion });
   } };
 }
 
@@ -160,7 +160,7 @@ describe('FE-20 UC-89 - View Operational Reports', () => {
     expect(first.items[0].id).not.toBe(second.items[0].id);
     expect(second.nextCursor).toBeNull();
   });
-  test.each([[300000, 50000], [10000, 50000]])('UC60 actual writer: service %i and tip %i are added exactly once', async (serviceAmount, tipVnd) => {
+  test.each([[300000, 50000], [10000, 50000], [0, 50000]])('UC60 actual writer: service %i and tip %i are added exactly once', async (serviceAmount, tipVnd) => {
     const writer = await readyGrooming({ serviceAmount });
     await writer.collect(serviceAmount, tipVnd, 0, at);
     const stored = await connection.db.collection('groomingappointments').findOne({ _id: spaId });
@@ -182,6 +182,15 @@ describe('FE-20 UC-89 - View Operational Reports', () => {
       totals: { receivedVnd: 200000, tipVnd: 0 } });
     expect(await read({ from: '2026-12-02', to: '2026-12-04' })).toMatchObject({ counts: { payments: 2 },
       totals: { receivedVnd: 270000, tipVnd: 20000 } });
+  });
+  test('IT-FE22-UC60-18: legacy tip recipient and intent metadata do not affect payment report rows', async () => {
+    await insert('groomingappointments', { _id: spaId, customerId, code: 'GR-LEGACY-TIP', status: 'HANDED_BACK_PAID',
+      shopPayments: [{ paymentId: 'legacy-tip-payment', paidAt: at, method: 'VIETQR', amountVnd: 0, tipVnd: 50000 }],
+      tips: [{ tipId: 'legacy-tip', sitterId, amountVnd: 50000, paidAt: at, method: 'VIETQR', paymentId: 'legacy-tip-payment' }] });
+    await insert('paymentintents', { groomingAppointmentId: spaId, provider: 'PAYOS', providerReference: 'legacy-uc60',
+      state: 'PAID', amountVnd: 50000, billAmountVnd: 0, tipVnd: 50000, tipSitterId: sitterId });
+    expect(await read(day)).toMatchObject({ counts: { payments: 1 }, totals: { receivedVnd: 50000, tipVnd: 50000 },
+      items: [expect.objectContaining({ reference: 'GR-LEGACY-TIP', amountVnd: 50000, tipVnd: 50000 })] });
   });
   test('itemized VietQR and matching receipt are not double counted; distinct late receipt is retained', async () => {
     await insert('groomingappointments', { _id: spaId, customerId, code: 'GR-QR',

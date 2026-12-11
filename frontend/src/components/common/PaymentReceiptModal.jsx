@@ -148,6 +148,7 @@ function ReceiptSheet({ doc, paperSize }) {
                   <strong>{pay.label || METHOD_LABELS[pay.method] || pay.method}</strong>
                   <span>
                     {METHOD_LABELS[pay.method] || pay.method} · {formatDateTime(pay.paidAt)}
+                    {pay.tipVnd > 0 ? ` · Tip: ${formatMoneyVnd(pay.tipVnd)}` : ''}
                     {pay.receivedByName ? ` · Thu bởi: ${pay.receivedByName}` : ''}
                     {pay.transactionReference ? ` · Mã GD: ${pay.transactionReference}` : ''}
                     {pay.allocatedFromBasketTotalVnd
@@ -155,7 +156,10 @@ function ReceiptSheet({ doc, paperSize }) {
                       : ''}
                   </span>
                 </div>
-                <strong>{formatMoneyVnd(pay.amountVnd)}</strong>
+                <strong>
+                  {formatMoneyVnd(pay.amountVnd)}
+                  {pay.tipVnd > 0 ? ` + tip ${formatMoneyVnd(pay.tipVnd)}` : ''}
+                </strong>
               </li>
             ))}
           </ul>

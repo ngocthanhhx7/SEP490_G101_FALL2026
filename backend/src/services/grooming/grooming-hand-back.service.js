@@ -29,12 +29,16 @@ function areAllPetsFinished(doc) {
     && pets.some(pet => pet.status === 'READY' || pet.status === 'STOPPED');
 }
 
-function readySitterIds(doc) {
-  return [...new Set(
-    (doc?.pets ?? [])
-      .filter(pet => pet.status === 'READY' && pet.assignedSitterId)
-      .map(pet => String(pet.assignedSitterId))
-  )];
+function paymentWindow(doc, payable) {
+  const isHandBackWindow = doc?.status === 'CHECKED_IN' && areAllPetsFinished(doc);
+  const closed = ['CLOSED_NO_CHARGE', 'CANCELLED', 'NO_SHOW'].includes(doc?.status);
+  const isUnpaidDebt = !closed && (doc?.status === 'NOT_PAID'
+    || (Boolean(doc?.handedBackAt) && payable.remainingDueVnd > 0));
+  return { isHandBackWindow, isUnpaidDebt };
+}
+
+function canReceiveTip(doc, payable) {
+  return doc?.status !== 'HANDED_BACK_PAID' && payable.readyPetCount > 0;
 }
 
 function buildPaymentSummaryField(doc, shopPayments, tips, lastEntry) {
@@ -130,8 +134,7 @@ export function createGroomingHandBack({
     const allFinished = areAllPetsFinished(doc);
     const allHandedBack = (doc.pets ?? []).length > 0 && (doc.pets ?? []).every(pet => Boolean(pet.handedBack));
     const sitterIds = [...new Set([
-      ...(doc.pets ?? []).flatMap(pet => [pet.assignedSitterId, pet.reservedSitterId]),
-      ...(doc.tips ?? []).map(tip => tip.sitterId)
+      ...(doc.pets ?? []).flatMap(pet => [pet.assignedSitterId, pet.reservedSitterId])
     ].filter(Boolean).map(String))].filter(validId);
 
     const [users, latestIntent, refundRows, reconciliationRows] = await Promise.all([
@@ -159,14 +162,11 @@ export function createGroomingHandBack({
     ]);
 
     const userNames = new Map(users.map(u => [String(u._id), u.displayName ?? 'Người chăm sóc']));
-    const eligibleTipSitters = readySitterIds(doc).map(id => ({
-      id,
-      name: userNames.get(id) ?? 'Người chăm sóc'
-    }));
-
-    const isHandBackWindow = doc.status === 'CHECKED_IN' && allFinished;
-    const isUnpaidDebt = doc.status === 'NOT_PAID' || (Boolean(doc.handedBackAt) && payable.remainingDueVnd > 0);
+    const { isHandBackWindow, isUnpaidDebt } = paymentWindow(doc, payable);
     const canTakePayment = (isHandBackWindow || isUnpaidDebt) && payable.remainingDueVnd > 0;
+    const canTakeTipOnly = isHandBackWindow && payable.remainingDueVnd === 0 && payable.readyPetCount > 0;
+    const hasPendingVietQr = latestIntent?.state === 'PENDING'
+      && (!(latestIntent.expiresAt instanceof Date) || latestIntent.expiresAt > now());
     const canCompleteHandBack = isHandBackWindow && allHandedBack && payable.remainingDueVnd === 0;
     const canHandBackUnpaid = isHandBackWindow && allHandedBack && payable.remainingDueVnd > 0;
     const canMarkDelivered = Boolean(doc.pickup) && !doc.pickup.deliveredAt
@@ -185,6 +185,8 @@ export function createGroomingHandBack({
       allPetsFinished: allFinished,
       allPetsHandedBack: allHandedBack,
       canTakePayment,
+      canTakeTipOnly,
+      hasPendingVietQr,
       canCompleteHandBack,
       canHandBackUnpaid,
       canMarkDelivered,
@@ -218,7 +220,6 @@ export function createGroomingHandBack({
           stopReason: pet.stopReason ?? null
         };
       }),
-      eligibleTipSitters,
       shopPayments: (doc.shopPayments ?? []).map(item => ({
         paymentId: item.paymentId,
         method: item.method,
@@ -231,11 +232,10 @@ export function createGroomingHandBack({
       })),
       tips: (doc.tips ?? []).map(tip => ({
         tipId: tip.tipId,
-        sitterId: String(tip.sitterId),
-        sitterName: userNames.get(String(tip.sitterId)) ?? 'Người chăm sóc',
         amountVnd: tip.amountVnd,
         method: tip.method,
-        paidAt: tip.paidAt
+        paidAt: tip.paidAt,
+        paymentId: tip.paymentId ?? null
       })),
       activeVietQr: latestIntent ? {
         intentId: String(latestIntent._id),
@@ -244,7 +244,6 @@ export function createGroomingHandBack({
         amountVnd: latestIntent.amountVnd,
         billAmountVnd: latestIntent.billAmountVnd,
         tipVnd: latestIntent.tipVnd ?? 0,
-        tipSitterId: latestIntent.tipSitterId ? String(latestIntent.tipSitterId) : null,
         qrCode: latestIntent.qrCode ?? null,
         checkoutUrl: latestIntent.checkoutUrl ?? null,
         expiresAt: latestIntent.expiresAt ?? null,
@@ -273,24 +272,28 @@ export function createGroomingHandBack({
     };
   }
 
-  function validatePaymentPreconditions(doc, payable, { amountVnd, tipVnd, tipSitterId }) {
-    const isHandBackWindow = doc.status === 'CHECKED_IN' && areAllPetsFinished(doc);
-    const isUnpaidDebt = doc.status === 'NOT_PAID' || (Boolean(doc.handedBackAt) && payable.remainingDueVnd > 0);
+  function validatePaymentPreconditions(doc, payable, { amountVnd, tipVnd }) {
+    const { isHandBackWindow, isUnpaidDebt } = paymentWindow(doc, payable);
     if (!isHandBackWindow && !isUnpaidDebt) {
       fail('GROOMING_HAND_BACK_NOT_READY', 'Chỉ thu tiền khi tất cả thú cưng trong lịch đã kết thúc.', 409);
     }
-    if (payable.remainingDueVnd === 0) {
-      fail('GROOMING_ALREADY_PAID', 'Lịch hẹn này đã thu đủ tiền.', 409);
+    if (tipVnd > 0 && !canReceiveTip(doc, payable)) {
+      const message = doc.status === 'HANDED_BACK_PAID'
+        ? 'Lịch đã trả thú và đóng chỉ được thu nợ, không nhận thêm tip.'
+        : 'Chỉ nhận tip khi có bé đã hoàn tất dịch vụ (Ready).';
+      fail('VALIDATION_FAILED', message, 422, { field: 'tipVnd' });
     }
-    const billAmountVnd = amountVnd !== undefined ? amountVnd : payable.remainingDueVnd;
-    if (billAmountVnd <= 0 || billAmountVnd > payable.remainingDueVnd) {
-      fail('VALIDATION_FAILED', 'Số tiền thu phải lớn hơn 0 và không vượt quá số tiền còn phải thu.', 422, { field: 'amountVnd' });
-    }
-    if (tipVnd > 0) {
-      const validSitters = readySitterIds(doc);
-      if (!validSitters.length || !validSitters.includes(tipSitterId)) {
-        fail('VALIDATION_FAILED', 'Người nhận tip phải là người chăm sóc đã hoàn tất dịch vụ cho bé.', 422, { field: 'tipSitterId' });
+    const billAmountVnd = amountVnd ?? payable.remainingDueVnd;
+    if (payable.remainingDueVnd > 0) {
+      if (billAmountVnd <= 0 || billAmountVnd > payable.remainingDueVnd) {
+        fail('VALIDATION_FAILED', 'Số tiền thu phải lớn hơn 0 và không vượt quá số tiền còn phải thu.', 422, { field: 'amountVnd' });
       }
+    } else {
+      if (tipVnd === 0) fail('GROOMING_ALREADY_PAID', 'Lịch hẹn này đã thu đủ tiền.', 409);
+      if (billAmountVnd > 0) {
+        fail('VALIDATION_FAILED', 'Lịch đã trả đủ, số tiền thu cho lịch phải bằng 0.', 422, { field: 'amountVnd' });
+      }
+      if (!isHandBackWindow) fail('GROOMING_ALREADY_PAID', 'Lịch hẹn này đã thu đủ tiền.', 409);
     }
     return { billAmountVnd, isUnpaidDebt };
   }
@@ -340,7 +343,6 @@ export function createGroomingHandBack({
       const newTip = input.tipVnd > 0
         ? {
           tipId: `tip:${paymentId}`,
-          sitterId: oid(input.tipSitterId),
           amountVnd: input.tipVnd,
           method: 'CASH',
           paidAt: at,
@@ -354,9 +356,10 @@ export function createGroomingHandBack({
       const nextPayable = calculateGroomingPayable(nextDoc);
       const paymentSummary = buildPaymentSummaryField(doc, nextShopPayments, nextTips, newShopPayment);
 
-      const statusUpdate = doc.status === 'NOT_PAID' && nextPayable.remainingDueVnd === 0
+      const isDebtStatus = ['NOT_PAID', 'HANDED_BACK_PAID'].includes(doc.status);
+      const statusUpdate = isDebtStatus && nextPayable.remainingDueVnd === 0
         ? { status: 'HANDED_BACK_PAID', outstandingAmountVnd: 0 }
-        : (doc.status === 'NOT_PAID' ? { outstandingAmountVnd: nextPayable.remainingDueVnd } : {});
+        : (isDebtStatus ? { outstandingAmountVnd: nextPayable.remainingDueVnd } : {});
 
       const changed = await col('groomingappointments').updateOne(
         { _id: doc._id, version: doc.version ?? 0 },
@@ -407,7 +410,7 @@ export function createGroomingHandBack({
         payable: nextPayable,
         version: (doc.version ?? 0) + 1,
         messageCode: 'MSG139',
-        message: 'Đã ghi nhận thanh toán.'
+        message: `Đã ghi nhận thanh toán ${totalRequiredCash.toLocaleString('vi-VN')} đ. Có thể trả thú.`
       };
     });
   }
@@ -419,8 +422,11 @@ export function createGroomingHandBack({
     }
     assertStaffRole(actor);
 
+    // Read the appointment before looking up the key so a concurrent retry sees
+    // its committed intent before checking the version advanced by that request.
+    const doc = await loadDoc(appointmentId);
     const existing = await col('paymentintents').findOne({
-      groomingAppointmentId: validId(appointmentId) ? oid(appointmentId) : null,
+      groomingAppointmentId: doc._id,
       kind: 'GROOMING_PAYMENT',
       idempotencyKey
     });
@@ -432,14 +438,12 @@ export function createGroomingHandBack({
         amountVnd: existing.amountVnd,
         billAmountVnd: existing.billAmountVnd,
         tipVnd: existing.tipVnd ?? 0,
-        tipSitterId: existing.tipSitterId ? String(existing.tipSitterId) : null,
         qrCode: existing.qrCode ?? null,
         checkoutUrl: existing.checkoutUrl ?? null,
         expiresAt: existing.expiresAt ?? null
       };
     }
 
-    const doc = await loadDoc(appointmentId);
     assertVersion(doc, input.expectedVersion);
     const payable = calculateGroomingPayable(doc);
     if (!payable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
@@ -476,11 +480,6 @@ export function createGroomingHandBack({
     return unit.run(async session => {
       await authorizeStaff(actor, session);
       const fresh = await loadDoc(appointmentId, session);
-      const freshPayable = calculateGroomingPayable(fresh);
-      if (!freshPayable.valid || freshPayable.remainingDueVnd < billAmountVnd) {
-        fail('GROOMING_ALREADY_PAID', 'Số tiền cần thu của lịch hẹn đã thay đổi.', 409);
-      }
-
       const duplicate = await col('paymentintents').findOne(
         { groomingAppointmentId: fresh._id, kind: 'GROOMING_PAYMENT', idempotencyKey },
         { session }
@@ -493,12 +492,25 @@ export function createGroomingHandBack({
           amountVnd: duplicate.amountVnd,
           billAmountVnd: duplicate.billAmountVnd,
           tipVnd: duplicate.tipVnd ?? 0,
-          tipSitterId: duplicate.tipSitterId ? String(duplicate.tipSitterId) : null,
           qrCode: duplicate.qrCode ?? null,
           checkoutUrl: duplicate.checkoutUrl ?? null,
           expiresAt: duplicate.expiresAt ?? null
         };
       }
+
+      assertVersion(fresh, input.expectedVersion);
+      const freshPayable = calculateGroomingPayable(fresh);
+      if (!freshPayable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
+      validatePaymentPreconditions(fresh, freshPayable, { amountVnd: billAmountVnd, tipVnd: input.tipVnd });
+
+      // Contend with closing/cash/webhook writes on the same appointment, including
+      // when another Staff actor closes it after this transaction's snapshot read.
+      const guarded = await col('groomingappointments').updateOne(
+        { _id: fresh._id, version: fresh.version ?? 0, status: fresh.status },
+        { $inc: { version: 1 } },
+        { session }
+      );
+      if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
 
       // Cancel older PENDING intents for this appointment before inserting the fresh one.
       await col('paymentintents').updateMany(
@@ -522,7 +534,6 @@ export function createGroomingHandBack({
         amountVnd: totalChargeVnd,
         billAmountVnd,
         tipVnd: input.tipVnd,
-        tipSitterId: input.tipSitterId ? oid(input.tipSitterId) : null,
         currency: 'VND',
         state: 'PENDING',
         idempotencyKey,
@@ -535,10 +546,10 @@ export function createGroomingHandBack({
         intentId: String(intentId),
         orderCode: String(orderCode),
         state: 'PENDING',
+        version: (fresh.version ?? 0) + 1,
         amountVnd: totalChargeVnd,
         billAmountVnd,
         tipVnd: input.tipVnd,
-        tipSitterId: input.tipSitterId ?? null,
         qrCode: providerLink.qrCode ?? null,
         checkoutUrl: providerLink.checkoutUrl ?? null,
         expiresAt: expiresAt.toISOString()
@@ -547,6 +558,9 @@ export function createGroomingHandBack({
   }
 
   function lateVietQrRefundReason(reason) {
+    if (reason === 'APPOINTMENT_CLOSED') {
+      return 'Lịch spa đã đóng trước khi tiền VietQR về. Kế toán hoàn đủ khoản đã nhận.';
+    }
     if (reason === 'INTENT_CANCELLED_CASH_PAID' || reason === 'APPOINTMENT_ALREADY_PAID') {
       return 'Lịch spa đã thu tiền mặt. Kế toán hoàn đủ khoản VietQR đã nhận cho mã cũ.';
     }
@@ -562,13 +576,15 @@ export function createGroomingHandBack({
     return 'Khoản VietQR nhận được không còn khớp với lịch spa. Kế toán hoàn đủ khoản đã nhận.';
   }
 
-  function resolveReconciliationReason(intent, decision, payable, at) {
+  function resolveReconciliationReason(intent, decision, payable, at, canReceivePayment) {
     if (intent.state === 'PAID') return 'INTENT_ALREADY_PAID';
     if (intent.state === 'CANCELLED') {
+      if (intent.cancelReason === 'APPOINTMENT_CLOSED') return 'APPOINTMENT_CLOSED';
       return intent.cancelReason === 'CASH_PAYMENT_RECORDED'
         ? 'INTENT_CANCELLED_CASH_PAID'
         : 'INTENT_CANCELLED_REPLACED';
     }
+    if (!canReceivePayment) return 'APPOINTMENT_CLOSED';
     if (intent.state === 'EXPIRED' || (intent.expiresAt instanceof Date && at >= intent.expiresAt)) {
       return 'INTENT_EXPIRED';
     }
@@ -640,18 +656,16 @@ export function createGroomingHandBack({
       const refundKey = pairHash ? `grooming-vietqr-refund:${pairHash}` : null;
 
       if (reference) {
-        const [existingOnAppointment, existingReconcilePayment, existingLateCommand, existingRefund] = await Promise.all([
-          col('groomingappointments').findOne(
-            { _id: intent.groomingAppointmentId, 'shopPayments.providerTransactionReference': reference },
-            { session, projection: { _id: 1 } }
-          ),
-          col('payments').findOne(
-            { groomingAppointmentId: intent.groomingAppointmentId, provider: 'PAYOS', providerTransactionReference: reference },
-            { session, projection: { _id: 1 } }
-          ),
-          commands.exists({ _id: transactionKey }).session(session),
-          col('refunds').findOne({ _id: refundKey }, { session, projection: { _id: 1 } })
-        ]);
+        const existingOnAppointment = await col('groomingappointments').findOne(
+          { _id: intent.groomingAppointmentId, 'shopPayments.providerTransactionReference': reference },
+          { session, projection: { _id: 1 } }
+        );
+        const existingReconcilePayment = await col('payments').findOne(
+          { groomingAppointmentId: intent.groomingAppointmentId, provider: 'PAYOS', providerTransactionReference: reference },
+          { session, projection: { _id: 1 } }
+        );
+        const existingLateCommand = await commands.exists({ _id: transactionKey }).session(session);
+        const existingRefund = await col('refunds').findOne({ _id: refundKey }, { session, projection: { _id: 1 } });
         if (existingOnAppointment || existingReconcilePayment || existingLateCommand || existingRefund) {
           const result = { status: 'DUPLICATE' };
           await commands.create([{ _id: key, fingerprint, result, createdAt: at }], { session });
@@ -669,9 +683,15 @@ export function createGroomingHandBack({
         && intent.providerReference === receipt.providerOrderCode
         && (!intent.paymentLinkId || !receipt.providerPaymentLinkId || intent.paymentLinkId === receipt.providerPaymentLinkId);
 
+      const { isHandBackWindow, isUnpaidDebt } = paymentWindow(doc, payable);
+      const canReceivePayment = (intent.billAmountVnd > 0
+        ? isHandBackWindow || isUnpaidDebt
+        : isHandBackWindow && payable.readyPetCount > 0)
+        && (!(intent.tipVnd > 0) || canReceiveTip(doc, payable));
       const validPreconditions = decision.type === 'MARK_PAID'
         && validMoneyReceipt
         && doc && payable.valid
+        && canReceivePayment
         && intent.state === 'PENDING'
         && intent.version === decision.expectedIntentVersion
         && intent.amountVnd === receipt.amountVnd
@@ -679,7 +699,7 @@ export function createGroomingHandBack({
         && payable.remainingDueVnd >= intent.billAmountVnd;
 
       if (!validPreconditions) {
-        const reason = resolveReconciliationReason(intent, decision, payable, at);
+        const reason = resolveReconciliationReason(intent, decision, payable, at, canReceivePayment);
         const result = { status: 'RECONCILIATION_REQUIRED', reason };
 
         if (validMoneyReceipt) {
@@ -772,10 +792,10 @@ export function createGroomingHandBack({
       const nextShopPayments = [...existingShopPayments, newShopPayment];
 
       const existingTips = Array.isArray(doc.tips) ? doc.tips : [];
-      const newTip = tipVnd > 0 && intent.tipSitterId
+      const newTip = tipVnd > 0
         ? {
           tipId: `tip:${paymentId}`,
-          sitterId: intent.tipSitterId,
+          ...(intent.tipSitterId ? { sitterId: intent.tipSitterId } : {}),
           amountVnd: tipVnd,
           method: 'VIETQR',
           paidAt: at,
@@ -789,9 +809,10 @@ export function createGroomingHandBack({
       const nextPayable = calculateGroomingPayable(nextDoc);
       const paymentSummary = buildPaymentSummaryField(doc, nextShopPayments, nextTips, newShopPayment);
 
-      const statusUpdate = doc.status === 'NOT_PAID' && nextPayable.remainingDueVnd === 0
+      const isDebtStatus = ['NOT_PAID', 'HANDED_BACK_PAID'].includes(doc.status);
+      const statusUpdate = isDebtStatus && nextPayable.remainingDueVnd === 0
         ? { status: 'HANDED_BACK_PAID', outstandingAmountVnd: 0 }
-        : (doc.status === 'NOT_PAID' ? { outstandingAmountVnd: nextPayable.remainingDueVnd } : {});
+        : (isDebtStatus ? { outstandingAmountVnd: nextPayable.remainingDueVnd } : {});
 
       const appChanged = await col('groomingappointments').updateOne(
         { _id: doc._id, version: doc.version ?? 0 },
@@ -869,6 +890,14 @@ export function createGroomingHandBack({
     return { allHandedBack, setFields };
   }
 
+  async function cancelPendingVietQrOnClose(doc, at, session) {
+    await col('paymentintents').updateMany(
+      { groomingAppointmentId: doc._id, kind: 'GROOMING_PAYMENT', state: 'PENDING' },
+      { $set: { state: 'CANCELLED', cancelledAt: at, cancelReason: 'APPOINTMENT_CLOSED' }, $inc: { version: 1 } },
+      { session }
+    );
+  }
+
   async function completeHandBack(actor, appointmentId, body) {
     const input = groomingCompleteHandBackInput(body);
     return unit.run(async session => {
@@ -891,6 +920,7 @@ export function createGroomingHandBack({
       }
 
       const nextStatus = payable.readyPetCount === 0 ? 'CLOSED_NO_CHARGE' : 'HANDED_BACK_PAID';
+      await cancelPendingVietQrOnClose(doc, at, session);
       const changed = await col('groomingappointments').updateOne(
         { _id: doc._id, status: 'CHECKED_IN', version: doc.version ?? 0 },
         {
@@ -941,6 +971,7 @@ export function createGroomingHandBack({
         fail('GROOMING_PETS_NOT_HANDED_BACK', 'Vui lòng đánh dấu đã trả đủ tất cả thú cưng trước khi ghi nợ.', 409);
       }
 
+      await cancelPendingVietQrOnClose(doc, at, session);
       const changed = await col('groomingappointments').updateOne(
         { _id: doc._id, status: 'CHECKED_IN', version: doc.version ?? 0 },
         {

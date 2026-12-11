@@ -1049,6 +1049,7 @@
 
 /* UC-60 Grooming Pick-up and Payment (R3 22.2.2) */
 .staff-grooming__handback {
+  font-family: var(--pwc-font-body);
   display: grid;
   gap: 1rem;
   margin-top: 1rem;

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { jest, test, expect } from '@jest/globals';
 import { StaffGroomingHandBackPanel } from '../../src/pages/staff/StaffGroomingHandBackPanel.jsx';
@@ -14,6 +12,11 @@ const appId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const petReadyId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const petStoppedId = 'cccccccccccccccccccccccc';
 const sitterId = '111111111111111111111111';
+
+function expectDescribedBy(control, description) {
+  expect(description.id).not.toBe('');
+  expect((control.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(description.id);
+}
 
 function buildSummary(overrides = {}) {
   return {
@@ -79,7 +82,8 @@ function buildSummary(overrides = {}) {
         stopReason: 'Bé hoảng sợ khi sấy'
       }
     ],
-    eligibleTipSitters: [{ id: sitterId, name: 'Nguyễn Đức Anh' }],
+    canTakeTipOnly: false,
+    hasPendingVietQr: false,
     shopPayments: [],
     tips: [],
     activeVietQr: null,
@@ -102,14 +106,14 @@ test('UC-60 StaffGroomingHandBackPanel computes cash change, records tip + payme
     },
     pets: buildSummary().pets.map(p => ({ ...p, handedBack: true })),
     shopPayments: [{ paymentId: 'p1', method: 'CASH', amountVnd: 130000, tipVnd: 20000, changeVnd: 50000, paidAt: '2026-12-03T11:00:00Z' }],
-    tips: [{ tipId: 't1', sitterId, sitterName: 'Nguyễn Đức Anh', amountVnd: 20000, method: 'CASH', paidAt: '2026-12-03T11:00:00Z' }]
+    tips: [{ tipId: 't1', amountVnd: 20000, method: 'CASH', paidAt: '2026-12-03T11:00:00Z' }]
   });
 
   const api = {
     handBackSummary: jest.fn()
       .mockResolvedValueOnce(buildSummary())
       .mockResolvedValue(paidSummary),
-    recordCashPayment: jest.fn().mockResolvedValue({ changeVnd: 50000, messageCode: 'MSG139' }),
+    recordCashPayment: jest.fn().mockResolvedValue({ changeVnd: 50000, amountVnd: 130000, tipVnd: 20000, messageCode: 'MSG139' }),
     markPetHandedBack: jest.fn().mockResolvedValue({ handedBack: true }),
     completeHandBack: jest.fn().mockResolvedValue({ status: 'HANDED_BACK_PAID', messageCode: 'MSG140' })
   };
@@ -125,7 +129,7 @@ test('UC-60 StaffGroomingHandBackPanel computes cash change, records tip + payme
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 
   // Enter tip 20,000 and cash given 200,000 -> total 150,000, change 50,000.
-  fireEvent.change(screen.getByLabelText(/Tip cho người chăm sóc/), { target: { value: '20000' } });
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '20000' } });
   fireEvent.change(screen.getByLabelText(/Khách đưa/), { target: { value: '200000' } });
   expect(screen.getByText('50.000 đ')).toBeVisible();
 
@@ -135,9 +139,8 @@ test('UC-60 StaffGroomingHandBackPanel computes cash change, records tip + payme
     amountVnd: 130000,
     cashGivenVnd: 200000,
     tipVnd: 20000,
-    tipSitterId: sitterId
   }));
-  expect(onUpdated).toHaveBeenCalledWith(expect.stringContaining('Đã ghi nhận thanh toán.'));
+  expect(onUpdated).toHaveBeenCalledWith('Đã ghi nhận thanh toán 150.000 đ. Có thể trả thú. Tiền thối lại: 50.000 đ.');
 
   // Now complete hand-back once paid & all pets handed back.
   const closeBtn = await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
@@ -207,7 +210,6 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
       amountVnd: 150000,
       billAmountVnd: 130000,
       tipVnd: 20000,
-      tipSitterId: sitterId,
       qrCode: '00020101021238570010A000000727012700069704220113691020188854061500006304ABCD',
       checkoutUrl: 'https://pay.payos.vn/web/demo6910201888',
       expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
@@ -218,7 +220,7 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
     handBackSummary: jest.fn().mockResolvedValue(qrWithTipSummary),
     createVietQrPayment: jest.fn().mockResolvedValue({
       intentId: 'intent-2', orderCode: '6910201999', state: 'PENDING',
-      amountVnd: 160000, billAmountVnd: 130000, tipVnd: 30000, tipSitterId: sitterId
+      amountVnd: 160000, billAmountVnd: 130000, tipVnd: 30000
     })
   };
 
@@ -227,13 +229,13 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
   );
 
   // Initial load hydrates Tip = 20000 from the existing PENDING VietQR -> QR shows 150.000 đ (gồm tip 20.000 đ) and QR image is visible immediately.
-  expect(await screen.findByLabelText(/Tip cho người chăm sóc/)).toHaveValue('20000');
+  expect(await screen.findByLabelText(/Tip \(/)).toHaveValue('20000');
   fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
   expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
   expect(screen.getByText(/Số tiền thanh toán: 150\.000 đ \(gồm tip 20\.000 đ\)/)).toBeVisible();
 
   // Change Tip to 30000 -> old QR image & link MUST hide immediately; staff must regenerate for 160.000 đ.
-  fireEvent.change(screen.getByLabelText(/Tip cho người chăm sóc/), { target: { value: '30000' } });
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '30000' } });
   expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).toBeNull();
   expect(screen.getByRole('status')).toHaveTextContent(/Không dùng mã cũ/);
@@ -241,7 +243,7 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
   fireEvent.click(screen.getByRole('button', { name: /Tạo lại mã mới \(160\.000 đ\)/ }));
   await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(
     appId,
-    { expectedVersion: 3, amountVnd: 130000, tipVnd: 30000, tipSitterId: sitterId },
+    { expectedVersion: 3, amountVnd: 130000, tipVnd: 30000 },
     expect.any(String)
   ));
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
@@ -279,43 +281,264 @@ test('UC-60 PR696 [P1]: shows clear Vietnamese notice when late VietQR payment f
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
-test('UC-60 PR696 [P3]: tip recipient select stays a real labelled select without native/custom arrows and preserves focus', async () => {
-  const secondSitterId = '222222222222222222222222';
+test('UC-60 PR696 [P3]: tip remains labelled and focusable without any recipient selector', async () => {
+  const api = { handBackSummary: jest.fn().mockResolvedValue(buildSummary()) };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  const input = await screen.findByLabelText('Tip (không bắt buộc, không tính vào nợ)');
+  input.focus();
+  expect(input).toHaveFocus();
+  fireEvent.change(input, { target: { value: '20000' } });
+  expect(input).toHaveValue('20000');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByLabelText('Người chăm sóc nhận tip')).toBeNull();
+});
+
+function tipOnlySummary(overrides = {}) {
+  return buildSummary({
+    createdChannel: 'COUNTER',
+    canTakePayment: false,
+    canTakeTipOnly: true,
+    canCompleteHandBack: true,
+    allPetsHandedBack: true,
+    payable: { ...buildSummary().payable, prepaidAppliedVnd: 130000, remainingDueVnd: 0 },
+    ...overrides
+  });
+}
+
+test.each(['CASH', 'VIETQR'])('UC-60 legacy HANDED_BACK_PAID debt permits %s collection without showing or sending a stale tip', async method => {
+  const summary = buildSummary({
+    status: 'HANDED_BACK_PAID',
+    handedBackAt: '2026-12-11T03:00:00.000Z',
+    allPetsHandedBack: true,
+    canTakePayment: true,
+    activeVietQr: {
+      state: 'PENDING', amountVnd: 150000, billAmountVnd: 130000, tipVnd: 20000,
+      expiresAt: new Date(Date.now() + 600000).toISOString()
+    }
+  });
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(summary),
+    recordCashPayment: jest.fn().mockResolvedValue({ amountVnd: 130000, tipVnd: 0, changeVnd: 0 }),
+    createVietQrPayment: jest.fn().mockResolvedValue({ state: 'PENDING' })
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  expect(await screen.findByLabelText(/Số tiền thu cho lịch/)).toHaveValue('130000');
+  expect(screen.getByLabelText(/Khách đưa/)).toBeVisible();
+  expect(screen.queryByLabelText(/Tip \(/)).toBeNull();
+  if (method === 'CASH') {
+    fireEvent.change(screen.getByLabelText(/Khách đưa/), { target: { value: '130000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' }));
+    await waitFor(() => expect(api.recordCashPayment).toHaveBeenCalledWith(appId, {
+      expectedVersion: 3, amountVnd: 130000, cashGivenVnd: 130000, tipVnd: 0
+    }));
+  } else {
+    fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo lại mã mới \(130\.000 đ\)/ }));
+    await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(appId, {
+      expectedVersion: 3, amountVnd: 130000, tipVnd: 0
+    }, expect.any(String)));
+  }
+});
+
+test('UC-60 tip-only cash keeps bill read-only at zero, requires tip, sends no recipient and includes amount in MSG139', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(tipOnlySummary()),
+    recordCashPayment: jest.fn().mockResolvedValue({ amountVnd: 0, tipVnd: 50000, changeVnd: 0 })
+  };
+  const onUpdated = jest.fn();
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={onUpdated} />);
+  const bill = await screen.findByLabelText(/Số tiền thu cho lịch/);
+  expect(bill).toHaveValue('0');
+  expect(bill).toHaveAttribute('type', 'text');
+  expect(bill).toHaveAttribute('inputmode', 'numeric');
+  expect(bill).toHaveAttribute('readonly');
+  const tipOnlyHint = screen.getByText(/Lịch đã trả đủ — chỉ thu tip nếu khách muốn/);
+  expect(tipOnlyHint).toBeVisible();
+  expectDescribedBy(bill, tipOnlyHint);
+  expectDescribedBy(screen.getByLabelText(/Tip \(/), tipOnlyHint);
+  expectDescribedBy(screen.getByLabelText(/Khách đưa/), tipOnlyHint);
+  const submit = screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '50000' } });
+  fireEvent.change(screen.getByLabelText(/Khách đưa/), { target: { value: '50000' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.recordCashPayment).toHaveBeenCalledWith(appId, {
+    expectedVersion: 3, amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000
+  }));
+  expect(api.recordCashPayment.mock.calls[0][1]).not.toHaveProperty('tipSitterId');
+  await waitFor(() => expect(onUpdated).toHaveBeenCalledWith('Đã ghi nhận thanh toán 50.000 đ. Có thể trả thú.'));
+});
+
+test('UC-60 tip-only VietQR disables zero-tip creation and sends only tip with zero bill', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(tipOnlySummary()),
+    createVietQrPayment: jest.fn().mockResolvedValue({ state: 'PENDING' })
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+  expect(screen.getByRole('button', { name: /Tạo mã VietQR/ })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '50000' } });
+  fireEvent.click(screen.getByRole('button', { name: /Tạo mã VietQR/ }));
+  await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(appId, {
+    expectedVersion: 3, amountVnd: 0, tipVnd: 50000
+  }, expect.any(String)));
+});
+
+test('UC-60 X1: debt cannot submit zero bill with tip through cash or VietQR', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+    recordCashPayment: jest.fn(), createVietQrPayment: jest.fn()
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  const bill = await screen.findByLabelText(/Số tiền thu cho lịch/);
+  expect(bill).toHaveAttribute('type', 'text');
+  expect(bill).toHaveAttribute('inputmode', 'numeric');
+  fireEvent.change(bill, { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '50000' } });
+  const validation = screen.getByText('Lịch còn nợ — số tiền thu cho lịch phải lớn hơn 0 (tip đi kèm lần thu này)');
+  expect(validation).toBeVisible();
+  expectDescribedBy(bill, validation);
+  expectDescribedBy(screen.getByLabelText(/Tip \(/), validation);
+  expectDescribedBy(screen.getByLabelText(/Khách đưa/), validation);
+  const cashSubmit = screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' });
+  expect(cashSubmit).toBeDisabled();
+  fireEvent.click(cashSubmit);
+  fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+  const createQr = screen.getByRole('button', { name: /Tạo mã VietQR/ });
+  expect(createQr).toBeDisabled();
+  fireEvent.click(createQr);
+  expect(api.recordCashPayment).not.toHaveBeenCalled();
+  expect(api.createVietQrPayment).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['100.000', '200.000', 'CASH'],
+  ['100,000', '200,000', 'CASH'],
+  ['100000', '200000', 'CASH'],
+  ['100.000', '200.000', 'VIETQR'],
+  ['100,000', '200,000', 'VIETQR'],
+  ['100000', '200000', 'VIETQR']
+])('UC-60 normalizes bill/tip %s and cash %s consistently for %s without changing integer VND', async (amountText, cashText, method) => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+    recordCashPayment: jest.fn().mockResolvedValue({ amountVnd: 100000, tipVnd: 100000, changeVnd: 0 }),
+    createVietQrPayment: jest.fn().mockResolvedValue({ state: 'PENDING' })
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  const bill = await screen.findByLabelText(/Số tiền thu cho lịch/);
+  expect(bill).toHaveAttribute('type', 'text');
+  expect(bill).toHaveAttribute('inputmode', 'numeric');
+  fireEvent.change(bill, { target: { value: amountText } });
+  fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: amountText } });
+  fireEvent.change(screen.getByLabelText(/Khách đưa/), { target: { value: cashText } });
+  expect(screen.getByText('Tổng cần thu (gồm tip):')).toHaveTextContent('200.000 đ');
+  if (method === 'CASH') {
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' }));
+    await waitFor(() => expect(api.recordCashPayment).toHaveBeenCalledWith(appId, {
+      expectedVersion: 3, amountVnd: 100000, tipVnd: 100000, cashGivenVnd: 200000
+    }));
+  } else {
+    fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo mã VietQR \(200\.000 đ, gồm tip 100\.000 đ\)/ }));
+    await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(appId, {
+      expectedVersion: 3, amountVnd: 100000, tipVnd: 100000
+    }, expect.any(String)));
+  }
+});
+
+test('UC-60 over-due amount stays unclamped, explains the maximum accessibly and disables both payment methods', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+    recordCashPayment: jest.fn(), createVietQrPayment: jest.fn()
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  const bill = await screen.findByLabelText(/Số tiền thu cho lịch/);
+  fireEvent.change(bill, { target: { value: '130.001' } });
+  expect(bill).toHaveValue('130.001');
+  const validation = screen.getByText('Không vượt quá 130.000 đ');
+  expect(validation).toBeVisible();
+  expectDescribedBy(bill, validation);
+  expectDescribedBy(screen.getByLabelText(/Tip \(/), validation);
+  expectDescribedBy(screen.getByLabelText(/Khách đưa/), validation);
+  const cashSubmit = screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' });
+  expect(cashSubmit).toBeDisabled();
+  fireEvent.click(cashSubmit);
+  fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+  const createQr = screen.getByRole('button', { name: /Tạo mã VietQR/ });
+  expect(createQr).toBeDisabled();
+  fireEvent.click(createQr);
+  expect(api.recordCashPayment).not.toHaveBeenCalled();
+  expect(api.createVietQrPayment).not.toHaveBeenCalled();
+  fireEvent.change(bill, { target: { value: '100.000' } });
+  expect(screen.queryByText('Không vượt quá 130.000 đ')).toBeNull();
+  expect(screen.getByRole('button', { name: /Tạo mã VietQR/ })).toBeEnabled();
+});
+
+test('UC-60 X2: pending VietQR disables both close actions and confirmation already open', async () => {
+  const initial = buildSummary({
+    allPetsHandedBack: true, canCompleteHandBack: true,
+    activeVietQr: {
+      state: 'PENDING', amountVnd: 130000, billAmountVnd: 130000, tipVnd: 0, qrCode: 'test-qr',
+      expiresAt: new Date(Date.now() + 600000).toISOString()
+    }
+  });
+  const api = { handBackSummary: jest.fn().mockResolvedValue(initial), handBackUnpaid: jest.fn(), completeHandBack: jest.fn() };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Trả thú, ghi nợ' }));
+  expect(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ })).toBeEnabled();
+  fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+  // The same appointment is refreshed while the debt form is open.
+  api.handBackSummary.mockResolvedValue({ ...initial, hasPendingVietQr: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thanh toán' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Trả thú, ghi nợ' })).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ })).toBeDisabled();
+  expect(screen.getByText(/Còn mã VietQR đang chờ/)).toBeVisible();
+  expect(api.handBackUnpaid).not.toHaveBeenCalled();
+  expect(api.completeHandBack).not.toHaveBeenCalled();
+});
+
+test('UC-60 X4: cash sends expectedVersion and disables double submission while busy', async () => {
+  let finish;
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+    recordCashPayment: jest.fn().mockReturnValue(new Promise(resolve => { finish = resolve; }))
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  fireEvent.change(await screen.findByLabelText(/Khách đưa/), { target: { value: '130000' } });
+  const submit = screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' });
+  fireEvent.click(submit);
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(api.recordCashPayment).toHaveBeenCalledTimes(1);
+  expect(api.recordCashPayment).toHaveBeenCalledWith(appId, {
+    expectedVersion: 3, amountVnd: 130000, tipVnd: 0, cashGivenVnd: 130000
+  });
+  finish({ amountVnd: 130000, tipVnd: 0, changeVnd: 0 });
+  await waitFor(() => expect(submit).toBeEnabled());
+});
+
+test('UC-60 X2: tip-only pending QR blocks an otherwise eligible paid hand-back', async () => {
+  const api = {
+    handBackSummary: jest.fn().mockResolvedValue(tipOnlySummary({ hasPendingVietQr: true })),
+    completeHandBack: jest.fn()
+  };
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  const close = await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+  expect(close).toBeDisabled();
+  fireEvent.click(close);
+  expect(api.completeHandBack).not.toHaveBeenCalled();
+});
+
+test('UC-60 paid VietQR confirmation displays MSG139 with the total including tip', async () => {
   const api = {
     handBackSummary: jest.fn().mockResolvedValue(buildSummary({
-      eligibleTipSitters: [
-        { id: sitterId, name: 'Lan Hương' },
-        { id: secondSitterId, name: 'Minh Khôi' }
-      ]
+      activeVietQr: { state: 'PAID', amountVnd: 150000, billAmountVnd: 130000, tipVnd: 20000 }
     }))
   };
-
-  const { container } = render(
-    <StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
-  );
-
-  fireEvent.change(await screen.findByLabelText(/Tip cho người chăm sóc/), { target: { value: '20000' } });
-  const select = screen.getByLabelText('Người chăm sóc nhận tip');
-  expect(select.tagName).toBe('SELECT');
-  expect(select.closest('.staff-grooming__pay-fields')).not.toBeNull();
-  select.focus();
-  expect(document.activeElement).toBe(select);
-  fireEvent.change(select, { target: { value: secondSitterId } });
-  expect(select).toHaveValue(secondSitterId);
-
-  const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/staff/staff-grooming-resolution.css'), 'utf8');
-  const selectRule = css.match(/\.staff-grooming__pay-fields\s+select\s*\{([^}]*)\}/);
-  expect(selectRule).not.toBeNull();
-  const declarations = selectRule[1];
-  expect(declarations).toMatch(/\bappearance\s*:\s*none\b/);
-  expect(declarations).toMatch(/-webkit-appearance\s*:\s*none\b/);
-  expect(declarations).toMatch(/-moz-appearance\s*:\s*none\b/);
-  expect(declarations).toMatch(/\bbackground-image\s*:\s*none\b/);
-  expect(declarations).not.toMatch(/url\s*\(|linear-gradient|conic-gradient|data:image/i);
-  expect(css).toMatch(/\.staff-grooming__pay-fields\s+select::-ms-expand\s*\{[^}]*display\s*:\s*none/i);
-  expect(css).toMatch(/\.staff-grooming__pay-fields\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
-  expect(css).not.toMatch(/\.staff-grooming__pay-fields[^}]*select\s*::(?:before|after)/i);
-  expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+  render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+  expect(screen.getByText('Đã ghi nhận thanh toán 150.000 đ. Có thể trả thú.')).toBeVisible();
 });
 
 test('ST3-25 (ST-GRM-10): unpaid hand-back confirmation displays MSG161 with remaining unpaid amount and uses noValidate with inline MSG01', async () => {
@@ -353,7 +576,6 @@ test('IT-N21 (IT-FE22-UC60-05): failed activeVietQr auto-opens VietQR tab with v
       amountVnd: 130000,
       billAmountVnd: 130000,
       tipVnd: 0,
-      tipSitterId: null,
       qrCode: null,
       checkoutUrl: null,
       expiresAt: null,
@@ -368,7 +590,6 @@ test('IT-N21 (IT-FE22-UC60-05): failed activeVietQr auto-opens VietQR tab with v
       amountVnd: 130000,
       billAmountVnd: 130000,
       tipVnd: 0,
-      tipSitterId: null,
       qrCode: '00020101021238570010A000000727012700069704220113691020188854061300006304ABCD',
       checkoutUrl: 'https://pay.payos.vn/web/demo6910201888',
       expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
@@ -413,7 +634,6 @@ test('IT-N21 (IT-FE22-UC60-05): cancelled payOS return hides stale QR, shows sin
       amountVnd: 130000,
       billAmountVnd: 130000,
       tipVnd: 0,
-      tipSitterId: null,
       qrCode: '00020101021238570010A000000727012700069704220113691020155554061300006304ABCD',
       checkoutUrl: 'https://pay.payos.vn/web/demo6910201555',
       expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, MSG139, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
+import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, msg139, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
 import { formatStaffVnd, formatVietnamShortDateTime, formatVietnamTime } from '../../utils/grooming-staff-format.js';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 
@@ -22,7 +22,7 @@ function formatCountdown(seconds) {
 }
 
 function GroomingVietQrBox({
-  intent, expectedBillAmountVnd, expectedTipVnd, expectedTipSitterId,
+  intent, expectedBillAmountVnd, expectedTipVnd, paymentDisabled,
   onRetry, onSwitchCash, onRefresh, busy
 }) {
   const [now, setNow] = useState(Date.now);
@@ -35,7 +35,6 @@ function GroomingVietQrBox({
   const isStale = intent?.state === 'PENDING' && (
     intent.billAmountVnd !== expectedBillAmountVnd
     || intentTipVnd !== expectedTipVnd
-    || (expectedTipVnd > 0 && intent.tipSitterId && intent.tipSitterId !== expectedTipSitterId)
   );
   const safeUrl = /^https:\/\/pay\.payos\.vn\/web\//u.test(intent?.checkoutUrl ?? '')
     ? intent.checkoutUrl
@@ -62,7 +61,7 @@ function GroomingVietQrBox({
     return <div className="staff-grooming__vietqr-error" role="alert">
       <p>{MSG32}</p>
       <div className="staff-grooming__inline-actions">
-        <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={onRetry}>
+        <button type="button" className="staff-grooming__primary-btn" disabled={busy || paymentDisabled} onClick={onRetry}>
           Thử tạo lại mã VietQR
         </button>
         <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
@@ -74,8 +73,7 @@ function GroomingVietQrBox({
 
   if (intent.state === 'PAID') {
     return <p className="staff-grooming__pill staff-grooming__pill--ok">
-      Đã xác nhận thanh toán VietQR ({formatStaffVnd(intent.amountVnd)}
-      {intentTipVnd > 0 ? `, gồm tip ${formatStaffVnd(intentTipVnd)}` : ''}).
+      {msg139(formatStaffVnd(intent.amountVnd))}
     </p>;
   }
 
@@ -90,7 +88,7 @@ function GroomingVietQrBox({
         </strong>.
       </p>
       <div className="staff-grooming__inline-actions">
-        <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={onRetry}>
+        <button type="button" className="staff-grooming__primary-btn" disabled={busy || paymentDisabled} onClick={onRetry}>
           Tạo lại mã mới ({formatStaffVnd(expectedTotalVnd)})
         </button>
         <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
@@ -124,7 +122,7 @@ function GroomingVietQrBox({
       <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onRefresh}>
         Kiểm tra thanh toán
       </button>
-      <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onRetry}>
+      <button type="button" className="staff-grooming__secondary-btn" disabled={busy || paymentDisabled} onClick={onRetry}>
         Tạo lại mã mới
       </button>
       <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
@@ -145,13 +143,13 @@ export function StaffGroomingHandBackPanel({
   const [billAmountText, setBillAmountText] = useState('');
   const [cashGivenText, setCashGivenText] = useState('');
   const [tipText, setTipText] = useState('');
-  const [tipSitterId, setTipSitterId] = useState('');
   const [vietQrError, setVietQrError] = useState('');
   const [unpaidOpen, setUnpaidOpen] = useState(false);
   const [unpaidReason, setUnpaidReason] = useState('');
   const [unpaidReasonError, setUnpaidReasonError] = useState('');
   const [paymentError, setPaymentError] = useState('');
   const qrAttemptRef = useRef(0);
+  const paymentInFlightRef = useRef(false);
   const methodTouchedRef = useRef(false);
 
   const busy = parentBusy || localBusy;
@@ -163,7 +161,7 @@ export function StaffGroomingHandBackPanel({
       const data = await api.handBackSummary(record.id);
       setSummary(data);
       setLoadState('success');
-      if (!methodTouchedRef.current && data?.canTakePayment && data?.activeVietQr?.state === 'FAILED') {
+      if (!methodTouchedRef.current && (data?.canTakePayment || data?.canTakeTipOnly) && data?.activeVietQr?.state === 'FAILED') {
         setMethod('VIETQR');
       }
       const pendingQr = data?.activeVietQr?.state === 'PENDING' ? data.activeVietQr : null;
@@ -171,17 +169,9 @@ export function StaffGroomingHandBackPanel({
         if (pendingQr) {
           setBillAmountText(String(pendingQr.billAmountVnd ?? data?.payable?.remainingDueVnd ?? 0));
           setTipText(pendingQr.tipVnd > 0 ? String(pendingQr.tipVnd) : '');
-          if (pendingQr.tipSitterId) {
-            setTipSitterId(pendingQr.tipSitterId);
-          } else if (data?.eligibleTipSitters?.length === 1) {
-            setTipSitterId(data.eligibleTipSitters[0].id);
-          }
         } else {
           if (data?.payable?.remainingDueVnd !== undefined) {
             setBillAmountText(String(data.payable.remainingDueVnd));
-          }
-          if (data?.eligibleTipSitters?.length === 1) {
-            setTipSitterId(current => current || data.eligibleTipSitters[0].id);
           }
         }
       } else if (data?.activeVietQr?.state === 'PAID') {
@@ -203,7 +193,6 @@ export function StaffGroomingHandBackPanel({
     setCancelDismissed(false);
     setCashGivenText('');
     setTipText('');
-    setTipSitterId('');
   }, [record?.id]);
 
   useEffect(() => {
@@ -242,9 +231,21 @@ export function StaffGroomingHandBackPanel({
     || (Boolean(summary.handedBackAt) && payable.remainingDueVnd > 0);
   const isClosedPaid = summary.status === 'HANDED_BACK_PAID' && payable.remainingDueVnd === 0;
   const isClosedZero = summary.status === 'CLOSED_NO_CHARGE';
-  const billAmountVnd = Math.min(payable.remainingDueVnd, Math.max(0, parseVndDigits(billAmountText)));
-  const tipVnd = payable.readyPetCount > 0 ? parseVndDigits(tipText) : 0;
+  const billAmountVnd = summary.canTakeTipOnly ? 0 : parseVndDigits(billAmountText);
+  const canTakeTip = summary.status !== 'HANDED_BACK_PAID' && payable.readyPetCount > 0;
+  const tipVnd = canTakeTip ? parseVndDigits(tipText) : 0;
   const totalCollectWithTipVnd = billAmountVnd + tipVnd;
+  const validPayment = summary.canTakeTipOnly
+    ? tipVnd > 0
+    : Number.isSafeInteger(billAmountVnd) && billAmountVnd > 0 && billAmountVnd <= payable.remainingDueVnd;
+  const paymentValidationReason = summary.canTakeTipOnly || validPayment
+    ? ''
+    : billAmountVnd > payable.remainingDueVnd
+      ? `Không vượt quá ${formatStaffVnd(payable.remainingDueVnd)}`
+      : 'Lịch còn nợ — số tiền thu cho lịch phải lớn hơn 0 (tip đi kèm lần thu này)';
+  const paymentDescriptionId = summary.canTakeTipOnly
+    ? `grooming-tip-only-hint:${record.id}`
+    : !validPayment ? `grooming-payment-validation:${record.id}` : undefined;
   const cashGivenVnd = parseVndDigits(cashGivenText);
   const changeVnd = cashGivenVnd >= totalCollectWithTipVnd ? cashGivenVnd - totalCollectWithTipVnd : null;
 
@@ -268,13 +269,10 @@ export function StaffGroomingHandBackPanel({
 
   async function handleCashSubmit(event) {
     event.preventDefault();
+    if (busy || paymentInFlightRef.current) return;
     setPaymentError('');
-    if (billAmountVnd <= 0 || billAmountVnd > payable.remainingDueVnd) {
+    if (!validPayment) {
       setPaymentError('Số tiền thu phải lớn hơn 0 và không vượt quá số còn phải thu.');
-      return;
-    }
-    if (tipVnd > 0 && !tipSitterId) {
-      setPaymentError('Vui lòng chọn người chăm sóc nhận tiền tip.');
       return;
     }
     if (!cashGivenText.trim()) {
@@ -285,41 +283,41 @@ export function StaffGroomingHandBackPanel({
       setPaymentError('Số tiền khách đưa nhỏ hơn tổng số tiền cần thu.');
       return;
     }
+    paymentInFlightRef.current = true;
     setLocalBusy(true);
     try {
       const result = await api.recordCashPayment(record.id, {
         expectedVersion: summary.version,
         amountVnd: billAmountVnd,
         cashGivenVnd,
-        ...(tipVnd > 0 ? { tipVnd, tipSitterId } : {})
+        tipVnd
       });
       setCashGivenText('');
       setTipText('');
       await refreshSummary();
       const changeNote = result.changeVnd > 0 ? ` Tiền thối lại: ${formatStaffVnd(result.changeVnd)}.` : '';
-      onUpdated?.(`${MSG139}${changeNote}`);
+      onUpdated?.(`${msg139(formatStaffVnd(result.amountVnd + result.tipVnd))}${changeNote}`);
     } catch (failure) {
       setPaymentError(failure?.message || 'Không ghi nhận được thanh toán tiền mặt.');
     } finally {
+      paymentInFlightRef.current = false;
       setLocalBusy(false);
     }
   }
 
   async function handleCreateVietQr() {
+    if (busy || paymentInFlightRef.current) return;
     setVietQrError('');
     setPaymentError('');
     if (activePaymentCancelled) {
       setCancelDismissed(true);
       onClearCancel?.();
     }
-    if (billAmountVnd <= 0 || billAmountVnd > payable.remainingDueVnd) {
+    if (!validPayment) {
       setPaymentError('Số tiền thu phải lớn hơn 0 và không vượt quá số còn phải thu.');
       return;
     }
-    if (tipVnd > 0 && !tipSitterId) {
-      setPaymentError('Vui lòng chọn người chăm sóc nhận tiền tip.');
-      return;
-    }
+    paymentInFlightRef.current = true;
     setLocalBusy(true);
     qrAttemptRef.current += 1;
     const key = `grooming-qr:${record.id}:${summary.version}:${qrAttemptRef.current}:${Date.now()}`;
@@ -327,18 +325,19 @@ export function StaffGroomingHandBackPanel({
       await api.createVietQrPayment(record.id, {
         expectedVersion: summary.version,
         amountVnd: billAmountVnd,
-        ...(tipVnd > 0 ? { tipVnd, tipSitterId } : {})
+        tipVnd
       }, key);
       await refreshSummary();
     } catch {
       setVietQrError(MSG32);
     } finally {
+      paymentInFlightRef.current = false;
       setLocalBusy(false);
     }
   }
 
   async function handleCompleteHandBack() {
-    if (busy || !summary.canCompleteHandBack) return;
+    if (busy || summary.hasPendingVietQr || !summary.canCompleteHandBack) return;
     setLocalBusy(true);
     setPaymentError('');
     try {
@@ -354,6 +353,7 @@ export function StaffGroomingHandBackPanel({
 
   async function handleConfirmUnpaid(event) {
     event.preventDefault();
+    if (busy || summary.hasPendingVietQr) return;
     const trimmed = unpaidReason.trim();
     if (!trimmed) {
       setUnpaidReasonError(MSG01);
@@ -486,7 +486,7 @@ export function StaffGroomingHandBackPanel({
       )}
     </div>
 
-    {summary.canTakePayment && <div className="staff-grooming__pay-card">
+    {(summary.canTakePayment || summary.canTakeTipOnly) && <div className="staff-grooming__pay-card">
       <h4>Thu tiền</h4>
       <div className="staff-grooming__method-tabs" role="tablist" aria-label="Phương thức thanh toán">
         <button
@@ -515,35 +515,35 @@ export function StaffGroomingHandBackPanel({
           <input
             type="text"
             inputMode="numeric"
-            value={billAmountText}
+            aria-describedby={paymentDescriptionId}
+            readOnly={Boolean(summary.canTakeTipOnly)}
+            value={summary.canTakeTipOnly ? 0 : billAmountText}
             disabled={busy}
             onChange={event => setBillAmountText(event.target.value)}
           />
         </label>
 
-        {summary.eligibleTipSitters.length > 0 && <>
-          <label>
-            Tip cho người chăm sóc (không bắt buộc, không tính vào nợ)
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="0"
-              value={tipText}
-              disabled={busy}
-              onChange={event => setTipText(event.target.value)}
-            />
-          </label>
-          {tipVnd > 0 && <label>
-            Người chăm sóc nhận tip
-            <select value={tipSitterId} disabled={busy} onChange={event => setTipSitterId(event.target.value)}>
-              <option value="">Chọn người chăm sóc</option>
-              {summary.eligibleTipSitters.map(sitter => (
-                <option key={sitter.id} value={sitter.id}>{sitter.name}</option>
-              ))}
-            </select>
-          </label>}
-        </>}
+        {canTakeTip && <label>
+          Tip (không bắt buộc, không tính vào nợ)
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-describedby={paymentDescriptionId}
+            placeholder="0"
+            value={tipText}
+            disabled={busy}
+            onChange={event => setTipText(event.target.value)}
+          />
+        </label>}
       </div>
+
+      {summary.canTakeTipOnly && <p id={paymentDescriptionId} className="staff-grooming-resolution__hint">
+        Lịch đã trả đủ — chỉ thu tip nếu khách muốn. Tip = 0 thì bấm “Trả thú và đóng lịch”.
+      </p>}
+
+      {paymentValidationReason && <p id={paymentDescriptionId} className="staff-grooming__field-error">
+        {paymentValidationReason}
+      </p>}
 
       {paymentError && <p role="alert" className="staff-grooming__field-error">{paymentError}</p>}
 
@@ -553,6 +553,7 @@ export function StaffGroomingHandBackPanel({
           <input
             type="text"
             inputMode="numeric"
+            aria-describedby={paymentDescriptionId}
             placeholder={String(totalCollectWithTipVnd)}
             value={cashGivenText}
             disabled={busy}
@@ -563,7 +564,7 @@ export function StaffGroomingHandBackPanel({
           <span>Tổng cần thu{tipVnd > 0 ? ' (gồm tip)' : ''}: <strong>{formatStaffVnd(totalCollectWithTipVnd)}</strong></span>
           <span>Tiền thối: <strong>{changeVnd !== null ? formatStaffVnd(changeVnd) : '—'}</strong></span>
         </div>
-        <button type="submit" className="staff-grooming__primary-btn" disabled={busy}>
+        <button type="submit" className="staff-grooming__primary-btn" disabled={busy || !validPayment}>
           Xác nhận thu tiền mặt
         </button>
       </form>}
@@ -572,7 +573,7 @@ export function StaffGroomingHandBackPanel({
         {activeVietQrError && <div className="staff-grooming__vietqr-error" role="alert">
           <p>{activeVietQrError}</p>
           <div className="staff-grooming__inline-actions">
-            <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
+            <button type="button" className="staff-grooming__primary-btn" disabled={busy || !validPayment} onClick={handleCreateVietQr}>
               Thử lại VietQR
             </button>
             <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={switchToCash}>
@@ -586,13 +587,13 @@ export function StaffGroomingHandBackPanel({
             intent={summary.activeVietQr}
             expectedBillAmountVnd={billAmountVnd}
             expectedTipVnd={tipVnd}
-            expectedTipSitterId={tipSitterId}
+            paymentDisabled={!validPayment}
             busy={busy}
             onRetry={handleCreateVietQr}
             onRefresh={() => refreshSummary({ preserveInputs: true })}
             onSwitchCash={switchToCash}
           />
-          : !activeVietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy} onClick={handleCreateVietQr}>
+          : !activeVietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy || !validPayment} onClick={handleCreateVietQr}>
             Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)}
             {tipVnd > 0 ? `, gồm tip ${formatStaffVnd(tipVnd)}` : ''})
           </button>}
@@ -612,7 +613,7 @@ export function StaffGroomingHandBackPanel({
         ))}
         {summary.tips.map(tip => (
           <li key={tip.tipId}>
-            Tip cho <strong>{tip.sitterName}</strong>: {formatStaffVnd(tip.amountVnd)} (tách riêng khỏi phiếu lương)
+            Tip cho người chăm sóc (không tính vào phiếu lương): {formatStaffVnd(tip.amountVnd)}
           </li>
         ))}
       </ul>
@@ -646,7 +647,7 @@ export function StaffGroomingHandBackPanel({
         <button
           type="button"
           className="staff-grooming__primary-btn"
-          disabled={busy || !summary.canCompleteHandBack}
+          disabled={busy || summary.hasPendingVietQr || !summary.canCompleteHandBack}
           onClick={handleCompleteHandBack}>
           Trả thú và đóng lịch hẹn
         </button>
@@ -655,12 +656,16 @@ export function StaffGroomingHandBackPanel({
           <button
             type="button"
             className="staff-grooming__secondary-btn"
-            disabled={busy || !summary.allPetsHandedBack}
+            disabled={busy || summary.hasPendingVietQr || !summary.allPetsHandedBack}
             onClick={() => { setUnpaidOpen(open => !open); setUnpaidReasonError(''); }}>
             Trả thú, ghi nợ
           </button>
         )}
       </div>
+
+      {summary.hasPendingVietQr && <p className="staff-grooming-resolution__hint">
+        Còn mã VietQR đang chờ. Hãy kiểm tra thanh toán, đổi sang tiền mặt hoặc chờ mã hết hạn trước khi đóng lịch.
+      </p>}
 
       {!summary.allPetsHandedBack && (
         <p className="staff-grooming-resolution__hint">
@@ -683,7 +688,7 @@ export function StaffGroomingHandBackPanel({
         </label>
         {unpaidReasonError && <p role="alert" className="staff-grooming__field-error">{unpaidReasonError}</p>}
         <div className="staff-grooming__inline-actions">
-          <button type="submit" className="staff-grooming__primary-btn" disabled={busy}>
+          <button type="submit" className="staff-grooming__primary-btn" disabled={busy || summary.hasPendingVietQr}>
             Xác nhận trả thú, ghi nợ ({formatStaffVnd(payable.remainingDueVnd)})
           </button>
           <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={() => setUnpaidOpen(false)}>

@@ -995,6 +995,170 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     };
   }
 
+  async function readyUc60(ctx) {
+    const petId = String(ctx.doc.pets[0]._id);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${petId}/start`, ctx.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${petId}/ready`, ctx.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+    return (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+  }
+
+  const uc60PaidPayload = (qr, reference) => ({ code: '00', success: true, data: {
+    orderCode: Number(qr.orderCode), amount: qr.amountVnd, currency: 'VND', code: '00', reference,
+    transactionDateTime: new Date(currentNow).toISOString()
+  } });
+
+  test.each(['CASH', 'VIETQR'])('IT-FE22-UC60-13: counter prepaid without surcharge collects only tip via %s and then closes', async method => {
+    const ctx = await seedCheckedInAppointment({ counterPrepaid: true });
+    const summary = await readyUc60(ctx);
+    expect(summary).toMatchObject({ canTakePayment: false, canTakeTipOnly: true, hasPendingVietQr: false,
+      payable: { remainingDueVnd: 0, readyPetCount: 1 } });
+    if (method === 'CASH') {
+      const collected = (await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+        .send({ expectedVersion: summary.version, amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 }).expect(200)).body.data;
+      expect(collected).toMatchObject({ amountVnd: 0, tipVnd: 50000, messageCode: 'MSG139' });
+      expect(collected.message).toContain('50');
+    } else {
+      const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+        .set('Idempotency-Key', 'uc60-only-tip').send({ expectedVersion: summary.version, amountVnd: 0, tipVnd: 50000 }).expect(200)).body.data;
+      expect(payosLinkRequests[0].amount).toBe(50000);
+      expect(qr).toMatchObject({ amountVnd: 50000, billAmountVnd: 0, tipVnd: 50000 });
+      expect(qr).not.toHaveProperty('tipSitterId');
+      const pending = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+      expect(pending.hasPendingVietQr).toBe(true);
+      const payload = uc60PaidPayload(qr, 'UC60-TIP-ONLY');
+      await activePayosWebhook.handleWebhook(payload);
+      await activePayosWebhook.handleWebhook(payload);
+    }
+    const stored = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(stored.status).toBe('CHECKED_IN');
+    expect(stored.shopPayments).toHaveLength(1);
+    expect(stored.shopPayments[0]).toMatchObject({ amountVnd: 0, tipVnd: 50000 });
+    expect(stored.tips).toHaveLength(1);
+    expect(stored.tips[0]).not.toHaveProperty('sitterId');
+    const summaryAfter = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(summaryAfter.tips[0]).toMatchObject({ amountVnd: 50000, paymentId: stored.shopPayments[0].paymentId });
+    expect(summaryAfter.tips[0]).not.toHaveProperty('sitterName');
+    const closed = await call('post', `/staff/appointments/${ctx.id}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: stored.version, handedBackPetIds: [String(ctx.doc.pets[0]._id)] }).expect(200);
+    expect(closed.body.data.status).toBe('HANDED_BACK_PAID');
+    await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+      .send({ expectedVersion: closed.body.data.version, amountVnd: 0, tipVnd: 10000, cashGivenVnd: 10000 }).expect(409);
+    await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-closed-tip').send({ tipVnd: 10000 }).expect(409);
+  });
+
+  test('IT-FE22-UC60-14: fully prepaid without tip creates no payment; removed recipient and missing cash version return 422', async () => {
+    const ctx = await seedCheckedInAppointment({ counterPrepaid: true });
+    const summary = await readyUc60(ctx);
+    await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+      .send({ expectedVersion: summary.version, amountVnd: 0, cashGivenVnd: 0, tipVnd: 0 }).expect(409);
+    await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-zero-no-tip').send({ amountVnd: 0, tipVnd: 0 }).expect(409);
+    for (const method of ['cash', 'vietqr']) {
+      await call('post', `/staff/appointments/${ctx.id}/payments/${method}`, 'STAFF')
+        .set('Idempotency-Key', `uc60-invalid-${method}`)
+        .send({ expectedVersion: summary.version, ...(method === 'cash' ? { cashGivenVnd: 50000 } : {}),
+          tipVnd: 50000, tipSitterId: String(ctx.sitters[0]) }).expect(422);
+    }
+    const missing = await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+      .send({ cashGivenVnd: 50000, tipVnd: 50000 }).expect(422);
+    expect(missing.body.error).toMatchObject({ code: 'VALIDATION_FAILED', field: 'expectedVersion' });
+    const stored = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(stored.shopPayments ?? []).toHaveLength(0);
+    expect(await db.collection('paymentintents').countDocuments()).toBe(0);
+    await call('post', `/staff/appointments/${ctx.id}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: summary.version, handedBackPetIds: [String(ctx.doc.pets[0]._id)] }).expect(200);
+  });
+
+  test('IT-FE22-UC60-15: partial collection before hand-back and debt settlement each retain their own tip without adding debt', async () => {
+    const ctx = await seedCheckedInAppointment();
+    const summary = await readyUc60(ctx);
+    for (const method of ['cash', 'vietqr']) {
+      await call('post', `/staff/appointments/${ctx.id}/payments/${method}`, 'STAFF')
+        .set('Idempotency-Key', `uc60-debt-zero-${method}`)
+        .send({ expectedVersion: summary.version, amountVnd: 0, tipVnd: 20000,
+          ...(method === 'cash' ? { cashGivenVnd: 20000 } : {}) }).expect(422);
+    }
+    const first = (await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+      .send({ expectedVersion: summary.version, amountVnd: 50000, tipVnd: 20000, cashGivenVnd: 70000 }).expect(200)).body.data;
+    const unpaid = (await call('post', `/staff/appointments/${ctx.id}/hand-back-unpaid`, 'STAFF')
+      .send({ expectedVersion: first.version, reason: 'Khách trả sau', handedBackPetIds: [String(ctx.doc.pets[0]._id)] }).expect(200)).body.data;
+    expect(unpaid.outstandingAmountVnd).toBe(summary.payable.remainingDueVnd - 50000);
+    const second = (await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
+      .send({ expectedVersion: unpaid.version, tipVnd: 30000, cashGivenVnd: unpaid.outstandingAmountVnd + 30000 }).expect(200)).body.data;
+    expect(second).toMatchObject({ status: 'HANDED_BACK_PAID', payable: { tipVnd: 50000, remainingDueVnd: 0 } });
+    const stored = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(stored.outstandingAmountVnd).toBe(0);
+    expect(stored.shopPayments.map(payment => payment.tipVnd)).toEqual([20000, 30000]);
+  });
+
+  test.each(['complete', 'unpaid'])('IT-FE22-UC60-16: %s closing cancels pending QR; late transfer refunded once; new debt QR settles', async mode => {
+    const ctx = await seedCheckedInAppointment({ counterPrepaid: mode === 'complete' });
+    await readyUc60(ctx);
+    const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', `uc60-close-${mode}`).send({ tipVnd: 50000 }).expect(200)).body.data;
+    const closed = (await call('post', `/staff/appointments/${ctx.id}/hand-back-${mode}`, 'STAFF')
+      .send({ expectedVersion: qr.version, handedBackPetIds: [String(ctx.doc.pets[0]._id)],
+        ...(mode === 'unpaid' ? { reason: 'Khách hẹn trả sau' } : {}) }).expect(200)).body.data;
+    expect(await db.collection('paymentintents').findOne({ providerReference: qr.orderCode }))
+      .toMatchObject({ state: 'CANCELLED', cancelReason: 'APPOINTMENT_CLOSED' });
+    const before = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    const payload = uc60PaidPayload(qr, `UC60-LATE-CLOSED-${mode}`);
+    await activePayosWebhook.handleWebhook(payload);
+    await activePayosWebhook.handleWebhook(payload);
+    expect(await db.collection('groomingappointments').findOne({ _id: ctx.doc._id })).toEqual(before);
+    expect(await db.collection('payments').countDocuments({ groomingAppointmentId: ctx.doc._id, state: 'RECONCILIATION_REQUIRED' })).toBe(1);
+    const refunds = await db.collection('refunds').find({ appointmentId: ctx.doc._id, sourceType: 'PAYOS_LATE_PAYMENT' }).toArray();
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({ amountVnd: qr.amountVnd, reason: expect.stringContaining('đã đóng') });
+    if (mode === 'unpaid') {
+      const fresh = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+        .set('Idempotency-Key', 'uc60-new-debt-qr').send({ expectedVersion: closed.version, tipVnd: 30000 }).expect(200)).body.data;
+      await activePayosWebhook.handleWebhook(uc60PaidPayload(fresh, 'UC60-NEW-DEBT-PAID'));
+      expect(await db.collection('groomingappointments').findOne({ _id: ctx.doc._id }))
+        .toMatchObject({ status: 'HANDED_BACK_PAID', outstandingAmountVnd: 0, tips: [{ amountVnd: 30000 }] });
+    }
+  });
+
+  test('IT-FE22-UC60-17: Staff cancellation finishing the last pet emits one shared pickup notification; all-cancelled emits none', async () => {
+    const ctx = await seedCheckedInAppointment({ petRows: [row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])] });
+    const firstId = String(ctx.doc.pets[0]._id), lastId = String(ctx.doc.pets[1]._id);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${firstId}/start`, ctx.sitterActors[0]).send({ expectedVersion: 1 }).expect(200);
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${firstId}/ready`, ctx.sitterActors[0]).send({ expectedVersion: 2 }).expect(200);
+    await db.collection('groomingappointments').updateOne({ _id: ctx.doc._id }, { $unset: { 'pets.1.assignedSitterId': '' } });
+    const cancelled = (await call('post', `/staff/appointments/${ctx.id}/pets/${lastId}/cancel`, 'STAFF')
+      .send({ expectedVersion: 3, customerContacted: true, reason: 'Khách đồng ý hủy bé cuối' }).expect(200)).body.data;
+    expect(cancelled.appointmentCancelled).toBe(false);
+    const notifications = await db.collection('notifications').find({ eventId: `grooming-ready-for-pickup:${ctx.id}` }).toArray();
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ eventType: 'GroomingReadyForPickup', recipientId: actors.CUSTOMER.userId,
+      deepLink: '/account/bookings' });
+    await call('post', `/sitter/appointments/${ctx.id}/pets/${firstId}/ready`, ctx.sitterActors[0])
+      .send({ expectedVersion: cancelled.version }).expect(409);
+    expect(await db.collection('notifications').countDocuments({ eventId: `grooming-ready-for-pickup:${ctx.id}` })).toBe(1);
+    const other = await seedCheckedInAppointment({ petRows: [row(pets.Muop, ['pet-bathing'])], startTime: '14:00' });
+    await db.collection('groomingappointments').updateOne({ _id: other.doc._id }, { $unset: { 'pets.0.assignedSitterId': '' } });
+    await call('post', `/staff/appointments/${other.id}/pets/${String(other.doc.pets[0]._id)}/cancel`, 'STAFF')
+      .send({ expectedVersion: 1, customerContacted: true, reason: 'Khách hủy toàn bộ' }).expect(200);
+    expect(await db.collection('notifications').countDocuments({ eventId: `grooming-ready-for-pickup:${other.id}` })).toBe(0);
+  });
+
+  test('IT-FE22-UC60-18: legacy intent and tip recipients stay readable through summary without exposing recipient fields', async () => {
+    const ctx = await seedCheckedInAppointment();
+    await readyUc60(ctx);
+    const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-legacy-intent').send({ tipVnd: 50000 }).expect(200)).body.data;
+    await db.collection('paymentintents').updateOne({ providerReference: qr.orderCode }, { $set: { tipSitterId: ctx.sitters[0] } });
+    await activePayosWebhook.handleWebhook(uc60PaidPayload(qr, 'UC60-LEGACY-TIP'));
+    const stored = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
+    expect(stored.tips[0].sitterId).toEqual(ctx.sitters[0]);
+    const summary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(summary.tips[0]).toMatchObject({ amountVnd: 50000, paymentId: stored.shopPayments[0].paymentId });
+    expect(summary.tips[0]).not.toHaveProperty('sitterId');
+    expect(summary.tips[0]).not.toHaveProperty('sitterName');
+    expect(summary.activeVietQr).not.toHaveProperty('tipSitterId');
+  });
+
   async function groomingTierSpend(daysLater) {
     const job = createCustomerTierService({ repository: createMongoCustomerTierRepository(connection),
       clock: () => NOW + daysLater * DAY });
@@ -1014,7 +1178,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     const summary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
     expect(summary.payable.remainingDueVnd).toBe(300_000);
 
-    const tip = { tipVnd: 50_000, tipSitterId: String(ctx.sitters[0]) };
+    const tip = { tipVnd: 50_000 };
     if (method === 'CASH') {
       await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
         .send({ expectedVersion: 3, amountVnd: 300_000, cashGivenVnd: 350_000, ...tip }).expect(200);
@@ -1093,7 +1257,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       prepaidAppliedVnd: 200_000, paidVnd: 0, remainingDueVnd: 50_000 });
 
     const cash = (await call('post', `/staff${appointment}/payments/cash`, 'STAFF').send({ expectedVersion: summary.version,
-      amountVnd: 50_000, cashGivenVnd: 70_000, tipVnd: 20_000, tipSitterId: String(sitterId) }).expect(200)).body.data;
+      amountVnd: 50_000, cashGivenVnd: 70_000, tipVnd: 20_000 }).expect(200)).body.data;
     const handedBack = (await call('post', `/staff${appointment}/pets/${petId}/hand-back`, 'STAFF')
       .send({ handedBack: true, expectedVersion: cash.version }).expect(200)).body.data;
     await call('post', `/staff${appointment}/hand-back-complete`, 'STAFF')
@@ -1106,7 +1270,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     expect(await groomingTierSpend(5)).toBe(250_000);
   });
 
-  test('IT-FE22-UC60-01/02/03/06/07/11: gates hand-back until all pets finish, computes cash + change + sitter tip (not payroll/not debt), excludes stopped pets, and requires every pet handed back before closing', async () => {
+  test('IT-FE22-UC60-01/02/03/06/07/11: gates hand-back until all pets finish, computes cash + change + tip (not payroll/not debt), excludes stopped pets, and requires every pet handed back before closing', async () => {
     const ctx = await seedCheckedInAppointment({
       petRows: [row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
       surchargeRuleCode: 'tangled-coat'
@@ -1145,16 +1309,15 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       paidVnd: 0,
       remainingDueVnd: expectedBill
     });
-    expect(summary.eligibleTipSitters.map(s => s.id)).toEqual([String(ctx.sitters[0])]);
+    expect(summary).not.toHaveProperty('eligibleTipSitters');
 
-    // IT-FE22-UC60-03 & 06: Record full cash payment + 20,000 VND tip for Sitter 0; compute change; reject duplicate payment; tip stays off payroll.
+    // IT-FE22-UC60-03 & 06: Record full cash payment + 20,000 VND tip; compute change; reject duplicate payment; tip stays off payroll.
     const cashGiven = expectedBill + 20000 + 30000;
     const cashRes = (await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
       .send({
         expectedVersion: summary.version,
         cashGivenVnd: cashGiven,
         tipVnd: 20000,
-        tipSitterId: String(ctx.sitters[0])
       }).expect(200)).body.data;
     expect(cashRes).toMatchObject({
       method: 'CASH',
@@ -1176,10 +1339,10 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     await call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
       .send({ expectedVersion: cashRes.version, cashGivenVnd: expectedBill }).expect(409);
 
-    // Tip is recorded against Sitter 0 and does NOT touch payroll collections.
+    // Tip is recorded without a recipient and does NOT touch payroll collections.
     const storedAfterPay = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
     expect(storedAfterPay.tips).toHaveLength(1);
-    expect(String(storedAfterPay.tips[0].sitterId)).toBe(String(ctx.sitters[0]));
+    expect(storedAfterPay.tips[0]).not.toHaveProperty('sitterId');
     expect(storedAfterPay.tips[0].amountVnd).toBe(20000);
     expect(await payroll.PayrollStatement.countDocuments()).toBe(0);
 
@@ -1212,7 +1375,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     payosCreateFailure = true;
     const failedCreate = await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'uc60-qr-fail-001')
-      .send({ expectedVersion: 3, tipVnd: 15000, tipSitterId: String(ctx.sitters[0]) })
+      .send({ expectedVersion: 3, tipVnd: 15000 })
       .expect(502);
     expect(failedCreate.body.error.messageCode).toBe('MSG32');
 
@@ -1220,7 +1383,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     payosCreateFailure = false;
     const firstQr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'uc60-qr-attempt-1')
-      .send({ expectedVersion: 3, tipVnd: 15000, tipSitterId: String(ctx.sitters[0]) })
+      .send({ expectedVersion: 3, tipVnd: 15000 })
       .expect(200)).body.data;
     expect(firstQr.state).toBe('PENDING');
     expect(firstQr.amountVnd).toBe(expectedBill + 15000);
@@ -1245,7 +1408,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     // IT-FE22-UC60-04: Retry creates a new VietQR link and successful payOS webhook records payment + tip once!
     const retryQr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'uc60-qr-attempt-2')
-      .send({ expectedVersion: 3, tipVnd: 15000, tipSitterId: String(ctx.sitters[0]) })
+      .send({ expectedVersion: firstQr.version, tipVnd: 15000 })
       .expect(200)).body.data;
     expect(retryQr.orderCode).not.toBe(firstQr.orderCode);
 
@@ -1294,19 +1457,18 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       .send({ expectedVersion: 3 })
       .expect(200)).body.data;
     expect(payosLinkRequests[0].amount).toBe(expectedBill);
-    expect(qrNoTip).toMatchObject({ amountVnd: expectedBill, billAmountVnd: expectedBill, tipVnd: 0, tipSitterId: null });
+    expect(qrNoTip).toMatchObject({ amountVnd: expectedBill, billAmountVnd: expectedBill, tipVnd: 0 });
 
     // 2) Staff adds 20,000 VND tip and regenerates QR -> payOS receives payable + tip, old QR is CANCELLED.
     const qrWithTip = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'uc60-tip-qr-20k')
-      .send({ expectedVersion: 3, tipVnd: 20000, tipSitterId: String(ctx.sitters[0]) })
+      .send({ expectedVersion: qrNoTip.version, tipVnd: 20000 })
       .expect(200)).body.data;
     expect(payosLinkRequests[1].amount).toBe(expectedBill + 20000);
     expect(qrWithTip).toMatchObject({
       amountVnd: expectedBill + 20000,
       billAmountVnd: expectedBill,
       tipVnd: 20000,
-      tipSitterId: String(ctx.sitters[0])
     });
 
     const oldIntent = await db.collection('paymentintents').findOne({ providerReference: qrNoTip.orderCode });
@@ -1353,7 +1515,8 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     });
     expect(paidSummary.shopPayments).toHaveLength(1);
     expect(paidSummary.tips).toHaveLength(1);
-    expect(paidSummary.tips[0]).toMatchObject({ sitterId: String(ctx.sitters[0]), amountVnd: 20000, method: 'VIETQR' });
+    expect(paidSummary.tips[0]).toMatchObject({ amountVnd: 20000, method: 'VIETQR' });
+    expect(paidSummary.tips[0]).not.toHaveProperty('sitterId');
 
     const storedAfter = await db.collection('groomingappointments').findOne({ _id: ctx.doc._id });
     expect(isGroomingAppointmentUnpaid({ ...storedAfter, handedBackAt: new Date(currentNow) })).toBe(false);
@@ -1377,7 +1540,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       .expect(200)).body.data;
     const qrNew = (await call('post', `/staff/appointments/${ctx1.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'p1-tip-qr-new')
-      .send({ expectedVersion: 3, tipVnd: 20000, tipSitterId: String(ctx1.sitters[0]) })
+      .send({ expectedVersion: qrOld.version, tipVnd: 20000 })
       .expect(200)).body.data;
 
     // Fire 3 concurrent callbacks for cancelled qrOld with the SAME bank reference (different timestamps/eventIds).
@@ -1503,11 +1666,11 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
       .expect(200)).body.data;
 
     await call('post', `/staff/appointments/${ctx2.id}/payments/cash`, 'STAFF')
-      .send({ expectedVersion: 3, amountVnd: bill2, cashGivenVnd: bill2 }).expect(200);
+      .send({ expectedVersion: qrBeforeCash.version, amountVnd: bill2, cashGivenVnd: bill2 }).expect(200);
     await call('post', `/staff/appointments/${ctx2.id}/pets/${bo2Id}/hand-back`, 'STAFF')
-      .send({ handedBack: true, expectedVersion: 4 }).expect(200);
+      .send({ handedBack: true, expectedVersion: qrBeforeCash.version + 1 }).expect(200);
     await call('post', `/staff/appointments/${ctx2.id}/hand-back-complete`, 'STAFF')
-      .send({ expectedVersion: 5 }).expect(200);
+      .send({ expectedVersion: qrBeforeCash.version + 2 }).expect(200);
 
     const spendBeforeLateVietQr = await groomingTierSpend(3);
     expect(spendBeforeLateVietQr).toBe(bill1 + bill2);
@@ -1552,7 +1715,7 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
 
     const [cashRes, webhookRes] = await Promise.all([
       call('post', `/staff/appointments/${ctx.id}/payments/cash`, 'STAFF')
-        .send({ expectedVersion: 3, amountVnd: bill, cashGivenVnd: bill }),
+        .send({ expectedVersion: qr.version, amountVnd: bill, cashGivenVnd: bill }),
       activePayosWebhook.handleWebhook({
         data: {
           orderCode: Number(qr.orderCode),
@@ -1597,10 +1760,24 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     const summary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
     expect(summary.payable).toMatchObject({ valid: true, readyPetCount: 0, remainingDueVnd: 0 });
     expect(summary.canTakePayment).toBe(false);
+    expect(summary.canTakeTipOnly).toBe(false);
+    for (const method of ['cash', 'vietqr']) {
+      const rejected = await call('post', `/staff/appointments/${ctx.id}/payments/${method}`, 'STAFF')
+        .set('Idempotency-Key', `uc60-stopped-${method}`)
+        .send({ expectedVersion: summary.version, tipVnd: 50000, ...(method === 'cash' ? { cashGivenVnd: 50000 } : {}) }).expect(422);
+      expect(rejected.body.error).toMatchObject({ code: 'VALIDATION_FAILED', field: 'tipVnd' });
+    }
+    expect((await db.collection('groomingappointments').findOne({ _id: ctx.doc._id })).shopPayments ?? []).toHaveLength(0);
+    expect(await db.collection('paymentintents').countDocuments()).toBe(0);
 
     const closed = (await call('post', `/staff/appointments/${ctx.id}/hand-back-complete`, 'STAFF')
       .send({ expectedVersion: summary.version, handedBackPetIds: [miloId] }).expect(200)).body.data;
     expect(closed).toMatchObject({ status: 'CLOSED_NO_CHARGE', messageCode: 'MSG140' });
+    for (const method of ['cash', 'vietqr']) {
+      await call('post', `/staff/appointments/${ctx.id}/payments/${method}`, 'STAFF')
+        .set('Idempotency-Key', `uc60-closed-no-charge-${method}`)
+        .send({ expectedVersion: closed.version, tipVnd: 50000, ...(method === 'cash' ? { cashGivenVnd: 50000 } : {}) }).expect(409);
+    }
 
     // Home delivery confirmation -> MSG175 once, rejects duplicate.
     const delivered = (await call('post', `/staff/appointments/${ctx.id}/delivered`, 'STAFF')
@@ -1650,7 +1827,6 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
         amountVnd: 50000,
         cashGivenVnd: 60000,
         tipVnd: 10000,
-        tipSitterId: String(ctx.sitters[0])
       }).expect(200)).body.data;
     expect(partial.status).toBe('NOT_PAID');
     expect(partial.payable).toMatchObject({

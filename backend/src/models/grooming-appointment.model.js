@@ -148,7 +148,7 @@ function appointmentSchema() {
     tips: {
       type: [new Schema({
         tipId: { type: String, required: true, maxlength: 120 },
-        sitterId: { type: oid, required: true },
+        sitterId: { type: oid },
         amountVnd: { ...money, required: true },
         method: { type: String, enum: ['CASH', 'VIETQR'], required: true },
         paidAt: { type: Date, required: true },

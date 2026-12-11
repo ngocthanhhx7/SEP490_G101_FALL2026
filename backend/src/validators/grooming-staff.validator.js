@@ -252,40 +252,33 @@ function parseOptionalMoney(value, field) {
 
 function parseTipFields(body) {
   const tipVnd = parseOptionalMoney(body.tipVnd, 'tipVnd') ?? 0;
-  let tipSitterId = null;
-  if (body.tipSitterId !== undefined && body.tipSitterId !== null && body.tipSitterId !== '') {
-    if (typeof body.tipSitterId !== 'string' || !OBJECT_ID.test(body.tipSitterId)) {
-      invalid('Invalid tip sitter ID', { field: 'tipSitterId' });
-    }
-    tipSitterId = body.tipSitterId;
-  }
-  if (tipVnd > 0 && !tipSitterId) {
-    invalid('Pet sitter is required when recording a tip', { messageCode: 'MSG01', field: 'tipSitterId' });
-  }
-  return { tipVnd, tipSitterId };
+  return { tipVnd };
 }
 
 export function groomingCashPaymentInput(body) {
   assertObject(body, 'Invalid cash payment request body');
-  assertAllowedKeys(body, ['expectedVersion', 'amountVnd', 'cashGivenVnd', 'tipVnd', 'tipSitterId'], 'Invalid cash payment request body');
-  const expectedVersion = parseOptionalVersion(body.expectedVersion);
+  assertAllowedKeys(body, ['expectedVersion', 'amountVnd', 'cashGivenVnd', 'tipVnd'], 'Invalid cash payment request body');
+  if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
+    invalid('Invalid expectedVersion', { field: 'expectedVersion' });
+  }
+  const expectedVersion = body.expectedVersion;
   const amountVnd = parseOptionalMoney(body.amountVnd, 'amountVnd');
   const cashGivenVnd = parseOptionalMoney(body.cashGivenVnd, 'cashGivenVnd');
   if (cashGivenVnd === undefined) {
     invalid('Cash received amount is required', { messageCode: 'MSG01', field: 'cashGivenVnd' });
   }
-  const { tipVnd, tipSitterId } = parseTipFields(body);
-  return { expectedVersion, amountVnd, cashGivenVnd, tipVnd, tipSitterId };
+  const { tipVnd } = parseTipFields(body);
+  return { expectedVersion, amountVnd, cashGivenVnd, tipVnd };
 }
 
 export function groomingVietQrPaymentInput(body) {
   const value = body === undefined || body === null ? {} : body;
   assertObject(value, 'Invalid VietQR payment request body');
-  assertAllowedKeys(value, ['expectedVersion', 'amountVnd', 'tipVnd', 'tipSitterId'], 'Invalid VietQR payment request body');
+  assertAllowedKeys(value, ['expectedVersion', 'amountVnd', 'tipVnd'], 'Invalid VietQR payment request body');
   const expectedVersion = parseOptionalVersion(value.expectedVersion);
   const amountVnd = parseOptionalMoney(value.amountVnd, 'amountVnd');
-  const { tipVnd, tipSitterId } = parseTipFields(value);
-  return { expectedVersion, amountVnd, tipVnd, tipSitterId };
+  const { tipVnd } = parseTipFields(value);
+  return { expectedVersion, amountVnd, tipVnd };
 }
 
 export function groomingPetHandBackInput(body) {
