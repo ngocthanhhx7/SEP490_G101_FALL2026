@@ -5,14 +5,17 @@ import { connectDatabase } from '../../src/config/database.js';
 import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 
 const booking = process.argv.includes('--booking-responsibility');
-const accountOtp = process.argv.includes('--account-otp');
-if (booking && accountOtp) throw new Error('Select one policy publication at a time');
-const sourceRef = accountOtp ? 'backend/data/policies/account-otp-policy-v2.md'
+const accountEotp = process.argv.includes('--account-eotp');
+const accountV2 = process.argv.includes('--account-otp');
+const accountOtp = accountEotp || accountV2;
+if ([booking, accountV2, accountEotp].filter(Boolean).length > 1) throw new Error('Select one policy publication at a time');
+const accountFilename = accountEotp ? 'account-otp-policy-v3.md' : 'account-otp-policy-v2.md';
+const sourceRef = accountOtp ? 'backend/data/policies/' + accountFilename
   : booking ? 'doc/requirements/booking-responsibility-policy-v1.md'
     : 'doc/requirements/registration-terms-privacy-proposal-v1.md';
 const approvedBy = booking ? 'Admin Paw World' : 'Nguyễn Ngọc Thành (@ngocthanhhx7)';
 const bookingEffectiveAt = new Date('2026-12-01T00:00:00+07:00');
-const policyPath = accountOtp ? '../../data/policies/account-otp-policy-v2.md'
+const policyPath = accountOtp ? '../../data/policies/' + accountFilename
   : booking ? '../../data/policies/booking-responsibility-policy-v1.md' : '../../../' + sourceRef;
 const source = await readFile(new URL(policyPath, import.meta.url), 'utf8');
 const blocks = source.split(/^## /m).slice(1);
@@ -32,7 +35,7 @@ const policies = blocks.map((block, index) => {
     : booking ? 'Phạm vi trách nhiệm của Paw World và nghĩa vụ của khách khi đặt lịch.'
       : 'Chính sách đã được Leader duyệt cho đăng ký và ứng tuyển Paw World Care.';
   return { ...content, slug: booking ? 'booking' : index === 0 ? 'terms' : 'privacy',
-    versionId: accountOtp ? 'registration-2026-12-09-v2'
+    versionId: accountEotp ? 'registration-eotp-v3' : accountV2 ? 'registration-2026-12-09-v2'
       : booking ? 'booking-responsibility-2026-12-01-v1' : 'registration-2026-10-15-v1',
     purpose, sourceRef,
     contentHash: createHash('sha256').update(JSON.stringify(accountOtp ? { ...content, purpose } : content)).digest('hex') };

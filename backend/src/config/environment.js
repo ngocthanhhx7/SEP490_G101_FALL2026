@@ -1,5 +1,5 @@
 import { webPushConfig } from './web-push.js';
-import { loadEsmsConfig } from './esms.js';
+import { loadEotpConfig } from './eotp.js';
 import { loadSmtpConfig } from './smtp.js';
 import { isMailbox } from '../utils/mailbox.js';
 import { loadR2Config, loadApplicantDocumentConfig } from './r2.js';
@@ -81,7 +81,7 @@ export function loadConfig(env = process.env) {
     }
   }
 
-  for (const loadProviderConfig of [loadSmtpConfig, loadEsmsConfig, loadR2Config, loadApplicantDocumentConfig]) {
+  for (const loadProviderConfig of [loadSmtpConfig, loadEotpConfig, loadR2Config, loadApplicantDocumentConfig]) {
     try {
       loadProviderConfig(env);
     } catch (error) {

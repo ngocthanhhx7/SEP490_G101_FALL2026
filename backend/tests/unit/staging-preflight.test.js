@@ -14,7 +14,7 @@ function environment(overrides = {}) {
     CONTACT_ENCRYPTION_KEY: 'e'.repeat(32),
     EMAIL_ENABLED: 'true', SMTP_HOST: 'smtp.test', SMTP_PORT: '587',
     SMTP_USER: 'synthetic', SMTP_PASSWORD: 'synthetic', EMAIL_FROM: 'synthetic@example.test',
-    SMS_ENABLED: 'false', ...overrides
+    EOTP_ENABLED: 'false', ...overrides
   };
 }
 
@@ -91,15 +91,15 @@ describe('offline staging environment gate', () => {
 
   test('SMS sandbox cannot stand in for staging delivery', () => {
     expect(() => validateStagingEnvironment(environment({
-      SMS_ENABLED: 'true', ESMS_API_KEY: 'synthetic', ESMS_SECRET_KEY: 'synthetic',
-      ESMS_BRANDNAME: 'Synthetic', ESMS_SANDBOX: 'true'
-    }))).toThrow('ESMS_SANDBOX');
+      EOTP_ENABLED: 'true', EASYOTP_API_KEY: 'eo_live_' + '1'.repeat(16),
+      EASYOTP_API_SECRET: 'eo_sec_' + '2'.repeat(32), EOTP_SANDBOX: 'true'
+    }))).toThrow('EOTP_SANDBOX');
   });
 
-  test('SMS-only configuration cannot satisfy email-only authentication', () => {
+  test('SMS-only configuration cannot satisfy OTP flows that require email', () => {
     expect(() => validateStagingEnvironment(environment({
-      EMAIL_ENABLED: 'false', SMS_ENABLED: 'true', ESMS_API_KEY: 'synthetic',
-      ESMS_SECRET_KEY: 'synthetic', ESMS_BRANDNAME: 'Synthetic', ESMS_SANDBOX: 'false'
+      EMAIL_ENABLED: 'false', EOTP_ENABLED: 'true', EASYOTP_API_KEY: 'eo_live_' + '1'.repeat(16),
+      EASYOTP_API_SECRET: 'eo_sec_' + '2'.repeat(32), EOTP_SANDBOX: 'false'
     }))).toThrow('EMAIL_ENABLED');
   });
 
