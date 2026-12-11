@@ -2,10 +2,10 @@
 
 ## Phạm vi và thao tác
 
-- Guest và Customer mở **Hỏi PawWorld** trên trang công khai hoặc khu vực khách hàng tương ứng. Chọn câu hỏi gợi ý hoặc nhập tiếng Việt. Trợ lý trả tiêu đề đậm, ghi chú nghiêng, biểu tượng, chi tiết có cấu trúc và liên kết dạng nút. Escape đóng trợ lý. Nút **Cuộc trò chuyện mới** xóa phiên đang xem.
+- Guest và Customer mở **Hỏi Pô** trên trang công khai hoặc khu vực khách hàng tương ứng. Chọn câu hỏi gợi ý hoặc nhập tiếng Việt. Trợ lý trả tiêu đề đậm, ghi chú nghiêng, biểu tượng, chi tiết có cấu trúc và liên kết dạng nút. Escape đóng trợ lý. Nút **Cuộc trò chuyện mới** xóa phiên đang xem.
 - Admin mở **Cấu hình hệ thống → Liên hệ và cửa hàng**. Nhập điện thoại, email, Zalo, Facebook, TikTok và Instagram công khai. Thêm mỗi cửa hàng hoặc chi nhánh với tên, địa chỉ, giờ và Google Maps nếu có. **Lưu và công bố** cập nhật đồng thời. Khi hệ thống báo bản mới, Admin có thể tải bản đã công bố rồi áp dụng lại chỉnh sửa.
 - Trang **Liên hệ** hiển thị danh bạ và nút chỉ đường. Thanh bên cung cấp gọi điện, Zalo, Facebook, địa chỉ cửa hàng và nút lên đầu khi đã cuộn. Footer lấy các mạng xã hội từ danh bạ đã công bố. Thanh toán nhận tại cửa hàng có đường dẫn tham khảo danh bạ. Lựa chọn điểm nhận, phân tồn kho theo chi nhánh và lịch phục vụ theo chi nhánh thuộc các hợp đồng nghiệp vụ khác.
-- Nội dung khởi tạo có đặt dịch vụ, xem lịch hẹn, mua sản phẩm, xem đơn, chính sách đổi trả/báo lỗi, địa chỉ và giờ mở cửa, liên hệ, thêm hồ sơ thú cưng và hướng dẫn liên hệ bác sĩ thú y. Cập nhật nội dung trong [kho hướng dẫn](../../backend/src/services/support/support-knowledge.js) cùng ca kiểm thử tương ứng.
+- Pô là trợ lý Corgi của PawWorld. Lời chào, câu hỏi danh tính và khả năng được trả lời ngay từ nội dung đã duyệt. Nội dung khởi tạo có đặt dịch vụ, xem lịch hẹn, mua sản phẩm, xem đơn, chính sách đổi trả/báo lỗi, địa chỉ và giờ mở cửa, liên hệ, thêm hồ sơ thú cưng và hướng dẫn liên hệ bác sĩ thú y. Cập nhật nội dung trong [kho hướng dẫn](../../backend/src/services/support/support-knowledge.js) cùng ca kiểm thử tương ứng.
 
 ## Luồng xử lý và giới hạn
 

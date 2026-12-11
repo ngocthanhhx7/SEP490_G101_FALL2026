@@ -18,6 +18,19 @@ npm --prefix frontend run build
 - Chrome với API thật và MongoDB 8.0.34 cô lập qua luồng Guest desktop 1440 × 900 và mobile 390 × 844, đồng thời kiểm Admin công bố, Admin lỗi URL ở mobile, Customer mở đơn mua và giới hạn theo vai trò. Kịch bản Customer giả lập 429 một lần trên trình duyệt rồi gửi lại vào API thật. Giới hạn IP được kiểm bằng test API riêng.
 - Nghiệm thu trên môi trường thử riêng. Gemini thật và các liên kết doanh nghiệp thật phụ thuộc cấu hình trước khi bật trên EC2.
 
+## Hồi quy hội thoại của Pô
+
+| Mã | Câu nhập hoặc thao tác | Kỳ vọng |
+| --- | --- | --- |
+| PO-01 | Khách mở trang chủ và mở **Hỏi Pô** | Linh vật Corgi tải được ở nút và đầu hộp thoại. Desktop/mobile không tràn ngang. Escape trả focus về nút mở. |
+| PO-02 | “Xin chào”, “Bạn là ai?”, “Bạn tên gì?” | Pô giới thiệu bằng câu đã duyệt, kể cả khi chưa chọn Gemini. |
+| PO-03 | “bạn có thể làm được gì nào”, “Pô giúp mình được gì?” | Nêu cụ thể các tác vụ. Hiện nút gợi ý để chọn ngay. |
+| PO-04 | “Mình muốn đặt lịch tắm cho chó”, rồi “Vậy giá bao nhiêu?” | Câu sau dùng chủ đề đặt lịch, dẫn về trang dịch vụ và hướng dẫn kiểm giá ở đó. |
+| PO-05 | Hỏi câu mơ hồ khi bỏ chọn và khi chọn Gemini | Chỉ gửi từ khóa đã lọc khi đồng ý. Khi chưa tìm được câu phù hợp thì có nút gợi ý để tiếp tục. |
+| PO-06 | Gửi câu ngoài phạm vi và giả lập mạng lỗi hoặc 429 | Câu ngoài phạm vi có đường quay lại hỗ trợ. Lỗi giữ bản nháp, có thể gửi lại. |
+
+Trước sửa, Chrome mobile trên production trả HTTP 200 nhưng topic rỗng và cùng câu hỏi lại cho “Bạn là ai?” và “bạn có thể làm được gì nào”, dù đã chọn Gemini. Khi nghiệm thu release, lặp lại hai câu đó trên URL công khai, rồi chạy trọn hội thoại thật cho cả trạng thái chưa đồng ý và đã đồng ý. Ghi riêng phản hồi provider với ca FAQ.
+
 ## Ma trận nghiệm thu
 
 | Mã | Vai trò | Thao tác | Kỳ vọng |

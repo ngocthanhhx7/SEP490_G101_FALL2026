@@ -105,6 +105,42 @@ test.each([
   expect(answer.actions[0]?.href).toBe(href);
 });
 
+
+test.each(['Xin chào', 'Pô ơi', 'Bạn là ai?', 'Tên bạn là gì?', 'Bạn tên gì?', 'Tên của bạn là gì?', 'Pô tên là gì?', 'Chào Pô nha', 'Chào buổi sáng Pô!', 'Chào bạn, khỏe không?'])(
+  'Pô introduces itself for %s with or without Gemini consent', async message => {
+    const classify = jest.fn(async () => 'contact');
+    const chat = createSupportChat({ classify });
+    for (const useAi of [false, true]) {
+      const reply = await chat({ message, useAi });
+      expect(reply.title).toBe('Chào bạn! Mình là Pô — trợ lý Corgi của PawWorld 🐾');
+    }
+    expect(classify).not.toHaveBeenCalled();
+  }
+);
+
+test.each(['bạn có thể làm được gì nào', 'Bạn có thể làm gì cho tôi?', 'Pô giúp mình được gì?', 'Bạn hỗ trợ tôi việc gì?'])(
+  'Pô explains concrete capabilities for %s', async message => {
+    const classify = jest.fn(async () => 'contact');
+    const chat = createSupportChat({ classify });
+    const reply = await chat({ message, useAi: true });
+    expect(reply.title).toBe('Pô giúp bạn những việc này 🐾');
+    expect(reply.text).toMatch(/đặt dịch vụ.+theo dõi đơn hàng.+tìm cửa hàng/);
+    expect(classify).not.toHaveBeenCalled();
+  }
+);
+
+test('substantive questions and contextual follow-ups receive grounded guidance', async () => {
+  const chat = createSupportChat({});
+  const booking = await chat({ message: 'Chào Pô, mình muốn đặt lịch tắm cho chó' });
+  expect(booking.topic).toBe('booking');
+  const cost = await chat({ message: 'Vậy giá bao nhiêu?', previousTopic: booking.topic });
+  expect(cost).toMatchObject({ topic: 'booking', actions: [{ href: '/services' }] });
+  expect(cost.text).toMatch(/hệ thống hiển thị số tiền/);
+  const preparation = await chat({ message: 'Cần chuẩn bị gì?', previousTopic: booking.topic });
+  expect(preparation.text).toMatch(/yêu cầu chuẩn bị/);
+  expect((await chat({ message: 'Cảm ơn Pô nha' })).title).toBe('Pô rất vui được giúp bạn 🐾');
+});
+
 test('carries a bounded topic and sends only allowlisted words when opted in', async () => {
   const classify = jest.fn(async () => 'contact');
   const chat = createSupportChat({ classify, directory: { readPublic: async () => ({ branches: [] }) } });
@@ -115,6 +151,8 @@ test('carries a bounded topic and sends only allowlisted words when opted in', a
   expect(classify).not.toHaveBeenCalled();
   expect((await chat({ message, useAi: true, previousTopic: 'orders' })).topic).toBe('contact');
   expect(classify).toHaveBeenCalledWith(['lich', 'hang'], 'orders');
+  await chat({ message: 'lịch và hàng lich@hang.example https://pawworldvn.shop/lich/hang', useAi: true });
+  expect(classify).toHaveBeenLastCalledWith(['lich', 'hang'], null);
 });
 
 test('Gemini is opt-in and reuses the configured server model and key when overrides are empty', async () => {

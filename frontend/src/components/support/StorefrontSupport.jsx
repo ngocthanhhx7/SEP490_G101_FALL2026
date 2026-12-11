@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, MapPin, MessageCircle, Phone, RotateCcw, Send, X } from 'lucide-react';
+import { ArrowUp, MapPin, Phone, RotateCcw, Send, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContext.jsx';
 import { sendSupportChat } from '../../services/storefront-support-api.js';
 import './storefront-support.css';
 
 const suggestions = ['Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
-const brandMark = '/assets/figma-public/header-Vector.svg';
+const mascot = '/pwa/chatbot.webp';
 const actionPaths = new Set(['/services', '/products', '/account/bookings', '/customer/product-orders', '/policies/purchase',
   '/contact#storefront-directory', '/contact', '/account/pets']);
 
@@ -65,7 +65,7 @@ export function StorefrontSupport() {
     setPending(true);
     setError('');
     setDraft(question);
-    const previousTopic = turns.at(-1)?.reply.topic;
+    const previousTopic = turns.findLast(turn => turn.reply.topic)?.reply.topic;
     try {
       const reply = await sendSupportChat({
         message: question, ...(previousTopic ? { previousTopic } : {}), useAi: Boolean(aiAvailable && useAi)
@@ -91,6 +91,8 @@ export function StorefrontSupport() {
     input.current?.focus();
   }
 
+  const showSuggestions = !pending && !error && (!turns.length || turns.at(-1).reply.topic === null);
+
   return <div className="pwc-support">
     <aside className="pwc-support-shortcuts" aria-label="Liên hệ nhanh">
       {contacts.phone && <a title="Gọi hỗ trợ" aria-label="Gọi hỗ trợ"
@@ -110,21 +112,28 @@ export function StorefrontSupport() {
       }}><ArrowUp aria-hidden="true" size={21} /></button>}
     </aside>
     <button type="button" className="pwc-support-launcher" ref={launcher} aria-haspopup="dialog"
-      aria-label="Mở trợ lý PawWorld" onClick={() => dialog.current.showModal()}>
-      <MessageCircle aria-hidden="true" size={22} /><span>Hỏi PawWorld</span>
+      aria-label="Mở trợ lý Pô" onClick={() => {
+        dialog.current.showModal();
+        log.current.focus();
+      }}>
+      <img src={mascot} width={52} height={52} alt="" /><span>Hỏi Pô</span>
     </button>
     <dialog className="pwc-support-dialog" ref={dialog} aria-labelledby={heading} onClose={() => launcher.current?.focus()}>
       <header className="pwc-support-heading">
-        <img src={brandMark} alt="" />
-        <div><h2 id={heading}>Trợ lý PawWorld</h2><p>Hỗ trợ dịch vụ và mua hàng</p></div>
+        <img src={mascot} width={46} height={46} alt="" />
+        <div><h2 id={heading}>Pô</h2><p>Trợ lý Corgi của PawWorld</p></div>
         <button type="button" aria-label="Cuộc trò chuyện mới" disabled={pending}
           onClick={reset}><RotateCcw size={19} aria-hidden="true" /></button>
-        <button type="button" aria-label="Đóng trợ lý"
+        <button type="button" aria-label="Đóng trợ lý Pô"
           onClick={() => dialog.current.close()}><X size={22} aria-hidden="true" /></button>
       </header>
       <div className="pwc-support-log" ref={log} role="log" aria-label="Cuộc trò chuyện" tabIndex={0}>
-        <article className="pwc-support-bubble pwc-support-bubble--assistant">
-          <strong>Chào bạn! 🐾</strong><p>Mình có thể giúp tìm dịch vụ, theo dõi đơn mua hàng hoặc xem địa chỉ cửa hàng.</p>
+        <article className="pwc-support-welcome">
+          <img src={mascot} width={76} height={76} alt="" />
+          <div>
+            <strong>Chào bạn! Mình là Pô — trợ lý Corgi của PawWorld 🐾</strong>
+            <p>Bạn muốn đặt lịch cho bé, mua hàng hay tìm địa chỉ cửa hàng?</p>
+          </div>
         </article>
         {turns.map(({ question, reply }, index) => <div className="pwc-support-turn" key={index}>
           <p className="pwc-support-bubble pwc-support-bubble--customer">{question}</p>
@@ -132,25 +141,28 @@ export function StorefrontSupport() {
         </div>)}
         {pending && <>
           <p className="pwc-support-bubble pwc-support-bubble--customer">{draft}</p>
-          <p role="status" className="pwc-support-bubble pwc-support-bubble--assistant">Đang tìm câu trả lời…</p>
+          <p role="status" className="pwc-support-bubble pwc-support-bubble--assistant">Pô đang tìm câu trả lời…</p>
         </>}
         {error && <p role="alert" className="pwc-support-error">{error} <Link to="/contact" onClick={() => dialog.current.close()}>Liên hệ</Link></p>}
       </div>
-      {!turns.length && <div className="pwc-support-suggestions" aria-label="Câu hỏi gợi ý">
+      {showSuggestions && <div className="pwc-support-suggestions" role="group" aria-label="Câu hỏi gợi ý">
         {suggestions.map(suggestion => <button type="button" key={suggestion} disabled={pending}
-          onClick={() => send(suggestion)}>{suggestion}</button>)}
+          onClick={event => {
+            if (event.detail === 0) input.current?.focus();
+            send(suggestion);
+          }}>{suggestion}</button>)}
       </div>}
       <form className="pwc-support-compose" onSubmit={event => { event.preventDefault(); send(draft); }}>
         <label className="pwc-visually-hidden" htmlFor={heading + '-message'}>Tin nhắn</label>
         <div className="pwc-support-input">
           <input id={heading + '-message'} ref={input} maxLength={500} value={draft} readOnly={pending}
-            placeholder="Nhập câu hỏi…" onChange={event => setDraft(event.target.value)} />
+            placeholder="Hỏi Pô điều bạn cần…" onChange={event => setDraft(event.target.value)} />
           <button type="submit" aria-label="Gửi tin nhắn" disabled={!draft.trim() || pending}>
             <Send size={19} aria-hidden="true" /></button>
         </div>
         {aiAvailable && <label className="pwc-support-consent"><input type="checkbox" checked={useAi}
-          onChange={event => setUseAi(event.target.checked)} /> Cho phép gửi từ khóa hỗ trợ đến Gemini</label>}
-        <p>Tránh gửi dữ liệu riêng tư. <Link to="/policies/privacy" onClick={() => dialog.current.close()}>Chính sách bảo mật</Link></p>
+          onChange={event => setUseAi(event.target.checked)} /> Dùng Gemini khi Pô cần hiểu thêm câu hỏi</label>}
+        <p>{aiAvailable ? 'Gemini chỉ nhận từ khóa hỗ trợ. ' : ''}Tránh gửi thông tin riêng tư. <Link to="/policies/privacy" onClick={() => dialog.current.close()}>Chính sách bảo mật</Link></p>
       </form>
     </dialog>
   </div>;
