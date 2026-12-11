@@ -351,12 +351,9 @@ export function StaffGroomingResolutionPage({ api }) {
     const token = generation.current;
     setBusy(true); setError(''); setSuccess(''); setAction(null);
     try {
-      const result = await api.markNoShow(target.id, { expectedVersion: target.version });
+      await api.markNoShow(target.id, { expectedVersion: target.version });
       if (token !== generation.current) return;
-      const refundNote = result?.refundRecordedVnd > 0
-        ? ` Khoản hoàn ghi nhận: ${result.refundRecordedVnd.toLocaleString('vi-VN')} VNĐ (kế toán chuyển ngoài hệ thống).`
-        : '';
-      setSuccess(`${MSG142}${refundNote}`);
+      setSuccess(MSG142);
       await refreshAfterMutation(target.id, token);
     } catch (failure) {
       if (token !== generation.current) return;

@@ -1675,9 +1675,9 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
   });
 
   test('UC-60 step 3.1 & GBR-51/GBR-53: counter-prepaid appointments record immediate refunds for customer >=2h cancel (with pickup fee) and safety stop (retaining pickup fee), and collect only agreed surcharge + tip at hand-back', async () => {
-    // 1) Customer cancels >= 2h before slot on counter-prepaid pickup appointment -> immediate per-pet + pickup fee refund!
+    // 1) Customer cancels exactly 2h before a counter-prepaid pickup slot and gets the pet and pickup refunds.
     await sitter();
-    const bookedForCancel = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('14:00') }).expect(201)).body.data;
+    const bookedForCancel = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('10:00') }).expect(201)).body.data;
     const cancelRaw = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(bookedForCancel.id) });
     const pickupFee = 30000;
     const counterPaid = cancelRaw.pricing.totalVnd + pickupFee;
@@ -2570,6 +2570,7 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
       status: 'NO_SHOW',
       version: 1,
       refundRecordedVnd: 0,
+      retainedVnd: 0,
       pickupFeeRetainedVnd: 0,
       refundIds: [],
       messageCode: 'MSG142',
@@ -2707,7 +2708,7 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     expect(await APPOINTMENTS().countDocuments()).toBe(beforeCount);
   });
 
-  test('GBR-51/GBR-53: counter-paid no-show records immediate per-pet accounting refunds and retains pickup fee', async () => {
+  test('counter-paid no-show with pickup retains the full payment including the pickup fee', async () => {
     await sitter(); await sitter();
     const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
       { startAt: startOf('09:00') }).expect(201)).body.data;
@@ -2725,39 +2726,23 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
       prepaid: { receiptId: 'counter-r-01', amountVnd: paid, method: 'COUNTER_CASH', receivedBy: oid(), paidAt: new Date(NOW) },
       payment: { method: 'CASH', amountVnd: paid, paidAt: new Date(NOW), receivedBy: oid() }
     } });
-    const current = await db.collection('groomingappointments').findOne({ _id });
-    const allocated = groomingPetRefundPrices(current);
-
     currentNow = at(TODAY, '09:30').getTime();
+    const detail = (await call('get', `/staff/appointments/${id}`, 'STAFF').expect(200)).body.data;
+    expect(detail).toMatchObject({ counterPaid: true, canMarkNoShow: true });
     const result = (await markNoShow(id, { expectedVersion: 0 }).expect(200)).body.data;
-    const expectedPetRefund = allocated.prices.reduce((sum, value) => sum + value, 0);
     expect(result).toMatchObject({
       status: 'NO_SHOW',
-      refundRecordedVnd: expectedPetRefund,
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid,
       pickupFeeRetainedVnd: fee,
-      transferMethod: 'OUTSIDE_PWC',
       messageCode: 'MSG142'
     });
-    expect(result.refundIds).toHaveLength(2);
-
-    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
-    expect(refunds).toHaveLength(2);
-    expect(refunds.every(item =>
-      item.sourceType === 'GROOMING_NO_SHOW' && item.kind === 'PET' &&
-      item.state === 'RECORDED' && item.disposition === 'ACCOUNTING_REFUND'
-    )).toBe(true);
-    expect(refunds.some(item => item.kind === 'PICKUP')).toBe(false);
-    expect(refunds.reduce((sum, item) => sum + item.amountVnd, 0)).toBe(expectedPetRefund);
-    expect(expectedPetRefund + fee).toBe(paid);
-
-    // Staff refunds reader includes GROOMING_NO_SHOW refunds immediately.
-    const staffRefunds = (await call('get', `/staff/appointments/${id}/refunds`, 'STAFF').expect(200)).body.data;
-    expect(staffRefunds.items).toHaveLength(2);
-    expect(staffRefunds.transferMethod).toBe('OUTSIDE_PWC');
+    expect(await db.collection('refunds').countDocuments({ appointmentId: _id })).toBe(0);
     expect(await db.collection('notifications').countDocuments({ recipientId: actors.CUSTOMER.userId })).toBe(0);
   });
 
-  test('serializes concurrent double markNoShow so only one write and one refund set commit', async () => {
+  test('records and counts a counter-paid no-show without pickup once under concurrent requests', async () => {
     await sitter();
     const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
     const id = booked.id, _id = new mongoose.Types.ObjectId(id);
@@ -2778,9 +2763,46 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     const saved = await APPOINTMENTS().findById(id).lean();
     expect(saved.status).toBe('NO_SHOW');
     expect(saved.version).toBe(1);
-    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
-    expect(refunds).toHaveLength(1);
-    expect(refunds[0].amountVnd).toBe(paid);
+    expect([r1, r2].find(response => response.status === 200).body.data).toMatchObject({
+      status: 'NO_SHOW',
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid,
+      pickupFeeRetainedVnd: 0
+    });
+    expect(await db.collection('refunds').countDocuments({ appointmentId: _id })).toBe(0);
+    const options = (await call('get', '/options').expect(200)).body.data;
+    expect(options).toMatchObject({ noShowCount: 1, noShowLimitExceeded: false });
+  });
+
+  test('shows a historical no-show refund and counts it toward the cap when cancelling', async () => {
+    await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('11:00') }).expect(201)).body.data;
+    const _id = new mongoose.Types.ObjectId(booked.id);
+    const original = await APPOINTMENTS().findById(_id).lean();
+    await db.collection('groomingappointments').updateOne({ _id }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': original.pricing.totalVnd
+    } });
+
+    // Seed a legacy refund on a cancellable fixture to exercise the cap on a subsequent write.
+    const legacyRefundId = `grooming-no-show:${booked.id}:${original.pets[0]._id}`;
+    const legacyRefund = {
+      _id: legacyRefundId, sourceType: 'GROOMING_NO_SHOW',
+      sourceRef: { type: 'GROOMING_NO_SHOW', id: legacyRefundId },
+      appointmentId: _id, customerId: original.customerId, petId: original.pets[0]._id,
+      kind: 'PET', amountVnd: 1000, currency: 'VND', state: 'RECORDED',
+      disposition: 'ACCOUNTING_REFUND', recordedAt: new Date(NOW)
+    };
+    await db.collection('refunds').insertOne(legacyRefund);
+    const staffRefunds = (await call('get', `/staff/appointments/${booked.id}/refunds`, 'STAFF').expect(200)).body.data;
+    expect(staffRefunds.items).toEqual([expect.objectContaining({
+      id: legacyRefundId, sourceType: 'GROOMING_NO_SHOW', amountVnd: 1000
+    })]);
+
+    const rejected = await call('post', `/appointments/${booked.id}/cancel`).send({}).expect(409);
+    expect(rejected.body.error.code).toBe('REFUND_CAP_EXCEEDED');
+    expect(await APPOINTMENTS().findById(_id).lean()).toMatchObject({ status: 'BOOKED', version: 0 });
+    expect(await db.collection('refunds').find({ appointmentId: _id }).toArray()).toEqual([legacyRefund]);
   });
 });
 

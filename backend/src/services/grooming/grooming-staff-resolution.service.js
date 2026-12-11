@@ -81,6 +81,7 @@ export function createGroomingStaffResolution({
   }
 
   const pendingCounter = doc => doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT';
+  const counterPaid = doc => doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID';
   const notArrived = doc => doc.status === 'BOOKED' && !doc.checkIn?.at && !doc.pickup?.pickedUpAt
     && !pendingCounter(doc)
     && doc.pets.every(pet => ['BOOKED', 'CANCELLED_NO_CHARGE'].includes(pet.status)
@@ -154,7 +155,8 @@ export function createGroomingStaffResolution({
       ...(ctx?.userNames && customerKey ? { customerName: ctx.userNames.get(customerKey) ?? null } : {}),
       ...(ctx?.customerPhones && customerKey ? { customerPhone: ctx.customerPhones.get(customerKey) ?? null } : {}),
       paymentRecorded: Boolean(doc.prepaid || doc.payment),
-      ...(doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID' && doc.counterCheckoutId
+      counterPaid: counterPaid(doc),
+      ...(counterPaid(doc) && doc.counterCheckoutId
         ? { counterCheckoutId: doc.counterCheckoutId } : {}),
       pets: doc.pets.map(pet => {
         const assignedId = pet.assignedSitterId ? String(pet.assignedSitterId) : null;
@@ -1169,7 +1171,7 @@ export function createGroomingStaffResolution({
   //  - allowed only when Not arrived (BOOKED, no check-in, not picked up, no pet started/assigned);
   //  - allowed from 30 minutes after slot.startAt onward;
   //  - releases held pet and employee slots atomically;
-  //  - records immediate per-pet accounting refunds for counter-paid appointments while retaining pickup fee;
+  //  - retains the counter prepayment, including any pickup fee, without creating refunds;
   //  - never collects money for unpaid online appointments and never notifies the customer.
   async function markNoShow(actor, appointmentId, input = {}) {
     const body = input === undefined || input === null ? {} : input;
@@ -1204,37 +1206,17 @@ export function createGroomingStaffResolution({
           'Chỉ có thể ghi nhận khách không đến sau 30 phút kể từ đầu khung giờ.',
           { availableAt: eligibleAt.toISOString(), graceMinutes: GROOMING_NO_SHOW_GRACE_MINUTES });
       }
-      const paid = doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'PAID'
+      const isCounterPaid = counterPaid(doc);
+      const paid = isCounterPaid
         ? doc.prepaid?.amountVnd ?? doc.payment?.amountVnd ?? 0 : doc.payment?.amountVnd ?? 0;
       if (!money(paid)) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Cannot reconcile payment');
-      const refundRecords = [];
       let pickupFeeRetainedVnd = 0;
       if (paid > 0) {
         const { prices, pickupFee } = groomingPetRefundPrices(doc);
         if (prices.reduce((sum, value) => sum + value, 0) + pickupFee > paid) {
           fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Paid amount does not cover the price snapshot');
         }
-        doc.pets.forEach((pet, index) => {
-          if (pet.status === 'BOOKED' && prices[index] > 0) {
-            refundRecords.push({
-              id: `grooming-no-show:${appointmentId}:${String(pet._id)}`,
-              petId: pet._id,
-              value: prices[index],
-              kind: 'PET'
-            });
-          }
-        });
-        // GBR-53: pickup fee is retained for a no-show because the shop already went for pickup.
         pickupFeeRetainedVnd = doc.pickup ? pickupFee : 0;
-        const prior = await col('refunds').find({
-          appointmentId: doc._id,
-          sourceType: { $in: GROOMING_REFUND_SOURCE_TYPES },
-          state: { $in: ['RECORDED', 'APPROVED', 'TRANSFER_PENDING', 'PAID'] }
-        }, { session, projection: { amountVnd: 1 } }).toArray();
-        const requestedTotal = refundRecords.reduce((sum, item) => sum + item.value, 0);
-        if (prior.reduce((sum, item) => sum + item.amountVnd, 0) + requestedTotal > paid) {
-          fail('REFUND_CAP_EXCEEDED', 'Recorded refunds cannot exceed the amount paid');
-        }
       }
       if (doc.customerId) {
         await col('users').updateOne({ _id: doc.customerId }, { $inc: { schedulingGuardVersion: 1 } }, { session });
@@ -1266,35 +1248,16 @@ export function createGroomingStaffResolution({
         'pickup.pickedUpAt': null
       }, { $set: update, $inc: { version: 1 } }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
-      for (const record of refundRecords) {
-        await col('refunds').insertOne({
-          _id: record.id,
-          appointmentId: doc._id,
-          customerId: doc.customerId,
-          sourceType: 'GROOMING_NO_SHOW',
-          sourceRef: { type: 'GROOMING_NO_SHOW', id: record.id },
-          currency: 'VND',
-          amountVnd: record.value,
-          state: 'RECORDED',
-          disposition: 'ACCOUNTING_REFUND',
-          kind: 'PET',
-          petId: record.petId,
-          reason: 'Khách không đến lịch spa (no-show)',
-          decidedBy: actor.userId,
-          recordedAt: at,
-          version: 0
-        }, { session });
-      }
-      const refundRecordedVnd = refundRecords.reduce((sum, record) => sum + record.value, 0);
       return {
         appointmentId,
         code: doc.code,
         status: 'NO_SHOW',
         noShow: { at: at.toISOString(), byStaffId: String(actor.userId) },
         version: (doc.version ?? 0) + 1,
-        refundRecordedVnd,
+        refundRecordedVnd: 0,
+        retainedVnd: isCounterPaid ? paid : 0,
         pickupFeeRetainedVnd,
-        refundIds: refundRecords.map(record => record.id),
+        refundIds: [],
         transferMethod: 'OUTSIDE_PWC',
         messageCode: 'MSG142'
       };
