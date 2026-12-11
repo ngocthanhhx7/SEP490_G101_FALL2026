@@ -4,8 +4,8 @@ const ids = Object.keys(topics);
 const labels = ids.map(id => id + ': ' + topics[id].label).join('\n');
 
 export function createSupportTopicProvider({ env, fetchImpl = globalThis.fetch, clock = Date.now, logger = () => {} }) {
-  const model = env.SUPPORT_GEMINI_MODEL;
-  const key = env.SUPPORT_GEMINI_API_KEY;
+  const model = env.SUPPORT_GEMINI_MODEL || env.GEMINI_MODEL;
+  const key = env.SUPPORT_GEMINI_API_KEY || env.GEMINI_API_KEY;
   if (env.SUPPORT_GEMINI_ENABLED !== 'true' || !key || !/^gemini-[a-z0-9.-]{1,80}$/.test(model ?? '')) return null;
 
   let windowEnd = 0;
