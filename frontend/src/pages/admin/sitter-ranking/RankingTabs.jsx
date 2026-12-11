@@ -13,6 +13,16 @@ export const RANKING_LABELS = {
 export const FACTOR_KEYS = ['fit', 'travel', 'quality', 'reliability', 'workload'];
 const numFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
+function RankingSampleNotice({ sample }) {
+  if (!sample?.outcomes?.truncated && !sample?.profiles?.truncated) return null;
+  return (
+    <p role="status">
+      Chỉ số ca sử dụng {sample.outcomes.count} ca gần nhất trong kỳ và nhóm hồ sơ sử dụng
+      {' '}{sample.profiles.count} hồ sơ. Trạng thái lời mời được đếm trong toàn kỳ.
+    </p>
+  );
+}
+
 export function OverviewAndAnalyticsTab({ mode = 'overview', analyticsState, onRetryAnalytics, days, onDaysChange, statusData }) {
   const analytics = analyticsState.data;
   const kpis = analytics?.kpis ?? [];
@@ -86,8 +96,9 @@ export function OverviewAndAnalyticsTab({ mode = 'overview', analyticsState, onR
 
           <section className="ai-models__panel">
             <h3>Độ phủ hồ sơ Pet Sitter hoạt động</h3>
+            <RankingSampleNotice sample={analytics.sample} />
             <p className="ai-models__muted">
-              Tổng hồ sơ đang bật: <strong>{analytics.sitterCoverage.activeProfiles}</strong> · Đủ lịch sử (≥20 ca & ≥10 đánh giá): <strong>{analytics.sitterCoverage.established}</strong> · Lịch sử hạn chế: <strong>{analytics.sitterCoverage.limitedHistory}</strong> · Chưa có outcome: <strong>{analytics.sitterCoverage.zeroOutcomes}</strong>.
+              Hồ sơ đang bật trong mẫu: <strong>{analytics.sitterCoverage.activeProfiles}</strong> · Đủ lịch sử (≥20 ca & ≥10 đánh giá): <strong>{analytics.sitterCoverage.established}</strong> · Lịch sử hạn chế: <strong>{analytics.sitterCoverage.limitedHistory}</strong> · Chưa có outcome trong mẫu: <strong>{analytics.sitterCoverage.zeroOutcomes}</strong>.
             </p>
             <p className="ai-models__muted">Số liệu tính đến {formatOrderDateTime(analytics.asOf)}.</p>
           </section>
@@ -490,7 +501,7 @@ export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraf
                             Phê duyệt bản nháp
                           </Button>
                         )}
-                        {row.status === 'APPROVED' && row.version !== activeVersion && (
+                        {row.canRollback && (
                           <Button type="button" variant="secondary" disabled={busy} onClick={() => { setRollbackTarget(row); setRollbackReason(''); setRollbackError(''); }}>
                             Khôi phục thành bản mới
                           </Button>

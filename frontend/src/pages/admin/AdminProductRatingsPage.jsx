@@ -209,7 +209,7 @@ export function AdminProductRatingsPage({ api, qualityApi: suppliedQualityApi, d
                   label="Tỷ lệ gửi đánh giá"
                   value={productStats?.responseRate !== null && productStats?.responseRate !== undefined
                     ? `${productStats.responseRate}% (SP)` : 'N/A'}
-                  detail={`SP: ${productStats?.totalCount ?? 0}/${productStats?.eligibleCount ?? 0} · Sitter: ${sitterStats?.totalCount ?? 0}/${sitterStats?.eligibleCount ?? 0}`}
+                  detail={`SP: ${productStats?.cohortSubmittedCount ?? 0}/${productStats?.eligibleCount ?? 0}`}
                 />
                 <QualityKpiCard
                   label="Phản hồi 1–2 sao cần lưu ý"

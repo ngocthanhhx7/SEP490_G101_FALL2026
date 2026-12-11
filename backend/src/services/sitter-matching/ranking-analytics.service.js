@@ -5,7 +5,8 @@ import { number, weights as validateWeights } from '../../validators/pet-care.va
 import { DEFAULT_WEIGHTS, scoreSitter } from './scoring.service.js';
 
 const DAY_MS = 86_400_000;
-const LIMIT_BOUND = 1000;
+const OUTCOME_SAMPLE_LIMIT = 1000;
+const PROFILE_SAMPLE_LIMIT = 200;
 
 function pct(numerator, denominator) {
   if (!Number.isFinite(denominator) || denominator <= 0) return null;
@@ -23,9 +24,9 @@ export async function computeRankingAnalytics({ connection, clock = Date.now, da
   const since = days ? new Date(nowMs - days * DAY_MS) : null;
   const outcomeFilter = since ? { occurredAt: { $gte: since, $lte: new Date(nowMs) } } : {};
 
-  const [outcomes, profiles, offerAgg, serviceDocs] = await Promise.all([
-    SitterVisitOutcome.find(outcomeFilter).select('+provenance').sort({ occurredAt: -1 }).limit(LIMIT_BOUND).lean(),
-    SitterMatchingProfile.find({ active: true }).select('userId serviceIds').limit(200).lean(),
+  const [outcomeRows, profileRows, offerAgg, serviceDocs] = await Promise.all([
+    SitterVisitOutcome.find(outcomeFilter).select('+provenance').sort({ occurredAt: -1, _id: -1 }).limit(OUTCOME_SAMPLE_LIMIT + 1).lean(),
+    SitterMatchingProfile.find({ active: true }).select('userId serviceIds').sort({ _id: 1 }).limit(PROFILE_SAMPLE_LIMIT + 1).lean(),
     typeof connection.db?.collection === 'function'
       ? connection.db.collection('employeevisitoffers').aggregate([
         ...(since ? [{ $match: { createdAt: { $gte: since, $lte: new Date(nowMs) } } }] : []),
@@ -36,6 +37,11 @@ export async function computeRankingAnalytics({ connection, clock = Date.now, da
       ? connection.db.collection('services').find({}, { projection: { _id: 1, name: 1, code: 1 } }).limit(100).toArray().catch(() => [])
       : Promise.resolve([])
   ]);
+
+  const outcomeTruncated = outcomeRows.length > OUTCOME_SAMPLE_LIMIT;
+  const profileTruncated = profileRows.length > PROFILE_SAMPLE_LIMIT;
+  const outcomes = outcomeRows.slice(0, OUTCOME_SAMPLE_LIMIT);
+  const profiles = profileRows.slice(0, PROFILE_SAMPLE_LIMIT);
 
   const serviceNameMap = new Map(serviceDocs.map((s) => [String(s._id), s.name ?? s.code ?? String(s._id)]));
 
@@ -265,6 +271,10 @@ export async function computeRankingAnalytics({ connection, clock = Date.now, da
     windowDays: days,
     asOf: new Date(nowMs).toISOString(),
     kpis,
+    sample: {
+      outcomes: { count: outcomes.length, limit: OUTCOME_SAMPLE_LIMIT, truncated: outcomeTruncated },
+      profiles: { count: profiles.length, limit: PROFILE_SAMPLE_LIMIT, truncated: profileTruncated }
+    },
     sitterCoverage: {
       activeProfiles: profiles.length,
       established: establishedSittersCount,

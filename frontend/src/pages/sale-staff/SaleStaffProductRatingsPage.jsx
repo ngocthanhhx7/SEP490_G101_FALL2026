@@ -117,7 +117,7 @@ export function SaleStaffProductRatingsPage({ api: suppliedApi, qualityApi: supp
                   label="Tỷ lệ phản hồi đơn online"
                   value={productStats?.responseRate !== null && productStats?.responseRate !== undefined
                     ? `${productStats.responseRate}%` : 'N/A'}
-                  detail={`${productStats?.totalCount ?? 0}/${productStats?.eligibleCount ?? 0} dòng hàng đã giao`}
+                  detail={`${productStats?.cohortSubmittedCount ?? 0}/${productStats?.eligibleCount ?? 0} dòng hàng đã giao`}
                 />
                 <QualityKpiCard
                   label="Đánh giá 1–2 sao"

@@ -231,6 +231,25 @@ describe('Phase 3 Sitter Ranking Analytics, Simulation & Policy Lifecycle', () =
       .expect(409);
 
     // Rollback to v1 creates v3 (immutable history preserved)
+    await models.SitterRankingPolicy.create({
+      version: 10, reason: 'fixture draft', status: 'DRAFT', effectiveAt: new Date(BASE_NOW),
+      weights: { fit: 20, travel: 20, quality: 20, reliability: 20, workload: 20 }
+    });
+    await models.SitterRankingPolicy.create({
+      version: 11, reason: 'fixture future approval', status: 'APPROVED', effectiveAt: new Date(BASE_NOW + 86400000),
+      approvedAt: new Date(BASE_NOW),
+      weights: { fit: 20, travel: 20, quality: 20, reliability: 20, workload: 20 }
+    });
+    await models.SitterRankingPolicy.create({
+      version: 12, reason: 'fixture missing approval provenance', status: 'APPROVED',
+      effectiveAt: new Date(BASE_NOW), approvedAt: new Date(BASE_NOW),
+      weights: { fit: 20, travel: 20, quality: 20, reliability: 20, workload: 20 }
+    });
+    for (const version of [10, 11, 12]) {
+      await request(base).post(`/api/v1/ai/admin/ranking-policies/${version}/rollback`)
+        .set(adminHeaders).send({ reason: 'Invalid history source' }).expect(409);
+    }
+    await models.SitterRankingPolicy.deleteMany({ version: { $in: [10, 11, 12] } });
     const rollbackRes = await request(base)
       .post('/api/v1/ai/admin/ranking-policies/1/rollback')
       .set(adminHeaders)
