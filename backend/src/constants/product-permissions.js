@@ -17,5 +17,7 @@ export const PRODUCT_PERMISSIONS = Object.freeze({
   PROCESS_FAULTY_CLAIMS: Object.freeze(['SALE_STAFF']),
   DECIDE_FAULTY_CLAIMS: Object.freeze(['ADMIN']),
   // View all product ratings (including hidden), hide with reason, and show again. Admin only (R3 UC-98).
-  MODERATE_PRODUCT_RATINGS: Object.freeze(['ADMIN'])
+  MODERATE_PRODUCT_RATINGS: Object.freeze(['ADMIN']),
+  // Read-only product ratings quality view for Sale Staff & Admin.
+  VIEW_PRODUCT_RATINGS: Object.freeze(['ADMIN', 'SALE_STAFF'])
 });

@@ -72,10 +72,32 @@ export function createReviewRouter({
     createReviewController({ service }).createRoot
   );
 
+  const controller = createReviewController({ service });
+  router.get(
+    '/my',
+    requireRoles('CUSTOMER'),
+    controller.listMyReviews
+  );
+  router.get(
+    '/sitter/me',
+    requireRoles('PET_SITTER'),
+    controller.listSitterReviews
+  );
+  router.get(
+    '/admin',
+    requireRoles('ADMIN', 'STAFF'),
+    controller.listOperationsReviews
+  );
+  router.get(
+    '/quality-overview',
+    requireRoles('ADMIN', 'STAFF', 'SALE_STAFF'),
+    controller.qualityOverview
+  );
+
   router.get(
     '/:reviewId',
-    requireRoles('CUSTOMER', 'STAFF'),
-    createReviewController({ service }).getByReviewId
+    requireRoles('CUSTOMER', 'STAFF', 'ADMIN', 'PET_SITTER'),
+    controller.getByReviewId
   );
   return router;
 }

@@ -47,7 +47,12 @@ export function aiRuntimeModule({
   const admin = requireRoles('ADMIN'),
     csrf = requireCsrf(session);
 
+  router.get('/admin/ranking-policies', admin, c.listRankingPolicies);
+  router.post('/admin/ranking-policies/simulate', admin, csrf, c.simulateRanking);
   router.post('/admin/ranking-policies', admin, csrf, c.ranking);
+  router.post('/admin/ranking-policies/:version/approve', admin, csrf, c.approveRankingPolicy);
+  router.post('/admin/ranking-policies/:version/rollback', admin, csrf, c.rollbackRankingPolicy);
+  router.get('/admin/ranking-analytics', admin, c.rankingAnalytics);
   router.put('/admin/sitters/:userId', admin, csrf, c.sitter);
   router.post('/admin/schedule-blocks', admin, csrf, c.block);
   router.post('/admin/outcomes', admin, csrf, c.outcome);

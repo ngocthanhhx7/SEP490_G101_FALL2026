@@ -109,7 +109,8 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
     async list(actor, rawQuery) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role))) fail('FORBIDDEN', 'Staff required', 403);
       const query = visitBoardQuery(rawQuery), needs = query.tab === 'needs-action';
-      const context = { actor: actor.userId, tab: query.tab, search: query.search ?? null, areaCode: query.areaCode ?? null, reason: query.reason ?? null, ...(query.visitId && { visitId: query.visitId }) };
+      const pageSize = query.limit ?? PAGE_SIZE;
+      const context = { actor: actor.userId, tab: query.tab, limit: pageSize, search: query.search ?? null, areaCode: query.areaCode ?? null, reason: query.reason ?? null, fromDate: query.fromDate ?? null, toDate: query.toDate ?? null, ...(query.visitId && { visitId: query.visitId }) };
       const position = query.cursor ? cursor().decode(query.cursor, context) : null;
       if (position && (!Number.isSafeInteger(position.a) || position.a < 0 || position.a > clock()
         || !Number.isSafeInteger(position.s) || !/^[a-f0-9]{24}$/u.test(position.i ?? '')
@@ -124,8 +125,8 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         [countRows, changeCountRows, visitRows, changeRows] = await Promise.all([
           safeAggregate('visits', visitNeedsCountStages(now), options),
           safeAggregate('bookingchangerequests', bookingChangeNeedsCountStages(now), options),
-          wantVisits ? safeAggregate('visits', visitBoardPageStages({ query, now, position, oid, limit: PAGE_SIZE }), options) : Promise.resolve([]),
-          wantChanges ? safeAggregate('bookingchangerequests', bookingChangePageStages({ query, now, position, oid, limit: PAGE_SIZE }), options) : Promise.resolve([])
+          wantVisits ? safeAggregate('visits', visitBoardPageStages({ query, now, position, oid, limit: pageSize }), options) : Promise.resolve([]),
+          wantChanges ? safeAggregate('bookingchangerequests', bookingChangePageStages({ query, now, position, oid, limit: pageSize }), options) : Promise.resolve([])
         ]);
       } catch (error) {
         if (error.code === 50 || error.codeName === 'MaxTimeMSExpired') throw new AppError(503, 'VISIT_BOARD_TIMEOUT', 'Visit board query timed out; retry with a narrower filter');
@@ -137,7 +138,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
           || (+(a.__startAt ?? a.startAt) - +(b.__startAt ?? b.startAt))
           || (String(a._id) < String(b._id) ? -1 : String(a._id) > String(b._id) ? 1 : 0))
         : visitRows;
-      const page = rows.slice(0, PAGE_SIZE), last = page.at(-1), hasMore = rows.length > PAGE_SIZE;
+      const page = rows.slice(0, pageSize), last = page.at(-1), hasMore = rows.length > pageSize;
       const nextCursor = hasMore ? cursor().encode({ a: now, s: needs ? +last.__at : +last.startAt,
         ...(needs ? { r: last.__order, t: +(last.__startAt ?? last.startAt) } : {}), i: String(last._id) }, context) : null;
       const totalNeeds = (countRows[0]?.total ?? 0) + (changeCountRows[0]?.total ?? 0);

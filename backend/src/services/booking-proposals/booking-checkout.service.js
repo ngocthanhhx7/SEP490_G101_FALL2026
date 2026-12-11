@@ -42,10 +42,11 @@ import { createProductPricingEligibility } from '../product-sales/product-pricin
 import { assertNoUnpaidGrooming, hasUnpaidGrooming } from '../grooming/grooming-unpaid.service.js';
 import { assertBookingSpan } from './booking-span-policy.js';
 import { bookingEndedAt, isRatingTerminalVisit, ratingCompletionAt, RATING_WINDOW_MS } from '../reviews/booking-rating-window.js';
+import { createMongoCustomerReviewRepository } from '../reviews/mongo-customer-review.repository.js';
 import { publicPolicyVersionModel } from '../../models/public-policy-version.model.js';
 import { createPublicPolicyCatalog } from '../public-policy-catalog.service.js';
 
-export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false, demoWindow = null }) {
+export function createBookingCheckoutService({ connection, clock = Date.now, provider, webOrigin, facilityAddress, facilityCoordinates, selectionGuard, pickup, onlineCheckout = false, demoWindow = null, reviewsEnabled = false }) {
   const { DecisionSnapshot } = decisionSnapshotModels(connection), { Pet, CustomerAddress } = petCareModels(connection);
   const { Notification } = notificationModels(connection);
   const { FinanceSourceCommand: commands, FinanceSourceEvent: events } = financeSourceModels(connection);
@@ -57,6 +58,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
   const paymentWindowMs = (demoWindow?.paymentWindowMinutes ?? PREPAY_WINDOW_MS / 60000) * 60000;
   const responsibility = onlineCheckout ? createPublicPolicyCatalog({ PolicyVersion: publicPolicyVersionModel(connection), clock }) : null;
   const details = createBookingDetailsService({ connection, clock });
+  let reviewRepository;
   const tierEligibility = createProductPricingEligibility({ connection });
   function customer(actor) {
     if (actor?.state !== 'ACTIVE' || actor.synthetic === true) fail('UNAUTHENTICATED', 'Authentication required', 401);
@@ -85,25 +87,31 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         customerVisitId: 1, startAt: 1, endAt: 1, 'snapshots.serviceName': 1 } }).sort({ startAt: 1 }).limit(61).toArray() : [];
     const ratingReady = Boolean(endedAt && ratingVisits.length && ratingVisits.length <= 60 &&
       ratingVisits.length === booking.visitIds?.length && ratingVisits.every(isRatingTerminalVisit));
-    const ratingCandidates = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
-    const sitterIds = [...new Set([...careShifts, ...ratingCandidates].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
+    const ratingHistory = ratingReady ? ratingVisits.filter(row => row.sitterId && ratingCompletionAt(row)) : [];
+    if (ratingReady && reviewsEnabled) reviewRepository ??= createMongoCustomerReviewRepository({ connection, clock });
+    const ratingCandidates = ratingReady && reviewRepository ? await reviewRepository.bookingRatingCandidates(booking, session) : [];
+    const sitterIds = [...new Set([...careShifts, ...ratingHistory, ...ratingCandidates.map(row => row.visit)].filter(row => row.sitterId && Types.ObjectId.isValid(String(row.sitterId))).map(row => String(row.sitterId)))];
     const sitterUsers = sitterIds.length ? await col('users').find({ _id: { $in: sitterIds.map(oid) } }, { session, projection: { displayName: 1 } }).limit(200).toArray() : [];
     const existingRatings = sitterIds.length ? await col('reviews').find({ direction: 'CUSTOMER_TO_SITTER',
       customerId: String(booking.customerId), sitterId: { $in: sitterIds },
       $or: [{ bookingId: String(booking._id) }, { visitId: { $in: (booking.visitIds ?? []).map(String) } }] },
     { session, projection: { sitterId: 1 } }).limit(200).toArray() : [];
+    const ratedSitterIds = [...new Set(existingRatings.map(row => row.sitterId))];
+    const ratingEntries = [...ratingHistory.filter(row => ratedSitterIds.includes(String(row.sitterId))),
+      ...ratingCandidates.map(({ visit, count }) => ({ ...visit, finishedCount: count }))];
     const attempt = booking.state === 'AWAITING_PAYMENT'
       ? await col('paymentintents').findOne({ bookingId: booking._id, provider: 'PAYOS' },
         { session, sort: { createdAt: -1, _id: -1 }, projection: { state: 1 } }) : null;
     return { id: String(booking._id), state: booking.state, version: booking.version,
       ratingDeadlineAt: ratingReady ? new Date(endedAt.getTime() + RATING_WINDOW_MS) : null,
-      ratingSitterVisits: ratingCandidates.map(row => ({ id: String(row._id), sitterId: String(row.sitterId),
+      ratingSitterVisits: ratingEntries.map(row => ({ id: String(row._id), sitterId: String(row.sitterId),
         sitterName: sitterUsers.find(user => String(user._id) === String(row.sitterId))?.displayName ?? null,
+        ...(row.finishedCount && { finishedCount: row.finishedCount }),
         version: row.version, customerVisitId: row.customerVisitId ? String(row.customerVisitId) : String(row._id),
         startAt: row.startAt, endAt: row.endAt, serviceName: row.snapshots?.serviceName })),
       paymentState: booking.paymentState, paymentMode: booking.paymentMode, totalVnd: booking.paymentSnapshot.amountVnd,
       currency: 'VND', createdAt: booking.createdAt ?? null, completedAt: booking.completedAt ?? null,
-      ratedSitterIds: [...new Set(existingRatings.map(row => row.sitterId))],
+      ratedSitterIds,
       paymentDeadlineAt: booking.paymentDeadlineAt, quoteId: String(booking.quoteId),
       ...(['FAILED', 'CANCELLED'].includes(attempt?.state) ? { paymentAttemptState: attempt.state } : {}),
       scheduleProposals: proposals.map(row => ({ id: String(row._id), state: row.state, expiresAt: row.expiresAt })),

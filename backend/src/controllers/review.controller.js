@@ -87,6 +87,26 @@ export function createReviewController({ service } = {}) {
         req,
         await service.get({ actor: req.auth, reviewId: req.params.reviewId })
       );
+    },
+    listMyReviews: async (req, res) => {
+      if (typeof service.listMyReviews !== 'function')
+        throw new AppError(503, 'REVIEW_UNAVAILABLE', 'Customer review history is unavailable');
+      return send(res, req, await service.listMyReviews({ actor: req.auth }));
+    },
+    listSitterReviews: async (req, res) => {
+      if (typeof service.listSitterReviews !== 'function')
+        throw new AppError(503, 'REVIEW_UNAVAILABLE', 'Sitter review list is unavailable');
+      return send(res, req, await service.listSitterReviews({ actor: req.auth, query: req.query }));
+    },
+    listOperationsReviews: async (req, res) => {
+      if (typeof service.listOperationsReviews !== 'function')
+        throw new AppError(503, 'REVIEW_UNAVAILABLE', 'Operations review list is unavailable');
+      return send(res, req, await service.listOperationsReviews({ actor: req.auth, query: req.query }));
+    },
+    qualityOverview: async (req, res) => {
+      if (typeof service.qualityOverview !== 'function')
+        throw new AppError(503, 'REVIEW_UNAVAILABLE', 'Quality overview is unavailable');
+      return send(res, req, await service.qualityOverview({ actor: req.auth, query: req.query }));
     }
   };
 }
