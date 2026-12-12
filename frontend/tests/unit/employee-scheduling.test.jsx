@@ -129,7 +129,9 @@ test('Staff travel monitor maps known areaCode to Vietnamese area name and keeps
 const fixture = () => ({
   offers: jest.fn().mockResolvedValue({ data: { items: [{ id: 'offer', version: 2, canRespond: true, serviceName: 'Chăm sóc tại gia',
     startAt: '2026-11-03T02:00:00Z', endAt: '2026-11-03T03:00:00Z', deadline: '2026-11-01T02:15:00Z', areaCode: 'CITY_HANOI', state: 'PENDING', pets: [{ name: 'Milo' }] }] } }),
-  assignments: jest.fn().mockResolvedValue({ data: { items: [] } }), respond: jest.fn().mockResolvedValue({ data: { state: 'ASSIGNED' } }),
+  assignments: jest.fn().mockResolvedValue({ data: { items: [] } }),
+  load: jest.fn().mockResolvedValue({ data: { options: [{ code: 'DISTRICT_DONG_DA', label: 'Khu vực Đống Đa' }] } }),
+  respond: jest.fn().mockResolvedValue({ data: { state: 'ASSIGNED' } }),
   queue: jest.fn().mockResolvedValue({ data: { items: [] } }), plans: jest.fn().mockResolvedValue({ data: { items: [{ id: 'booking', version: 3, customerVisitCount: 1, paymentState: 'PAID' }] } }),
   preview: jest.fn().mockResolvedValue({ data: { bookingId: 'booking', version: 3, shifts: [{ sequence: 0, serviceName: 'Lưu trú', startAt: '2026-11-03T01:00:00Z', endAt: '2026-11-03T09:00:00Z' }] } }),
   finalize: jest.fn().mockResolvedValue({ data: { state: 'SCHEDULED' } }), invite: jest.fn().mockResolvedValue({ data: { state: 'PENDING' } })
@@ -153,6 +155,25 @@ test('employee can page through invitation history and return without changing a
   fireEvent.click(screen.getByRole('button', { name: 'Trang lời mời trước' }));
   await waitFor(() => expect(api.offers).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: undefined })));
   expect(api.assignments).toHaveBeenCalledTimes(1);
+});
+
+test('assigned-visit filters send date, area and status to the server and reset the cursor', async () => {
+  const api = fixture();
+  api.assignments.mockResolvedValueOnce({ data: { items: [], nextCursor: 'assignment-page-2' } });
+  render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Ca đã nhận' });
+  expect(Array.from(screen.getByLabelText('Trạng thái').options, option => option.value))
+    .toEqual(['', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Trang ca sau' }));
+  await waitFor(() => expect(api.assignments).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'assignment-page-2' })));
+  fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-10-01' } });
+  await waitFor(() => expect(api.assignments).toHaveBeenLastCalledWith(expect.objectContaining({ fromDate: '2026-10-01', cursor: undefined })));
+  fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-10-31' } });
+  fireEvent.change(screen.getByLabelText('Khu vực'), { target: { value: 'DISTRICT_DONG_DA' } });
+  fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'IN_PROGRESS' } });
+  await waitFor(() => expect(api.assignments).toHaveBeenLastCalledWith(expect.objectContaining({
+    fromDate: '2026-10-01', toDate: '2026-10-31', areaCode: 'DISTRICT_DONG_DA', state: 'IN_PROGRESS', cursor: undefined
+  })));
 });
 
 test('uncertain invitation response freezes other commands and repeats exactly the same operation', async () => {

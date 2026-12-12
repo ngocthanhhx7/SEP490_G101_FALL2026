@@ -30,7 +30,9 @@ function repository(seed = {}) {
       return { items: state.offer ? [state.offer].slice(0, limit) : [], nextCursor: null };
     },
     async getOffer({ sitterId }) { return sitterId === SITTER ? globalThis.structuredClone(state.offer) : null; },
-    async listAssignedVisits({ sitterId }) {
+    async listAssignedVisits(query) {
+      state.assignmentQuery = query;
+      const { sitterId } = query;
       return { items: sitterId === SITTER ? (state.assignments ?? []) : [], nextCursor: null };
     },
     async runOfferCommand(command) {
@@ -122,6 +124,27 @@ describe('sitter offer projections and commands', () => {
         { visitId: 'visit-2', areaCode: 'Q1', areaLabel: 'Q1' }
       ]
     });
+  });
+
+  test('passes bounded date, area and state filters to the assigned-visit repository', async () => {
+    const repo = repository();
+    const service = createSitterOfferService({ repository: repo, clock: () => now });
+    await service.assignments(actor, {
+      fromDate: '2026-10-16', toDate: '2026-10-20', areaCode: 'DISTRICT_DONG_DA', state: 'ASSIGNED'
+    });
+    expect(repo.state.assignmentQuery).toMatchObject({ sitterId: SITTER, limit: 20, cursor: null, state: 'ASSIGNED',
+      fromDate: '2026-10-16', toDate: '2026-10-20', areaCode: 'DISTRICT_DONG_DA' });
+  });
+
+  test.each([
+    [{ fromDate: '2026-02-30' }],
+    [{ fromDate: '2026-10-20', toDate: '2026-10-16' }],
+    [{ areaCode: 'Đống Đa' }],
+    [{ state: 'PENDING' }],
+    [{ unknown: 'ignored' }]
+  ])('rejects invalid assignment filters: %j', async filters => {
+    const service = createSitterOfferService({ repository: repository(), clock: () => now });
+    await expect(service.assignments(actor, filters)).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
   });
 
   test('accept rechecks eligibility and slot inside the repository command', async () => {
