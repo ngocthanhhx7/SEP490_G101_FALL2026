@@ -185,9 +185,15 @@ function sameCarePets(left, right) {
 // Published workflow tasks keep their immutable definition and their own results.
 export function additionalCareChecklist(visit) {
   const lockedIds = new Set(lockedTaskIds(visit));
+  const trustedRequiredIds = new Set(visit.snapshots?.checklistItemIds ?? []);
   return (visit.careInstructions?.tasks ?? [])
     .filter(item => !lockedIds.has(item.itemId))
-    .map(item => ({ ...item, required: false }));
+    .map(item => ({
+      ...item,
+      required: item.required === true
+        && trustedRequiredIds.has(item.itemId)
+        && !String(item.itemId).startsWith('custom-task-')
+    }));
 }
 
 export { lockedTasks };

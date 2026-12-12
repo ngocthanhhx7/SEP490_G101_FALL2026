@@ -283,6 +283,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
           const status = addressCoverageStatus(row, served);
           const safeRow = { ...row };
           delete safeRow.point;
+          delete safeRow.location;
           return { ...safeRow, ...status };
         });
       }
