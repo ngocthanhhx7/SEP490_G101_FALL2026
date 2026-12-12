@@ -1,0 +1,33 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
+const pkg = process.argv[2];
+if (!['backend','frontend'].includes(pkg)) throw new Error('Invalid package');
+const root = process.cwd();
+const manifest = JSON.parse(fs.readFileSync(path.join(root,'.github/workflows/r51-chungpt-manifest.json'),'utf8').replace(/^\uFEFF/,''));
+const head = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const out = path.join(root,'r51-evidence',pkg);
+fs.mkdirSync(out,{recursive:true});
+const file = path.join(out,'jest-results.json');
+const suites = manifest.paths[pkg];
+if (!suites.length || suites.some(f => !f.startsWith('tests/unit/') || !fs.existsSync(path.join(root,pkg,f)))) throw new Error('Invalid unit scope');
+const nodeOptions = '--require=' + path.join(root,'.github/workflows/r51-chungpt-network-guard.cjs');
+const args = [...(pkg==='backend'?['--experimental-vm-modules']:[]),'node_modules/jest/bin/jest.js','--runInBand',...(pkg==='backend'?['--selectProjects','unit']:[]),'--runTestsByPath',...suites,'--no-colors','--json','--outputFile',file];
+console.log(`Production source: ${manifest.productionCommit}\nTest source: ${manifest.testCommit}\nCI checkout: ${head}\nSelected suites: ${suites.length}\nCommand: node ${args.join(' ')}`);
+const run = spawnSync(process.execPath,args,{cwd:path.join(root,pkg),env:{...process.env,NODE_OPTIONS:nodeOptions,TZ:'Asia/Bangkok',CI:'true'},encoding:'utf8',maxBuffer:64*1024*1024});
+const raw = `${run.stdout??''}\n${run.stderr??''}`;
+fs.writeFileSync(path.join(out,'jest-raw.txt'),raw);
+console.log(raw);
+const meta = {package:pkg,productionCommit:manifest.productionCommit,testCommit:manifest.testCommit,ciCheckout:head,node:process.version,exitCode:run.status,command:args};
+fs.writeFileSync(path.join(out,'execution-metadata.json'),JSON.stringify(meta,null,2)+'\n');
+if (run.error || !fs.existsSync(file)) throw run.error ?? new Error('Jest did not produce JSON');
+const result = JSON.parse(fs.readFileSync(file,'utf8'));
+const lines = ['R5.1 ChungPT independent CI execution',`Production source: ${manifest.productionCommit}`,`Test source: ${manifest.testCommit}`,`CI checkout: ${head}`,`Passed: ${result.numPassedTests}; Failed: ${result.numFailedTests}; Skipped: ${result.numPendingTests}; Exit: ${run.status}`, 'Status | Duration (ms) | Test case ID / actual assertion'];
+for (const test of result.testResults) for (const a of test.assertionResults) {
+ const id = a.fullName.match(/\b[A-Z][A-Z0-9-]+-(?:UTCID\d+|JEST-\d+|SRSNEW-[A-Z0-9_-]+|SRS2243-[A-Z0-9_-]+)\b/)?.[0] ?? '(unnamed assertion)';
+ lines.push(`${a.status.toUpperCase()} | ${a.duration??'not reported'} | ${id} | ${a.fullName}`);
+}
+fs.writeFileSync(path.join(out,'execution-report.txt'),lines.join('\n')+'\n');
+console.log(lines.join('\n'));
+if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`### ${pkg} actual unit results\n\nPassed: ${result.numPassedTests}; Failed: ${result.numFailedTests}; Skipped: ${result.numPendingTests}.\n\nTest source: ${manifest.testCommit}. CI checkout: ${head}.\n`);
+if (run.status !== 0 || result.numFailedTests || result.numFailedTestSuites) process.exitCode=1;

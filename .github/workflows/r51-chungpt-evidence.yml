@@ -1,0 +1,51 @@
+name: R5.1 ChungPT independent evidence
+on:
+  push:
+    branches: [feature/908-r51-chung-evidence]
+permissions:
+  contents: read
+jobs:
+  unit:
+    name: R5.1 ChungPT - ${{ matrix.package }} actual tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: ${{ matrix.package }}/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: ${{ matrix.package }}
+      - name: Execute exact selected unit suites and write evidence
+        run: node .github/workflows/r51-chungpt-runner.mjs ${{ matrix.package }}
+      - name: Upload actual execution logs and JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r51-chungpt-${{ matrix.package }}-execution
+          path: r51-evidence/${{ matrix.package }}/*
+          if-no-files-found: error
+  integrity:
+    name: R5.1 evidence scope and source integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: Verify source and test tree are unchanged
+        run: |
+          git diff --exit-code 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8 HEAD -- backend/src frontend/src
+          git diff --exit-code 10edc698a44a63a7b0a0a24e4eb50d2c7e00393e HEAD -- backend/tests frontend/tests
+          node -e 'const fs=require("node:fs"); const m=require("./.github/workflows/r51-chungpt-manifest.json"); for(const [p,files] of Object.entries(m.paths)){if(!files.length||files.some(f=>!f.startsWith("tests/unit/")||!fs.existsSync(p+"/"+f)))process.exit(1); console.log(p+": "+files.length+" verified unit suite paths");}'
+          echo 'Scope integrity passed. This does not mean all unit assertions passed.'
