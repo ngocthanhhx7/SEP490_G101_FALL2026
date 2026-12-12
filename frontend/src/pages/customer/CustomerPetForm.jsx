@@ -5,7 +5,7 @@ import { MSG01 } from '../../constants/common-messages.js';
 import { PET_CARE_GROUPS, PET_CONFIRM_REQUIRED_MESSAGE, validateVaccinationDate, vietnamTodayDate } from '../../utils/customer-pet-profile.js';
 import { PetCareFields } from './PetCareFields.jsx';
 
-export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup = 'basic', errors = {}, requestedGroup = null, petId = null, onVaccinationPhotoSaved, onVaccinationPhotoBusyChange }) {
+export function CustomerPetForm({ draft, change, catalog, disabled, minAgeMonths, initialGroup = 'basic', errors = {}, requestedGroup = null, petId = null, onVaccinationPhotoSaved, onVaccinationPhotoBusyChange }) {
   const [group, setGroup] = useState(initialGroup), [invalidMessage, setInvalidMessage] = useState('');
   const invalidPending = useRef(false);
   useEffect(() => {
@@ -31,7 +31,7 @@ export function CustomerPetForm({ draft, change, catalog, disabled, initialGroup
       <Select label="Giống" value={draft.breedCode} required error={errors.breedCode} disabled={disabled} onChange={e => field('breedCode', e.target.value)}>
         <option value="">Chọn giống</option>{catalog.breeds.filter(row => row.species === draft.species).map(row => <option key={row.code} value={row.code}>{row.name}</option>)}</Select>
       <Input label="Cân nặng gần nhất (kg)" type="number" min="0.1" max="150" step="0.1" required error={errors.weightKg} value={draft.weightKg} disabled={disabled} onChange={e => field('weightKg', e.target.value)} />
-      <Input label="Tuổi ước tính (tháng)" type="number" min="1" max="600" step="1" error={errors.ageMonths} value={draft.ageMonths} disabled={disabled} onChange={e => field('ageMonths', e.target.value)} />
+      <Input label="Tuổi ước tính (tháng)" type="number" min={minAgeMonths} max="600" step="1" error={errors.ageMonths} value={draft.ageMonths} disabled={disabled} onChange={e => field('ageMonths', e.target.value)} />
       <Select label="Giới tính" value={draft.sex} disabled={disabled} onChange={e => field('sex', e.target.value)}><option value="UNKNOWN">Chưa biết</option><option value="MALE">Đực</option><option value="FEMALE">Cái</option></Select></div>
     </section>
     </div><div data-pet-group="daily" hidden={group !== 'daily'}>{traits.length > 0 && <section className="pet-editor-section"><h3>Đặc điểm cần lưu ý</h3>

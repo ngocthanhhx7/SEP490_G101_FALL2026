@@ -212,7 +212,30 @@ test('verifies a changed email in the personal profile and refreshes its masked 
   expect(await screen.findByText('n•••@example.test')).toBeVisible();
 });
 
-test('UC-11 edits only full name and emergency contact while keeping contact updates in Contact & Security', async () => {
+test('UC-11 Customer edits birth date and gender without changing emergency contact', async () => {
+  let current = { ...initialProfile, birthDate: '1998-04-12', gender: 'MALE' };
+  const api = jest.fn(async (_path, options = {}) => {
+    if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
+    return { data: current, meta: { schemaVersion: 1 } };
+  });
+  renderProfile(api);
+  const date = await screen.findByLabelText('Ngày sinh');
+  const gender = screen.getByLabelText('Giới tính');
+  const save = screen.getByRole('button', { name: 'Lưu thay đổi' });
+  expect(date).toHaveValue('12/04/1998');
+  expect(gender).toHaveValue('MALE');
+  fireEvent.change(gender, { target: { value: 'FEMALE' } });
+  fireEvent.change(date, { target: { value: '31/02/2000' } });
+  expect(save).toBeDisabled();
+  fireEvent.change(date, { target: { value: '29/02/2000' } });
+  fireEvent.click(save);
+  expect(await screen.findByText('Thay đổi của bạn đã được lưu.')).toBeVisible();
+  expect(api).toHaveBeenCalledWith('/me/profile', {
+    method: 'PATCH', body: { birthDate: '2000-02-29', gender: 'FEMALE', expectedVersion: 0 }
+  });
+});
+
+test('UC-11 edits emergency contact while keeping contact updates in Contact & Security', async () => {
   let current = { ...initialProfile, emergencyContact: { name: 'Mai Lan', phone: '0912345678', relationship: 'PARENT' } };
   const apiRequest = jest.fn(async (_path, options = {}) => {
     if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
@@ -225,8 +248,8 @@ test('UC-11 edits only full name and emergency contact while keeping contact upd
   renderProfile(apiRequest, undefined, contactApi);
 
   expect(await screen.findByRole('heading', { name: 'Liên hệ & bảo mật' })).toBeVisible();
-  expect(screen.queryByLabelText('Ngày sinh')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Giới tính')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Ngày sinh')).toBeVisible();
+  expect(screen.getByLabelText('Giới tính')).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveValue('0912345678');
   fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0987654321' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));

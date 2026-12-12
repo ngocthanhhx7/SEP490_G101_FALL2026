@@ -50,12 +50,13 @@ export function CustomerPetsPage({ api: suppliedApi }) {
   }, [saved]);
   const attempt = useRef(null), locked = useRef(false), initial = useRef('');
   const catalog = resource.data ?? cachedCatalog, items = catalog?.items ?? [], pet = petId ? items.find(row => row.id === petId) : null;
+  const minAgeMonths = editor?.keepZeroAge ? 0 : 1;
   const refreshing = resource.status === 'loading' && Boolean(catalog);
   const breed = row => catalog?.breeds.find(b => b.code === row.breedCode)?.name ?? row.breedCode;
   const close = () => { setEditor(null); setDraft(null); setDiscard(false); setReloadAfterDiscard(false); setStale(false); setError(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false; };
   function edit(row, group = 'basic', openImport = false) {
     if (photoBusy || busy || uncertain) return;
-    const next = newCustomerPet(row); initial.current = JSON.stringify(next); setDraft(next); setEditor({ id: row?.id, version: row?.version, group, openImport }); setError(''); setSaved(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false;
+    const next = newCustomerPet(row); initial.current = JSON.stringify(next); setDraft(next); setEditor({ id: row?.id, version: row?.version, group, openImport, keepZeroAge: row?.ageMonths === 0 }); setError(''); setSaved(''); setFieldErrors({}); setRequestedGroup(null); submitClickedRef.current = false;
   }
   function requestClose() { if (busy || uncertain || importBusy) return; if (JSON.stringify(draft) !== initial.current) setDiscard(true); else close(); }
   async function execute(operation) {
@@ -95,6 +96,9 @@ export function CustomerPetsPage({ api: suppliedApi }) {
     attempt.current = { ...operation, key: globalThis.crypto.randomUUID() }; execute(attempt.current);
   }
   function handleDraftChange(nextDraft, changedField) {
+    if (changedField === 'ageMonths' && editor.keepZeroAge) {
+      setEditor(current => ({ ...current, keepZeroAge: false }));
+    }
     setDraft(nextDraft);
     setFieldErrors(current => {
       if (!Object.keys(current).length) return current;
@@ -113,7 +117,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
     submitClickedRef.current = false;
     if (busy || uncertain || importBusy || photoBusy || refreshing) return;
     const nextErrors = validateCustomerPetFields(draft, {
-      fields: ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'],
+      minAgeMonths,
       careFields: Object.keys(PET_CARE_LABELS)
     });
     if (viaUserSubmit && !draft.careNeedsConfirmed) {
@@ -165,7 +169,7 @@ export function CustomerPetsPage({ api: suppliedApi }) {
         <div className="pet-editor-scroll">
         <PetRecordImport initiallyOpen={editor.openImport} disabled={busy || uncertain || photoBusy} onBusyChange={setImportBusy} onApply={entries => handleDraftChange({ ...draft, careNeedsConfirmed: false, careProfile: { ...draft.careProfile, ...entries } })} />
         <div onCancel={event => event.stopPropagation()}>
-          <CustomerPetForm initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup}
+          <CustomerPetForm minAgeMonths={minAgeMonths} initialGroup={editor.group} draft={draft} change={handleDraftChange} catalog={catalog} disabled={busy || uncertain || photoBusy || importBusy} errors={fieldErrors} requestedGroup={requestedGroup}
             petId={editor.id} onVaccinationPhotoBusyChange={setPhotoBusy}
             onVaccinationPhotoSaved={meta => {
               if (!meta?.reloaded) setEditor(current => current ? { ...current, version: current.version + 1 } : current);

@@ -52,7 +52,7 @@ export function formatVaccinationDate(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : 'Chưa cung cấp';
 }
 export const petCareStatus = value => value?.status === 'KNOWN' ? value.value : value?.status === 'UNKNOWN' ? 'Chưa biết' : 'Chưa cung cấp';
-export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'], careFields = [], now = Date.now() } = {}) {
+export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode', 'weightKg', 'ageMonths', 'lastVaccinationDate'], careFields = [], minAgeMonths = 1, now = Date.now() } = {}) {
   const errors = {};
   if (fields.includes('name') && !String(draft?.name ?? '').trim()) errors.name = MSG01;
   if (fields.includes('breedCode') && !String(draft?.breedCode ?? '').trim()) errors.breedCode = MSG01;
@@ -71,7 +71,7 @@ export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode'
     const rawAge = draft?.ageMonths;
     if (rawAge !== '' && rawAge !== null && rawAge !== undefined) {
       const age = Number(rawAge);
-      if (!Number.isInteger(age) || age < 1 || age > 600) {
+      if (!Number.isInteger(age) || age < minAgeMonths || age > 600) {
         errors.ageMonths = 'Tuổi ước tính phải ít nhất 1 tháng và không vượt quá 600 tháng.';
       }
     }

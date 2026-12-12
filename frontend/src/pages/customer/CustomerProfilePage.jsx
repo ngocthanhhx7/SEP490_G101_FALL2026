@@ -139,7 +139,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     ? 'Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.'
     : birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
   const canSave = hasPersonalDraft && (!namesChanged || nameValidation.valid)
-    && (customer ? !emergencyChanged || emergencyValidation.valid : !birthDateError);
+    && !birthDateError && (!customer || !emergencyChanged || emergencyValidation.valid);
   const CurrentTierIcon = tierIcons[profile.data?.tier?.code] ?? Award;
 
   useEffect(() => {
@@ -363,6 +363,8 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     />
     {contactField('Email', 'EMAIL', emailContact)}
     {contactField('Số điện thoại', 'PHONE', phoneContact)}
+  </>
+)}
 
     <div className="pwc-field customer-profile-birth-date">
       <label className="pwc-label" htmlFor="profile-birth-date">Ngày sinh</label>
@@ -401,23 +403,18 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
       )}
     </div>
 
-    <label className="pwc-field">
-      Giới tính
-      <select
-        className="pwc-control"
-        value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
-        onChange={event => editPersonal('gender', event.target.value || null)}
-      >
-        <option value="">Chưa cung cấp</option>
-        <option value="MALE">Nam</option>
-        <option value="FEMALE">Nữ</option>
-        <option value="OTHER">Khác</option>
-        <option value="UNDISCLOSED">Không muốn chia sẻ</option>
-      </select>
-    </label>
+    <Select
+      label="Giới tính"
+      value={Object.hasOwn(personal, 'gender') ? personal.gender ?? '' : profile.data.gender ?? ''}
+      onChange={event => editPersonal('gender', event.target.value || null)}
+    >
+      <option value="">Chưa cung cấp</option>
+      <option value="MALE">Nam</option>
+      <option value="FEMALE">Nữ</option>
+      <option value="OTHER">Khác</option>
+      <option value="UNDISCLOSED">Không muốn chia sẻ</option>
+    </Select>
     <p className="customer-profile-hint">Ngày sinh và giới tính không bắt buộc.</p>
-  </>
-)}
 
 <div className="customer-profile-actions">
   <Button

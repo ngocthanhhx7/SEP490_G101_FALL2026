@@ -465,6 +465,47 @@ test('pet editing shows a Vietnamese warning until care information is confirmed
 });
 
 
+async function editLegacyPet() {
+  const pet = { id: 'b'.repeat(24), name: 'Mây', species: 'DOG', breedCode: 'dog-test', weightKg: 5, ageMonths: 0, version: 3 };
+  const api = {
+    load: jest.fn().mockResolvedValue({ data: { ...catalog, items: [pet] } }),
+    save: jest.fn().mockResolvedValue({ data: { id: pet.id, version: 4 } })
+  };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage api={api} /></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+  return api;
+}
+
+function confirmPetEdit() {
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+}
+
+test('UC-15 changing only the name preserves an untouched legacy age of zero', async () => {
+  const api = await editLegacyPet();
+  const age = screen.getByLabelText('Tuổi ước tính (tháng)');
+  expect(age).toHaveValue(0);
+  expect(age).toBeValid();
+  fireEvent.change(screen.getByLabelText('Tên thú cưng', { exact: false }), { target: { value: 'Mây mới' } });
+  confirmPetEdit();
+  expect(await screen.findByText('Đã lưu thú cưng.')).toBeVisible();
+  expect(api.save.mock.calls[0][2]).toMatchObject({ name: 'Mây mới', ageMonths: 0, expectedVersion: 3 });
+});
+
+test('UC-15 re-entering zero is invalid and one month is accepted', async () => {
+  const api = await editLegacyPet();
+  const age = screen.getByLabelText('Tuổi ước tính (tháng)');
+  fireEvent.change(age, { target: { value: '' } });
+  fireEvent.change(age, { target: { value: '0' } });
+  confirmPetEdit();
+  expect(age).toHaveAccessibleDescription('Tuổi ước tính phải ít nhất 1 tháng và không vượt quá 600 tháng.');
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.change(age, { target: { value: '1' } });
+  confirmPetEdit();
+  expect(await screen.findByText('Đã lưu thú cưng.')).toBeVisible();
+  expect(api.save.mock.calls[0][2].ageMonths).toBe(1);
+});
+
 test('stale pet edits offer a confirmed reload instead of trapping the owner on the old version',async()=>{
   const pet={id:'b'.repeat(24),name:'Mây',species:'DOG',breedCode:'dog-test',weightKg:5,version:0};
   const api={load:jest.fn().mockResolvedValue({data:{...catalog,items:[pet]}}),save:jest.fn().mockRejectedValue({code:'VERSION_CONFLICT',status:409})};

@@ -16,8 +16,8 @@
 .customer-profile-emergency legend { padding-inline: 6px; font-size: 14px; font-weight: 700; }
 .customer-profile-emergency__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .customer-profile-emergency__fields > .pwc-field { grid-template-rows: minmax(1.5em, auto) 44px minmax(1.25em, auto); align-content: start; }
-.customer-profile-emergency__fields select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; min-height: 44px; }
-.customer-profile-emergency__fields select::-ms-expand { display: none; }
+.customer-profile-form select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; min-height: 44px; }
+.customer-profile-form select::-ms-expand { display: none; }
 .customer-profile-form :is(.pwc-control, .customer-profile-birth-date__control) { width: 100%; height: 44px; }
 .pwc-control.customer-profile-readonly { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; background: #f7f7f8; }
 .customer-profile-readonly > span { min-width: 0; overflow-x: auto; white-space: nowrap; }
