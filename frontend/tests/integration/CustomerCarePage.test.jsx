@@ -530,10 +530,10 @@ test('existing profile edit still preserves hidden-group text and reveals an inv
   const note=screen.getByLabelText('Chi tiết dị ứng');fireEvent.change(note,{target:{value:'Ghi chú mẫu'}});
   fireEvent.click(screen.getByRole('button',{name:'Cơ bản',exact:true}));
   expect(note).not.toBeVisible();fireEvent.invalid(note);
-  await waitFor(()=>expect(note).toBeVisible());expect(note).toHaveValue('Ghi chú mẫu');
+  await waitFor(()=>expect(note).toHaveFocus());expect(note).toBeVisible();expect(note).toHaveValue('Ghi chú mẫu');
   fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'),{target:{value:'KNOWN'}});
   const emptyNote=screen.getByLabelText('Chi tiết dị ứng');fireEvent.invalid(emptyNote);
-  expect(screen.getByText('Vui lòng nhập thông tin.')).toHaveAttribute('role', 'alert');
+  expect(screen.getByText('Trường này là bắt buộc.')).toHaveAttribute('role', 'alert');
 });
 
 test('GBR-10 displays Not served label on saved addresses whose service area was paused', async () => {

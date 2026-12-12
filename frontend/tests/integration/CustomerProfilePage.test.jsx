@@ -209,7 +209,7 @@ test('verifies a changed email in the personal profile and refreshes its masked 
 });
 
 test('UC-11 edits only full name and emergency contact while keeping contact updates in Contact & Security', async () => {
-  let current = { ...initialProfile, emergencyContact: { name: 'Mai Lan', phone: '0912345678', relationship: 'Mẹ' } };
+  let current = { ...initialProfile, emergencyContact: { name: 'Mai Lan', phone: '0912345678', relationship: 'PARENT' } };
   const apiRequest = jest.fn(async (_path, options = {}) => {
     if (options.method === 'PATCH') current = { ...current, ...options.body, version: 1 };
     return { data: current, meta: { schemaVersion: 1 } };
@@ -224,11 +224,11 @@ test('UC-11 edits only full name and emergency contact while keeping contact upd
   expect(screen.queryByLabelText('Ngày sinh')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Giới tính')).not.toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveValue('0912345678');
-  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '+84987654321' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0987654321' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
   await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/profile', {
-    method: 'PATCH', body: { emergencyContact: { name: 'Mai Lan', phone: '+84987654321', relationship: 'Mẹ' }, expectedVersion: 0 }
+    method: 'PATCH', body: { emergencyContact: { name: 'Mai Lan', phone: '0987654321', relationship: 'PARENT' }, expectedVersion: 0 }
   }));
   expect(screen.getByRole('button', { name: 'Thay đổi Email/SĐT' })).toBeVisible();
 });
