@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, msg139, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
+import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, msg139, msg209, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
 import { formatStaffVnd, formatVietnamShortDateTime, formatVietnamTime } from '../../utils/grooming-staff-format.js';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 
@@ -23,7 +23,7 @@ function formatCountdown(seconds) {
 
 function GroomingVietQrBox({
   intent, expectedBillAmountVnd, expectedTipVnd, paymentDisabled,
-  onRetry, onSwitchCash, onRefresh, onCancel, now, busy, cancelling
+  onRetry, onSwitchCash, onRefresh, onCancel, now, busy, cancelling, isDebtPayment = false
 }) {
   const [qrImage, setQrImage] = useState(null);
   const expiry = intent?.expiresAt ? Date.parse(intent.expiresAt) : NaN;
@@ -65,8 +65,9 @@ function GroomingVietQrBox({
   }
 
   if (intent.state === 'PAID') {
+    const amountText = formatStaffVnd(intent.amountVnd);
     return <p className="staff-grooming__pill staff-grooming__pill--ok">
-      {msg139(formatStaffVnd(intent.amountVnd))}
+      {isDebtPayment ? msg209(amountText) : msg139(amountText)}
     </p>;
   }
 
@@ -160,10 +161,20 @@ export function StaffGroomingHandBackPanel({
   const [unpaidReason, setUnpaidReason] = useState('');
   const [unpaidReasonError, setUnpaidReasonError] = useState('');
   const [paymentError, setPaymentError] = useState('');
+  const [handBackError, setHandBackError] = useState('');
+  const [vietQrPaidNotice, setVietQrPaidNotice] = useState('');
+  const [singlePetUnticked, setSinglePetUnticked] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [cancellingQr, setCancellingQr] = useState(false);
   const qrAttemptRef = useRef(0);
   const paymentInFlightRef = useRef(false);
+  const closeInFlightRef = useRef(false);
+  const summaryInFlightRef = useRef(false);
+  const summarySeqRef = useRef(0);
+  const pendingIntentRef = useRef(null);
+  const notifiedPaidIntentRef = useRef(null);
+  const onUpdatedRef = useRef(onUpdated);
+  onUpdatedRef.current = onUpdated;
   const methodTouchedRef = useRef(false);
 
   const busy = parentBusy || localBusy;
@@ -171,11 +182,35 @@ export function StaffGroomingHandBackPanel({
 
   const refreshSummary = useCallback(async ({ preserveInputs = false } = {}) => {
     if (!record?.id || typeof api?.handBackSummary !== 'function') return null;
+    const seq = summarySeqRef.current + 1;
+    summarySeqRef.current = seq;
+    summaryInFlightRef.current = true;
     try {
       const data = await api.handBackSummary(record.id);
+      if (seq !== summarySeqRef.current) return null;
       setSummary(data);
       setNow(Date.now());
       setLoadState('success');
+      if (data?.activeVietQr?.state === 'PENDING') {
+        const key = data.activeVietQr.intentId ?? data.activeVietQr.orderCode ?? 'pending';
+        pendingIntentRef.current = {
+          key,
+          isDebt: data.status === 'NOT_PAID' || Boolean(data.handedBackAt)
+        };
+      } else if (data?.activeVietQr?.state === 'PAID') {
+        const paidKey = data.activeVietQr.intentId ?? data.activeVietQr.orderCode ?? `paid:${data.activeVietQr.amountVnd}`;
+        if (pendingIntentRef.current && notifiedPaidIntentRef.current !== paidKey) {
+          const wasDebt = pendingIntentRef.current.isDebt || data.status === 'NOT_PAID' || Boolean(data.handedBackAt);
+          notifiedPaidIntentRef.current = paidKey;
+          pendingIntentRef.current = null;
+          const amountText = formatStaffVnd(data.activeVietQr.amountVnd);
+          const notice = wasDebt ? msg209(amountText) : msg139(amountText);
+          setVietQrPaidNotice(notice);
+          onUpdatedRef.current?.(notice);
+        }
+      } else {
+        pendingIntentRef.current = null;
+      }
       if (!methodTouchedRef.current && (data?.canTakePayment || data?.canTakeTipOnly) && data?.activeVietQr?.state === 'FAILED') {
         setMethod('VIETQR');
       }
@@ -197,8 +232,10 @@ export function StaffGroomingHandBackPanel({
       }
       return data;
     } catch {
-      setLoadState('error');
+      if (seq === summarySeqRef.current) setLoadState('error');
       return null;
+    } finally {
+      if (seq === summarySeqRef.current) summaryInFlightRef.current = false;
     }
   }, [api, record?.id]);
 
@@ -208,6 +245,7 @@ export function StaffGroomingHandBackPanel({
   const serverPendingVietQr = Boolean(summary?.hasPendingVietQr);
   const pendingVietQr = Boolean(serverPendingVietQr && !locallyExpired);
   const activeIntentKey = activeIntent?.intentId ?? activeIntent?.orderCode ?? activeIntent?.expiresAt;
+  const isPendingIntent = serverPendingVietQr && activeIntent?.state === 'PENDING';
 
   useEffect(() => {
     if (activeIntent?.state !== 'PENDING' || !Number.isFinite(intentExpiry) || locallyExpired) return undefined;
@@ -216,28 +254,52 @@ export function StaffGroomingHandBackPanel({
   }, [activeIntent?.state, intentExpiry, locallyExpired]);
 
   useEffect(() => {
-    if (!serverPendingVietQr || activeIntent?.state !== 'PENDING' || !locallyExpired) return undefined;
+    if (!isPendingIntent) return undefined;
     let stopped = false;
     let timer;
-    let retries = 0;
-    async function checkExpiry() {
-      const data = await refreshSummary({ preserveInputs: true });
-      if (stopped) return;
-      if (data?.hasPendingVietQr && retries < 3) {
-        retries += 1;
-        timer = window.setTimeout(checkExpiry, 3000);
+
+    if (locallyExpired) {
+      let retries = 0;
+      async function checkExpiry() {
+        const data = await refreshSummary({ preserveInputs: true });
+        if (stopped) return;
+        if (data?.hasPendingVietQr && retries < 3) {
+          retries += 1;
+          timer = window.setTimeout(checkExpiry, 3000);
+        }
       }
+      checkExpiry();
+      return () => { stopped = true; window.clearTimeout(timer); };
     }
-    checkExpiry();
-    return () => { stopped = true; window.clearTimeout(timer); };
-  }, [activeIntentKey, activeIntent?.state, intentExpiry, locallyExpired, refreshSummary, serverPendingVietQr]);
+
+    const pollIfVisible = () => {
+      if (stopped || document.visibilityState === 'hidden' || summaryInFlightRef.current) return;
+      refreshSummary({ preserveInputs: true });
+    };
+
+    timer = window.setInterval(pollIfVisible, 5000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') pollIfVisible();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [activeIntentKey, isPendingIntent, intentExpiry, locallyExpired, refreshSummary]);
 
   useEffect(() => {
     methodTouchedRef.current = false;
+    pendingIntentRef.current = null;
+    notifiedPaidIntentRef.current = null;
     setMethod('CASH');
     setCancelDismissed(false);
     setCashGivenText('');
     setTipText('');
+    setVietQrPaidNotice('');
+    setSinglePetUnticked(false);
+    setHandBackError('');
   }, [record?.id]);
 
   useEffect(() => {
@@ -250,6 +312,7 @@ export function StaffGroomingHandBackPanel({
     setLoadState('loading');
     setVietQrError('');
     setPaymentError('');
+    setVietQrPaidNotice('');
     setUnpaidOpen(false);
     setUnpaidReason('');
     setUnpaidReasonError('');
@@ -274,8 +337,17 @@ export function StaffGroomingHandBackPanel({
   const payable = summary.payable;
   const isUnpaidDebtView = summary.status === 'NOT_PAID'
     || (Boolean(summary.handedBackAt) && payable.remainingDueVnd > 0);
+  const isDebtPayment = isUnpaidDebtView || Boolean(summary.handedBackAt);
   const isClosedPaid = summary.status === 'HANDED_BACK_PAID' && payable.remainingDueVnd === 0;
   const isClosedZero = summary.status === 'CLOSED_NO_CHARGE';
+  const isSinglePetAppointment = (summary.pets?.length ?? 0) === 1;
+  const singlePet = isSinglePetAppointment ? summary.pets[0] : null;
+  const singlePetPreticked = Boolean(singlePet && !singlePet.handedBack && !singlePetUnticked);
+  const effectiveAllPetsHandedBack = Boolean(summary.allPetsHandedBack || singlePetPreticked);
+  const effectiveCanCompleteHandBack = Boolean(
+    summary.canCompleteHandBack
+    || (singlePetPreticked && summary.status === 'CHECKED_IN' && summary.allPetsFinished && payable.remainingDueVnd === 0)
+  );
   const billAmountVnd = summary.canTakeTipOnly ? 0 : parseVndDigits(billAmountText);
   const canTakeTip = summary.status !== 'HANDED_BACK_PAID' && payable.readyPetCount > 0;
   const tipVnd = canTakeTip ? parseVndDigits(tipText) : 0;
@@ -295,18 +367,29 @@ export function StaffGroomingHandBackPanel({
   const changeVnd = cashGivenVnd >= totalCollectWithTipVnd ? cashGivenVnd - totalCollectWithTipVnd : null;
 
   async function handleTogglePetHandedBack(pet) {
-    if (busy || typeof api?.markPetHandedBack !== 'function') return;
+    if (busy) return;
+    if (isSinglePetAppointment && !pet.handedBack) {
+      setHandBackError('');
+      setSinglePetUnticked(prev => !prev);
+      return;
+    }
+    if (typeof api?.markPetHandedBack !== 'function') return;
     setLocalBusy(true);
     setPaymentError('');
+    setHandBackError('');
     try {
+      const nextChecked = !pet.handedBack;
       await api.markPetHandedBack(record.id, pet.id, {
-        handedBack: !pet.handedBack,
+        handedBack: nextChecked,
         expectedVersion: summary.version
       });
+      if (isSinglePetAppointment && !nextChecked) setSinglePetUnticked(true);
       await refreshSummary();
       onUpdated?.('');
     } catch (failure) {
-      onError?.(failure?.message || 'Không cập nhật được trạng thái trả thú.');
+      const message = failure?.message || 'Không cập nhật được trạng thái trả thú.';
+      setHandBackError(message);
+      onError?.(message);
     } finally {
       setLocalBusy(false);
     }
@@ -340,8 +423,10 @@ export function StaffGroomingHandBackPanel({
       setCashGivenText('');
       setTipText('');
       await refreshSummary();
+      const amountText = formatStaffVnd(result.amountVnd + result.tipVnd);
+      const recordedMessage = result.messageCode === 'MSG209' ? msg209(amountText) : msg139(amountText);
       const changeNote = result.changeVnd > 0 ? ` Tiền thối lại: ${formatStaffVnd(result.changeVnd)}.` : '';
-      onUpdated?.(`${msg139(formatStaffVnd(result.amountVnd + result.tipVnd))}${changeNote}`);
+      onUpdated?.(`${recordedMessage}${changeNote}`);
     } catch (failure) {
       setPaymentError(failure?.message || 'Không ghi nhận được thanh toán tiền mặt.');
     } finally {
@@ -354,6 +439,7 @@ export function StaffGroomingHandBackPanel({
     if (busy || paymentInFlightRef.current) return;
     setVietQrError('');
     setPaymentError('');
+    setVietQrPaidNotice('');
     if (activePaymentCancelled) {
       setCancelDismissed(true);
       onClearCancel?.();
@@ -401,43 +487,84 @@ export function StaffGroomingHandBackPanel({
     }
   }
 
+  async function commitPretickedSinglePet(initialVersion) {
+    if (!singlePetPreticked || !singlePet) return { ok: true, version: initialVersion };
+    if (typeof api?.markPetHandedBack !== 'function') {
+      return { ok: false, version: initialVersion };
+    }
+    try {
+      const marked = await api.markPetHandedBack(record.id, singlePet.id, {
+        handedBack: true,
+        expectedVersion: initialVersion
+      });
+      if (Number.isSafeInteger(marked?.version)) {
+        return { ok: true, version: marked.version };
+      }
+      const refreshed = await refreshSummary({ preserveInputs: true });
+      return {
+        ok: true,
+        version: Number.isSafeInteger(refreshed?.version) ? refreshed.version : initialVersion + 1
+      };
+    } catch (failure) {
+      const message = failure?.message || 'Không cập nhật được trạng thái trả thú.';
+      setHandBackError(message);
+      onError?.(message);
+      await refreshSummary({ preserveInputs: true });
+      return { ok: false, version: initialVersion };
+    }
+  }
+
   async function handleCompleteHandBack() {
-    if (busy || pendingVietQr || !summary.canCompleteHandBack) return;
+    if (busy || closeInFlightRef.current || pendingVietQr || !effectiveCanCompleteHandBack) return;
+    closeInFlightRef.current = true;
     setLocalBusy(true);
     setPaymentError('');
+    setHandBackError('');
     try {
-      await api.completeHandBack(record.id, { expectedVersion: summary.version });
+      const marked = await commitPretickedSinglePet(summary.version);
+      if (!marked.ok) return;
+      await api.completeHandBack(record.id, { expectedVersion: marked.version });
       await refreshSummary();
       onUpdated?.(MSG140);
     } catch (failure) {
-      onError?.(failure?.message || 'Không thể đóng lịch hẹn.');
+      const message = failure?.message || 'Không thể đóng lịch hẹn.';
+      setHandBackError(message);
+      onError?.(message);
     } finally {
+      closeInFlightRef.current = false;
       setLocalBusy(false);
     }
   }
 
   async function handleConfirmUnpaid(event) {
     event.preventDefault();
-    if (busy || pendingVietQr) return;
+    if (busy || closeInFlightRef.current || pendingVietQr || !effectiveAllPetsHandedBack) return;
     const trimmed = unpaidReason.trim();
     if (!trimmed) {
       setUnpaidReasonError(MSG01);
       return;
     }
     setUnpaidReasonError('');
+    setHandBackError('');
+    closeInFlightRef.current = true;
     setLocalBusy(true);
     try {
+      const marked = await commitPretickedSinglePet(summary.version);
+      if (!marked.ok) return;
       await api.handBackUnpaid(record.id, {
         reason: trimmed,
-        expectedVersion: summary.version
+        expectedVersion: marked.version
       });
       setUnpaidOpen(false);
       setUnpaidReason('');
       await refreshSummary();
       onUpdated?.(`Đã trả thú và chuyển lịch sang Chưa trả. ${MSG161}`);
     } catch (failure) {
-      onError?.(failure?.message || 'Không ghi nhận được trạng thái Chưa trả.');
+      const message = failure?.message || 'Không ghi nhận được trạng thái Chưa trả.';
+      setHandBackError(message);
+      onError?.(message);
     } finally {
+      closeInFlightRef.current = false;
       setLocalBusy(false);
     }
   }
@@ -471,6 +598,12 @@ export function StaffGroomingHandBackPanel({
     : (summary.refunds ?? []).filter(item => item.sourceType === 'PAYOS_LATE_PAYMENT');
   const showCancelledReturn = Boolean(activePaymentCancelled && summary.activeVietQr?.state !== 'FAILED');
   const activeVietQrError = vietQrError || (showCancelledReturn ? MSG32 : '');
+  const showingPaidQrInBox = Boolean(
+    (summary.canTakePayment || summary.canTakeTipOnly)
+    && method === 'VIETQR'
+    && !showCancelledReturn
+    && summary.activeVietQr?.state === 'PAID'
+  );
 
   return <section className="staff-grooming__handback" aria-label="Trả thú và thu tiền">
     <div className="staff-grooming__handback-head">
@@ -479,6 +612,10 @@ export function StaffGroomingHandBackPanel({
         <span className="staff-grooming__pill staff-grooming__pill--ok">Đặt tại quầy (đã trả trước)</span>
       )}
     </div>
+
+    {vietQrPaidNotice && !showingPaidQrInBox && (
+      <p role="status" className="staff-grooming__pill staff-grooming__pill--ok">{vietQrPaidNotice}</p>
+    )}
 
     {reconciliationNotices.length > 0 && <div className="staff-grooming__unpaid-warning" role="status">
       {reconciliationNotices.map((item, index) => (
@@ -656,6 +793,7 @@ export function StaffGroomingHandBackPanel({
             busy={busy}
             now={now}
             cancelling={cancellingQr}
+            isDebtPayment={isDebtPayment}
             onCancel={handleCancelVietQr}
             onRetry={handleCreateVietQr}
             onRefresh={() => refreshSummary({ preserveInputs: true })}
@@ -698,7 +836,7 @@ export function StaffGroomingHandBackPanel({
             <label className="staff-grooming__checkbox-label">
               <input
                 type="checkbox"
-                checked={pet.handedBack}
+                checked={pet.handedBack || (singlePetPreticked && pet.id === singlePet?.id)}
                 disabled={busy}
                 onChange={() => handleTogglePetHandedBack(pet)}
               />
@@ -711,11 +849,13 @@ export function StaffGroomingHandBackPanel({
         ))}
       </ul>
 
+      {handBackError && <p role="alert" className="staff-grooming__field-error">{handBackError}</p>}
+
       <div className="staff-grooming__handback-actions">
         <button
           type="button"
           className="staff-grooming__primary-btn"
-          disabled={busy || pendingVietQr || !summary.canCompleteHandBack}
+          disabled={busy || pendingVietQr || !effectiveCanCompleteHandBack}
           onClick={handleCompleteHandBack}>
           Trả thú và đóng lịch hẹn
         </button>
@@ -724,7 +864,7 @@ export function StaffGroomingHandBackPanel({
           <button
             type="button"
             className="staff-grooming__secondary-btn"
-            disabled={busy || pendingVietQr || !summary.allPetsHandedBack}
+            disabled={busy || pendingVietQr || !effectiveAllPetsHandedBack}
             onClick={() => { setUnpaidOpen(open => !open); setUnpaidReasonError(''); }}>
             Trả thú, ghi nợ
           </button>
@@ -735,7 +875,7 @@ export function StaffGroomingHandBackPanel({
         Còn mã VietQR đang chờ. Hãy kiểm tra thanh toán, đổi sang tiền mặt hoặc chờ mã hết hạn trước khi đóng lịch.
       </p>}
 
-      {!summary.allPetsHandedBack && (
+      {!effectiveAllPetsHandedBack && (
         <p className="staff-grooming-resolution__hint">
           Cần đánh dấu Đã trả thú cho tất cả các bé trước khi đóng lịch hẹn.
         </p>

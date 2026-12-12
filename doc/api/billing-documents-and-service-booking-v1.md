@@ -43,7 +43,8 @@
 #### UC-60 VietQR creation, summary and cancellation
 
 All Staff payment endpoints require an active `STAFF` or `ADMIN` session; mutations
-also require CSRF. Amounts are integer VND. `POST /api/v1/grooming/staff/appointments/:id/payments/vietqr`
+also require CSRF. Amounts are integer VND. Cash collection (`POST /api/v1/grooming/staff/appointments/:id/payments/cash`)
+and VietQR webhook settlement return `messageCode: MSG139 | MSG209` (`MSG209` when collecting remaining debt on a `NOT_PAID` or already handed-back appointment; `MSG139` during the `CHECKED_IN` hand-back window). `POST /api/v1/grooming/staff/appointments/:id/payments/vietqr`
 keeps the existing `Idempotency-Key` and optional `expectedVersion`, `amountVnd`,
 `tipVnd` body. The intent and provider reference are committed before requesting a
 payOS link. A key still being created returns `409 COMMAND_PENDING`; a failed

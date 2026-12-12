@@ -94,6 +94,8 @@ export const msg174 = petNames => `${petNames || 'Thú cưng'} đã được đ�
 export const MSG32 = 'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.';
 // MSG139: toast message after Staff records cash or VietQR payment and tip (UC-60).
 export const msg139 = amountText => `Đã ghi nhận thanh toán ${amountText}. Có thể trả thú.`;
+// MSG209: toast message after Staff records remaining debt of a Not paid grooming appointment (UC-60).
+export const msg209 = amountText => `Đã ghi nhận thanh toán ${amountText}.`;
 // MSG140: toast message after Staff hands back all pets and closes the appointment (UC-60).
 export const MSG140 = 'Đã trả thú và đóng lịch hẹn.';
 // MSG161: confirmation box before Staff hand back pets without full payment (UC-60 step 4.2, GBR-11).

@@ -737,3 +737,60 @@ describe('UC-60 Leader 3 explicit VietQR cancellation', () => {
     expect(payos.getPaymentLink).not.toHaveBeenCalled();
   });
 });
+
+describe('UC-60 Report 3 (12/12) MSG209 debt payment messages', () => {
+  async function seedNotPaid() {
+    const doc = await seed({ status: 'NOT_PAID' });
+    const closedAt = new Date(nowMs - 60_000);
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { handedBackAt: closedAt, closedAt, outstandingAmountVnd: 100000, unpaidReason: 'Khách hẹn trả sau' }
+    });
+    return doc;
+  }
+
+  test('cash payment in CHECKED_IN hand-back window returns MSG139 with hand-back copy', async () => {
+    const doc = await seed();
+    const res = await cash(doc, { amountVnd: 100000, cashGivenVnd: 110000, tipVnd: 10000 });
+    expect(res).toMatchObject({ messageCode: 'MSG139' });
+    expect(res.message).toContain('Có thể trả thú');
+  });
+
+  test('NOT_PAID cash partial and full settlement both return MSG209 without hand-back copy and close debt on full payment', async () => {
+    const doc = await seedNotPaid();
+    const partial = await cash(doc, { amountVnd: 40000, tipVnd: 10000, cashGivenVnd: 50000 });
+    expect(partial).toMatchObject({ status: 'NOT_PAID', messageCode: 'MSG209' });
+    expect(partial.message).not.toContain('Có thể trả thú');
+    expect(partial.message).toContain('50');
+
+    const full = await cash(doc, { expectedVersion: partial.version, amountVnd: 60000, tipVnd: 0, cashGivenVnd: 60000 });
+    expect(full).toMatchObject({ status: 'HANDED_BACK_PAID', messageCode: 'MSG209' });
+    expect(full.message).not.toContain('Có thể trả thú');
+    expect(full.message).toContain('60');
+  });
+
+  test('legacy HANDED_BACK_PAID appointment with remaining debt returns MSG209 on cash settlement', async () => {
+    const doc = await seed({ status: 'HANDED_BACK_PAID' });
+    const paidAt = new Date(nowMs - 60_000);
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: {
+        handedBackAt: paidAt, closedAt: paidAt, outstandingAmountVnd: 80000,
+        shopPayments: [{ paymentId: 'legacy-paid-20k', method: 'CASH', amountVnd: 20000, tipVnd: 0, paidAt }],
+        payment: { method: 'CASH', amountVnd: 20000, tipVnd: 0, paidAt }
+      }
+    });
+    const res = await cash(doc, { amountVnd: 80000, cashGivenVnd: 80000, tipVnd: 0 });
+    expect(res).toMatchObject({ status: 'HANDED_BACK_PAID', messageCode: 'MSG209' });
+    expect(res.message).not.toContain('Có thể trả thú');
+  });
+
+  test('VietQR webhook returns MSG209 for NOT_PAID debt and MSG139 in the CHECKED_IN hand-back window', async () => {
+    const checkedIn = await seed();
+    const checkedInQr = await qr(checkedIn, { amountVnd: 100000, tipVnd: 0 });
+    expect((await webhook(checkedInQr)).result).toEqual({ status: 'APPLIED', messageCode: 'MSG139' });
+
+    const notPaid = await seedNotPaid();
+    const notPaidQr = await qr(notPaid, { amountVnd: 100000, tipVnd: 20000 });
+    expect((await webhook(notPaidQr)).result).toEqual({ status: 'APPLIED', messageCode: 'MSG209' });
+    expect((await read(notPaid)).status).toBe('HANDED_BACK_PAID');
+  });
+});

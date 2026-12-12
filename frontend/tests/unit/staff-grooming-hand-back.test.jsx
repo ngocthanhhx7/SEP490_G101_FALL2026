@@ -844,3 +844,304 @@ test('IT-N21 (IT-FE22-UC60-05): cancelled payOS return hides stale QR, shows sin
   expect(onClearCancel).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('tab', { name: 'Tiền mặt' })).toHaveAttribute('aria-selected', 'true');
 });
+
+describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQR polling', () => {
+  function singlePetSummary(overrides = {}) {
+    return buildSummary({
+      allPetsHandedBack: false,
+      canCompleteHandBack: false,
+      canHandBackUnpaid: false,
+      payable: { ...buildSummary().payable, prepaidAppliedVnd: 130000, remainingDueVnd: 0 },
+      canTakePayment: false,
+      canTakeTipOnly: true,
+      pets: [buildSummary().pets[0]],
+      ...overrides
+    });
+  }
+
+  test('MSG209: cash debt collection shows MSG209 without hand-back copy and keeps change note', async () => {
+    const notPaid = buildSummary({
+      status: 'NOT_PAID',
+      handedBackAt: '2026-12-11T03:00:00.000Z',
+      allPetsHandedBack: true,
+      pets: buildSummary().pets.map(p => ({ ...p, handedBack: true }))
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(notPaid),
+      recordCashPayment: jest.fn().mockResolvedValue({
+        amountVnd: 130000, tipVnd: 0, changeVnd: 20000, messageCode: 'MSG209'
+      })
+    };
+    const onUpdated = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={onUpdated} />);
+    fireEvent.change(await screen.findByLabelText(/Khách đưa/), { target: { value: '150000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' }));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(
+      'Đã ghi nhận thanh toán 130.000 đ. Tiền thối lại: 20.000 đ.'
+    ));
+    expect(onUpdated.mock.calls[0][0]).not.toContain('Có thể trả thú');
+  });
+
+  test('MSG209: paid VietQR box in Not paid debt view shows MSG209 without hand-back copy', async () => {
+    const notPaidWithPaidQr = buildSummary({
+      status: 'NOT_PAID',
+      handedBackAt: '2026-12-11T03:00:00.000Z',
+      allPetsHandedBack: true,
+      activeVietQr: { state: 'PAID', amountVnd: 80000, billAmountVnd: 80000, tipVnd: 0 }
+    });
+    const api = { handBackSummary: jest.fn().mockResolvedValue(notPaidWithPaidQr) };
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+    const pill = screen.getByText('Đã ghi nhận thanh toán 80.000 đ.');
+    expect(pill).toBeVisible();
+    expect(pill.textContent).not.toContain('Có thể trả thú');
+  });
+
+  test('single-pet appointment pre-ticks hand-back, enables close once paid, and chains markPetHandedBack before completeHandBack', async () => {
+    const callOrder = [];
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(singlePetSummary()),
+      markPetHandedBack: jest.fn(async () => {
+        callOrder.push('mark');
+        return { handedBack: true, version: 4 };
+      }),
+      completeHandBack: jest.fn(async () => {
+        callOrder.push('complete');
+        return { status: 'HANDED_BACK_PAID', version: 5, messageCode: 'MSG140' };
+      })
+    };
+    const onUpdated = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={onUpdated} />);
+    const checkbox = await screen.findByRole('checkbox');
+    expect(checkbox).toBeChecked();
+    const closeBtn = screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+    expect(closeBtn).toBeEnabled();
+
+    fireEvent.click(closeBtn);
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(api.completeHandBack).toHaveBeenCalledTimes(1));
+    expect(callOrder).toEqual(['mark', 'complete']);
+    expect(api.markPetHandedBack).toHaveBeenCalledTimes(1);
+    expect(api.markPetHandedBack).toHaveBeenCalledWith(appId, petReadyId, { handedBack: true, expectedVersion: 3 });
+    expect(api.completeHandBack).toHaveBeenCalledWith(appId, { expectedVersion: 4 });
+    expect(onUpdated).toHaveBeenCalledWith('Đã trả thú và đóng lịch hẹn.');
+  });
+
+  test('single-pet pre-tick applies to a single STOPPED pet and unticking disables close without calling API', async () => {
+    const stoppedSingle = singlePetSummary({
+      canTakeTipOnly: false,
+      payable: { ...buildSummary().payable, readyPetCount: 0, grossTotalVnd: 0, prepaidAppliedVnd: 0, remainingDueVnd: 0 },
+      pets: [buildSummary().pets[1]]
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(stoppedSingle),
+      markPetHandedBack: jest.fn(),
+      completeHandBack: jest.fn()
+    };
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    const checkbox = await screen.findByRole('checkbox');
+    const closeBtn = screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+    expect(checkbox).toBeChecked();
+    expect(closeBtn).toBeEnabled();
+
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(closeBtn).toBeDisabled();
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
+    expect(api.completeHandBack).not.toHaveBeenCalled();
+  });
+
+  test('two-pet appointment does not pre-tick hand-back checkboxes', async () => {
+    const twoPetPaid = buildSummary({
+      allPetsHandedBack: false,
+      canCompleteHandBack: false,
+      payable: { ...buildSummary().payable, prepaidAppliedVnd: 130000, remainingDueVnd: 0 },
+      canTakePayment: false,
+      canTakeTipOnly: true
+    });
+    const api = { handBackSummary: jest.fn().mockResolvedValue(twoPetPaid) };
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    const checkboxes = await screen.findAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(2);
+    for (const box of checkboxes) expect(box).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
+  });
+
+  test('single-pet close stops and refreshes summary if markPetHandedBack fails', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(singlePetSummary()),
+      markPetHandedBack: jest.fn().mockRejectedValue({ message: 'Phiên bản lịch hẹn đã thay đổi.' }),
+      completeHandBack: jest.fn()
+    };
+    const onError = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} />);
+    const closeBtn = await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(api.markPetHandedBack).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
+    expect(api.completeHandBack).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith('Phiên bản lịch hẹn đã thay đổi.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Phiên bản lịch hẹn đã thay đổi.');
+  });
+
+  test('single-pet unpaid hand-back pre-ticks and calls markPetHandedBack before handBackUnpaid with updated version', async () => {
+    const callOrder = [];
+    const singleUnpaid = singlePetSummary({
+      canTakePayment: true,
+      canTakeTipOnly: false,
+      payable: buildSummary().payable
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(singleUnpaid),
+      markPetHandedBack: jest.fn(async () => {
+        callOrder.push('mark');
+        return { handedBack: true, version: 4 };
+      }),
+      handBackUnpaid: jest.fn(async () => {
+        callOrder.push('unpaid');
+        return { status: 'NOT_PAID', version: 5, messageCode: 'MSG161' };
+      })
+    };
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    const unpaidBtn = await screen.findByRole('button', { name: 'Trả thú, ghi nợ' });
+    expect(unpaidBtn).toBeEnabled();
+    fireEvent.click(unpaidBtn);
+    fireEvent.change(screen.getByLabelText(/Lý do khách chưa thanh toán/), {
+      target: { value: 'Khách hẹn chuyển khoản tối nay.' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
+    await waitFor(() => expect(api.handBackUnpaid).toHaveBeenCalledTimes(1));
+    expect(callOrder).toEqual(['mark', 'unpaid']);
+    expect(api.markPetHandedBack).toHaveBeenCalledWith(appId, petReadyId, { handedBack: true, expectedVersion: 3 });
+    expect(api.handBackUnpaid).toHaveBeenCalledWith(appId, {
+      reason: 'Khách hẹn chuyển khoản tối nay.',
+      expectedVersion: 4
+    });
+  });
+
+  describe('5-second VietQR auto-polling', () => {
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-12T03:00:00.000Z') }));
+    afterEach(() => jest.useRealTimers());
+
+    function pendingLongSummary(overrides = {}) {
+      return buildSummary({
+        hasPendingVietQr: true,
+        activeVietQr: {
+          intentId: 'intent-poll-1', state: 'PENDING', linkState: 'READY',
+          amountVnd: 130000, billAmountVnd: 130000, tipVnd: 0,
+          qrCode: 'synthetic-poll-qr', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString()
+        },
+        ...overrides
+      });
+    }
+
+    test('polls summary every 5 seconds while VietQR is pending and preserves Tip and Cash inputs', async () => {
+      const api = { handBackSummary: jest.fn().mockResolvedValue(pendingLongSummary()) };
+      const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+      await act(async () => {});
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '25000' } });
+      fireEvent.change(screen.getByLabelText(/Khách đưa/), { target: { value: '200000' } });
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+      expect(screen.getByLabelText(/Tip \(/)).toHaveValue('25000');
+      expect(screen.getByLabelText(/Khách đưa/)).toHaveValue('200000');
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(3);
+      expect(screen.getByLabelText(/Tip \(/)).toHaveValue('25000');
+      expect(screen.getByLabelText(/Khách đưa/)).toHaveValue('200000');
+      view.unmount();
+    });
+
+    test.each([
+      ['CHECKED_IN', false, 'Đã ghi nhận thanh toán 130.000 đ. Có thể trả thú.'],
+      ['NOT_PAID', true, 'Đã ghi nhận thanh toán 130.000 đ.']
+    ])('stops polling when VietQR transitions to PAID on %s and announces message once', async (status, isDebt, expectedMessage) => {
+      const pending = pendingLongSummary({
+        status,
+        handedBackAt: isDebt ? '2026-12-11T03:00:00.000Z' : null
+      });
+      const paid = buildSummary({
+        status: isDebt ? 'HANDED_BACK_PAID' : 'CHECKED_IN',
+        handedBackAt: isDebt ? '2026-12-11T03:00:00.000Z' : null,
+        canTakePayment: false,
+        canTakeTipOnly: !isDebt,
+        hasPendingVietQr: false,
+        payable: { ...buildSummary().payable, paidVnd: 130000, remainingDueVnd: 0 },
+        activeVietQr: {
+          intentId: 'intent-poll-1', state: 'PAID', linkState: 'READY',
+          amountVnd: 130000, billAmountVnd: 130000, tipVnd: 0
+        }
+      });
+      const api = {
+        handBackSummary: jest.fn()
+          .mockResolvedValueOnce(pending)
+          .mockResolvedValue(paid)
+      };
+      const onUpdated = jest.fn();
+      const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={onUpdated} />);
+      await act(async () => {});
+      expect(onUpdated).not.toHaveBeenCalled();
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+      expect(onUpdated).toHaveBeenCalledWith(expectedMessage);
+      expect(screen.getByText(expectedMessage)).toBeVisible();
+
+      await act(async () => { jest.advanceTimersByTime(15000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+      view.unmount();
+    });
+
+    test('stops polling after unmount', async () => {
+      const api = { handBackSummary: jest.fn().mockResolvedValue(pendingLongSummary()) };
+      const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+      await act(async () => {});
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+      view.unmount();
+      await act(async () => { jest.advanceTimersByTime(15000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+    });
+
+    test('skips overlapping poll ticks when a previous summary request is slower than 5 seconds', async () => {
+      let resolveSlow;
+      const summary = pendingLongSummary();
+      const api = {
+        handBackSummary: jest.fn()
+          .mockResolvedValueOnce(summary)
+          .mockImplementationOnce(() => new Promise(resolve => { resolveSlow = resolve; }))
+          .mockResolvedValue(summary)
+      };
+      const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+      await act(async () => {});
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+
+      // Next 5s tick arrives while call #2 is still in flight -> must NOT overlap.
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+
+      await act(async () => { resolveSlow(summary); });
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(3);
+      view.unmount();
+    });
+
+    test('does not poll periodically when there is no pending VietQR', async () => {
+      const api = { handBackSummary: jest.fn().mockResolvedValue(buildSummary({ hasPendingVietQr: false })) };
+      const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+      await act(async () => {});
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+      await act(async () => { jest.advanceTimersByTime(20000); });
+      expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+      view.unmount();
+    });
+  });
+});

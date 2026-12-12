@@ -38,6 +38,10 @@ function paymentWindow(doc, payable) {
   return { isHandBackWindow, isUnpaidDebt };
 }
 
+function paymentRecordedCode(isUnpaidDebt) {
+  return isUnpaidDebt ? 'MSG209' : 'MSG139';
+}
+
 function canReceiveTip(doc, payable) {
   return doc?.status !== 'HANDED_BACK_PAID' && payable.readyPetCount > 0;
 }
@@ -372,7 +376,7 @@ export function createGroomingHandBack({
       const payable = calculateGroomingPayable(doc);
       if (!payable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
 
-      const { billAmountVnd } = validatePaymentPreconditions(doc, payable, input);
+      const { billAmountVnd, isUnpaidDebt } = validatePaymentPreconditions(doc, payable, input);
       const totalRequiredCash = billAmountVnd + input.tipVnd;
       if (input.cashGivenVnd < totalRequiredCash) {
         fail('VALIDATION_FAILED', 'Số tiền khách đưa nhỏ hơn tổng số tiền cần thanh toán.', 422, { field: 'cashGivenVnd' });
@@ -452,6 +456,8 @@ export function createGroomingHandBack({
         { session, upsert: true }
       );
 
+      const messageCode = paymentRecordedCode(isUnpaidDebt);
+      const amountLabel = totalRequiredCash.toLocaleString('vi-VN');
       return {
         appointmentId: String(doc._id),
         paymentId,
@@ -463,8 +469,10 @@ export function createGroomingHandBack({
         status: statusUpdate.status ?? doc.status,
         payable: nextPayable,
         version: (doc.version ?? 0) + 1,
-        messageCode: 'MSG139',
-        message: `Đã ghi nhận thanh toán ${totalRequiredCash.toLocaleString('vi-VN')} đ. Có thể trả thú.`
+        messageCode,
+        message: messageCode === 'MSG209'
+          ? `Đã ghi nhận thanh toán ${amountLabel} đ.`
+          : `Đã ghi nhận thanh toán ${amountLabel} đ. Có thể trả thú.`
       };
     });
   }
@@ -906,7 +914,7 @@ export function createGroomingHandBack({
       );
       if (!appChanged.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
 
-      const result = { status: 'APPLIED', messageCode: 'MSG139' };
+      const result = { status: 'APPLIED', messageCode: paymentRecordedCode(isUnpaidDebt) };
       await events.create([{
         _id: key, type: 'PaymentVerified', bookingId: null,
         resourceId: String(doc._id), actorId: null, at

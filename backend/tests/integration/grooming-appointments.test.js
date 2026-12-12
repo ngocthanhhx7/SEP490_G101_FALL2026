@@ -1864,6 +1864,8 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
         tipVnd: 10000,
       }).expect(200)).body.data;
     expect(partial.status).toBe('NOT_PAID');
+    expect(partial.messageCode).toBe('MSG209');
+    expect(partial.message).not.toContain('Có thể trả thú');
     expect(partial.payable).toMatchObject({
       paidVnd: 50000,
       tipVnd: 10000,
@@ -1878,6 +1880,8 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
         cashGivenVnd: expectedBill - 50000
       }).expect(200)).body.data;
     expect(settled.status).toBe('HANDED_BACK_PAID');
+    expect(settled.messageCode).toBe('MSG209');
+    expect(settled.message).not.toContain('Có thể trả thú');
     expect(settled.payable.remainingDueVnd).toBe(0);
 
     const unpaidTabAfter = (await call('get', `/staff/appointments?tab=unpaid&date=${TODAY}`, 'STAFF').expect(200)).body.data;
