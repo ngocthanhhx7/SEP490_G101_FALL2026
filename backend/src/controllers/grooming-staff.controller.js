@@ -43,6 +43,8 @@ export function createGroomingStaffController(service, handBack = null) {
       await handBack.recordCashPayment(req.auth, req.params.id, req.body)),
     createVietQrPayment: async (req, res) => send(req, res,
       await handBack.createVietQrPayment(req.auth, req.params.id, req.body, req.get('Idempotency-Key'))),
+    cancelVietQrPayment: async (req, res) => send(req, res,
+      await handBack.cancelVietQrPayment(req.auth, req.params.id, req.body)),
     markPetHandedBack: async (req, res) => send(req, res,
       await handBack.markPetHandedBack(req.auth, req.params.id, req.params.petId, req.body)),
     completeHandBack: async (req, res) => send(req, res,

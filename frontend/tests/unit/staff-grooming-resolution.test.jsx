@@ -630,11 +630,12 @@ test('IT-N21 (IT-FE22-UC60-05): returning from cancelled payOS redirect opens Vi
       surchargeLabel: null, surchargeVnd: 0, surchargeConsent: null,
       assignedSitterId: sitterId, assignedSitterName: 'Nguyễn Đức Anh', handedBack: false, handedBackAt: null, stopReason: null
     }],
-    eligibleTipSitters: [{ id: sitterId, name: 'Nguyễn Đức Anh' }],
+    canTakeTipOnly: false,
+    hasPendingVietQr: false,
     shopPayments: [], tips: [], refunds: [], reconciliationPayments: [],
     activeVietQr: {
       intentId: 'intent-cancel-1', orderCode: '6910209999', state: 'PENDING',
-      amountVnd: 150000, billAmountVnd: 150000, tipVnd: 0, tipSitterId: null,
+      amountVnd: 150000, billAmountVnd: 150000, tipVnd: 0,
       qrCode: '000201010212', checkoutUrl: 'https://pay.payos.vn/web/demo9999',
       expiresAt: new Date(Date.now() + 10 * 60000).toISOString(), failureCode: null
     }

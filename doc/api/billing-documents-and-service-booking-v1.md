@@ -40,6 +40,36 @@
   - Enforces strict pinned pricing policy lookup (`PRICING_POLICY_UNAVAILABLE` rather than silent fallback to newer prices), stores `surchargeReason`, `surchargeConsentMethod`, `surchargeBeforeVnd`, `surchargeAfterVnd`, `surchargePolicyVersion`, `surchargePriceVersion`, `surchargeConsentAt`, `surchargeConsentRecordedBy`, and logs `SURCHARGE_CONFIRMED` and `CASH_PAYMENT_RECORDED` audit events.
 - Customer grooming reads include `payable`, `shopPayments`, `refunds`, and `invoiceStatus`, and `listAppointments` supports `upcoming=false` so customers can review completed history and receipts alongside upcoming visits.
 
+#### UC-60 VietQR creation, summary and cancellation
+
+All Staff payment endpoints require an active `STAFF` or `ADMIN` session; mutations
+also require CSRF. Amounts are integer VND. Cash collection (`POST /api/v1/grooming/staff/appointments/:id/payments/cash`)
+and VietQR webhook settlement return `messageCode: MSG139 | MSG209` (`MSG209` when collecting remaining debt on a `NOT_PAID` or already handed-back appointment; `MSG139` during the `CHECKED_IN` hand-back window). `POST /api/v1/grooming/staff/appointments/:id/payments/vietqr`
+keeps the existing `Idempotency-Key` and optional `expectedVersion`, `amountVnd`,
+`tipVnd` body. The intent and provider reference are committed before requesting a
+payOS link. A key still being created returns `409 COMMAND_PENDING`; a failed
+provider request returns `502 GROOMING_VIETQR_UNAVAILABLE` with `messageCode: MSG32`
+and retains its cancelled intent for late-payment reconciliation. Clients refresh
+the summary after a creation error because the reservation advances the appointment
+version.
+
+`GET /api/v1/grooming/staff/appointments/:id/hand-back-summary` adds
+`activeVietQr.linkState` (`CREATING`, `READY`, `FAILED`, or `null` for legacy
+intents). `hasPendingVietQr` includes unexpired `PENDING / CREATING` intents even
+when no `qrCode` is available yet.
+
+`POST /api/v1/grooming/staff/appointments/:id/payments/vietqr/cancel` accepts only
+`{ expectedVersion }`; missing/invalid version returns `422 VALIDATION_FAILED`
+with `details.field: expectedVersion`. A successful response uses the normal
+`{ data, meta }` envelope and includes `appointmentId`, `intentId`, `state` and the
+new appointment `version`. It cancels the latest pending intent after confirming
+payOS has not received money. A paid link returns 409 with
+“Khách đã thanh toán mã này. Bấm Kiểm tra thanh toán.” Provider lookup/cancellation
+failure returns MSG32 and keeps the intent pending; stale appointment versions
+return `409 VERSION_CONFLICT`. Confirmed cancellations retain the provider reference
+with `cancelReason: STAFF_CANCELLED`, so later money is reconciled and refunded in
+full once. Cancellation does not alter the appointment's payable balance or tips.
+
 ### 2.4 Unified Staff All-Bookings & Itemized Detail (`/api/v1/staff/bookings`)
 - `GET /api/v1/staff/bookings` accepts optional `workflow`, `location`, `channel`, `paymentState` (`PAID | PARTIAL | UNPAID | AWAITING_PAYMENT | NO_CHARGE`), and `sortBy` (`startAt | createdAt`) to merge `VISIT_BASED` bookings and `GROOMING` appointments cleanly.
 - `GET /api/v1/staff/bookings/:id` and `booking-details.service.js` return itemized `baseVnd`, `surchargeVnd`, `grossVnd`, `discountVnd`, `tierDiscountVnd`, `pickupFeeVnd`, `orderFeeVnd`, `createdChannel`, visit `assignedAt`/`acceptedAt`, and deduplicated allocated `payments[]` (never double-counting basket totals across split counter bookings).

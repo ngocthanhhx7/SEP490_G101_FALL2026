@@ -19,6 +19,7 @@ import { createEmployeeScheduleRepository } from '../employee-scheduling/employe
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { payrollModels } from '../../models/payroll.model.js';
 import { calculateGroomingPayable, isCounterPaidGroomingNoShow } from './grooming-payable.service.js';
+import { maybeNotifyCustomerAllFinished } from './grooming-ready-notification.service.js';
 import { groomingPetRefundPrices } from './grooming-refund.service.js';
 import {
   groomingUnpaidAmountVnd, groomingUnpaidMongoFilter, isGroomingAppointmentUnpaid
@@ -1033,6 +1034,7 @@ export function createGroomingStaffResolution({
             metadata: { appointmentId, petId }, createdAt: at, readAt: null } },
           { session, upsert: true });
       }
+      if (!allCancelled) await maybeNotifyCustomerAllFinished(connection, doc, index, at, session);
       return { appointmentId, petId, version: input.expectedVersion + 1,
         appointmentCancelled: allCancelled, refundRecordedVnd: petRefund + feeRefund,
         refundIds: records.map(record => record.id), transferMethod: 'OUTSIDE_PWC' };

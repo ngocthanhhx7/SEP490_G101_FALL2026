@@ -1,17 +1,17 @@
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import {
-  GROOMING_FINISHED_PET_STATUSES, GROOMING_NOTE_CLOSED_APPOINTMENT_STATUSES,
+  GROOMING_NOTE_CLOSED_APPOINTMENT_STATUSES,
   GROOMING_NOTE_WRITABLE_PET_STATUSES, GROOMING_PET_NOTE_MAX_PER_APPOINTMENT
 } from '../../constants/grooming.js';
 import { groomingLocalDate, groomingLocalTime, isGroomingDate } from '../../utils/grooming-slot-time.js';
 import {
   groomingPetNoteInput, groomingPetNotesQueryInput, groomingSitterActionInput, groomingStopPetInput
 } from '../../validators/grooming-staff.validator.js';
-import { digest } from '../../validators/pet-care.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { payrollModels } from '../../models/payroll.model.js';
+import { maybeNotifyCustomerAllFinished } from './grooming-ready-notification.service.js';
 import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 import {
   formatGroomingNote, loadRecentPetGroomingNotes, readPetGroomingNotesPage
@@ -20,7 +20,6 @@ import {
 const oid = value => new Types.ObjectId(String(value));
 const validId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const fail = (code, message, status = 409) => { throw new AppError(status, code, message); };
-const FINISHED_STATUSES = new Set(GROOMING_FINISHED_PET_STATUSES);
 const VISIBLE_PET_STATUSES = new Set(['CHECKED_IN', 'IN_PROGRESS', 'READY', 'STOPPED']);
 const WRITABLE_NOTE_PET_STATUSES = new Set(GROOMING_NOTE_WRITABLE_PET_STATUSES);
 const CLOSED_NOTE_APPOINTMENT_STATUSES = new Set(GROOMING_NOTE_CLOSED_APPOINTMENT_STATUSES);
@@ -85,39 +84,6 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
       fail('FORBIDDEN', 'Thú cưng này không được giao cho bạn.', 403);
     }
     return { index, pet };
-  }
-
-  async function maybeNotifyCustomerAllFinished(doc, finishedIndex, at, session) {
-    const allFinished = (doc.pets ?? []).every((pet, idx) =>
-      idx === finishedIndex ? true : FINISHED_STATUSES.has(pet.status)
-    );
-    if (!allFinished || !doc.customerId) return { allFinished, customerNotified: false };
-    const appointmentId = String(doc._id);
-    const recipientId = String(doc.customerId);
-    const eventId = `grooming-ready-for-pickup:${appointmentId}`;
-    const message = doc.pickup
-      ? `Lịch spa ${doc.code} đã hoàn tất cho tất cả thú cưng. Cửa hàng sẽ liên hệ đưa bé về nhà.`
-      : `Lịch spa ${doc.code} đã hoàn tất cho tất cả thú cưng. Vui lòng đến cửa hàng đón bé.`;
-    const result = await col('notifications').updateOne(
-      { _id: digest([eventId, recipientId, 'CUSTOMER']) },
-      {
-        $setOnInsert: {
-          eventId,
-          eventType: 'GroomingReadyForPickup',
-          recipientId,
-          role: 'CUSTOMER',
-          title: 'Thú cưng đã sẵn sàng đón',
-          message,
-          channel: 'IN_APP',
-          deepLink: '/account/bookings',
-          metadata: { appointmentId, code: doc.code },
-          createdAt: at,
-          readAt: null
-        }
-      },
-      { session, upsert: true }
-    );
-    return { allFinished: true, customerNotified: result.upsertedCount > 0 };
   }
 
   async function listWork(actor, query = {}) {
@@ -331,7 +297,7 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         $inc: { version: 1 }
       }, { session });
       if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
-      const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
+      const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(connection, doc, index, at, session);
       const petName = pet.petSnapshot?.name ?? 'Thú cưng';
       return {
         appointmentId,
@@ -410,7 +376,7 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         session
       });
       // Never send a separate stop notification; only notify customer to pick up if every pet has now finished.
-      const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(doc, index, at, session);
+      const { allFinished, customerNotified } = await maybeNotifyCustomerAllFinished(connection, doc, index, at, session);
       const petName = pet.petSnapshot?.name ?? 'Thú cưng';
       return {
         appointmentId,
