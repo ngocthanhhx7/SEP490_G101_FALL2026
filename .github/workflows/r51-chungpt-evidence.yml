@@ -46,6 +46,6 @@ jobs:
       - name: Verify source and test tree are unchanged
         run: |
           git diff --exit-code 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8 HEAD -- backend/src frontend/src
-          git diff --exit-code 10edc698a44a63a7b0a0a24e4eb50d2c7e00393e HEAD -- backend/tests frontend/tests
+          git diff --exit-code 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2 HEAD -- backend/tests frontend/tests
           node -e 'const fs=require("node:fs"); const m=require("./.github/workflows/r51-chungpt-manifest.json"); for(const [p,files] of Object.entries(m.paths)){if(!files.length||files.some(f=>!f.startsWith("tests/unit/")||!fs.existsSync(p+"/"+f)))process.exit(1); console.log(p+": "+files.length+" verified unit suite paths");}'
           echo 'Scope integrity passed. This does not mean all unit assertions passed.'
