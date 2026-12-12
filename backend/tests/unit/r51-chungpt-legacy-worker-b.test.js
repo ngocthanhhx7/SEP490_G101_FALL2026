@@ -25,9 +25,10 @@ describe('Original workbook legacy cases, M077', () => {
   it.each([['0715', null], ['0716', '2'], ['0717', 1.5], ['0718', 0], ['0719', -1]])('CART-IN-01-JEST-%s rejects invalid quantity', (_, quantity) => {
     expect(code(() => parseAddCartLine({ productId: id, quantity }))).toBe('VALIDATION_FAILED');
   });
-  // Original expected 99 cap retained for comparison; R3 GBR-35 and UC-61 define stock availability instead.
-  it('CART-IN-01-JEST-0720 original expectation rejects quantity 100', () => {
-    expect(code(() => parseAddCartLine({ productId: id, quantity: 100 }))).toBe('VALIDATION_FAILED');
+  // Revised requirement: GBR-35/UC-61 limit purchase by stock, not a fixed 99-unit DTO cap.
+  // The original workbook D remains unchanged pending BA reconciliation.
+  it('CART-IN-01-JEST-0720 revised contract accepts quantity 100 at the DTO layer', () => {
+    expect(parseAddCartLine({ productId: id, quantity: 100 })).toEqual({ productId: id, quantity: 100 });
   });
   it('CART-IN-01-JEST-0721 rejects a client-supplied price', () => {
     expect(code(() => parseAddCartLine({ productId: id, quantity: 1, price: 1 }))).toBe('VALIDATION_FAILED');

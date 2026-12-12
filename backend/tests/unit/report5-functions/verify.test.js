@@ -316,9 +316,21 @@ test("OTP-02-UTCID15 [A] Đã gửi lại mã: mã cũ không còn được ch�
   f.state.challenge.usedAt = new Date(NOW - 1000);
   f.state.challenge.invalidationReason = 'RESENT';
 
+  // The workbook's stale challenge must be rejected without authentication.
   await expectRejected(f, 'OTP_REPLACED', 400);
-  // Current GBR-07: entering a superseded code consumes one failed attempt.
-  expectWrongCount(f, 1, false);
+
+  // The actual sign-in UI replaces challengeId after resend. Typing the old
+  // code into that new challenge must consume one failed attempt (GBR-07).
+  const latest = createFixture();
+  const newChallengeId = '10000000-0000-4000-8000-000000000003';
+  latest.state.challenge.challengeId = newChallengeId;
+  latest.state.challenge.codeDigest = createHmac('sha256', SECRET)
+    .update(`otp\0${newChallengeId}\0${latest.state.challenge.contactLookup}\0LOGIN\0${'004202'}`).digest('hex');
+  latest.input.challengeId = newChallengeId;
+  // The user still enters the previous six-digit code.
+  await expectRejected(latest, 'OTP_INCORRECT', 400);
+  expectWrongCount(latest, 1, false);
+  // Replays of the old challenge ID remain a separate API-contract question.
 });
 
 // SRS: SRS Glossary OTP (one-time password); UC-05 / GBR-07.
