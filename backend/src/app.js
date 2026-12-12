@@ -4,6 +4,7 @@ import { avatarRuntimeModule } from './routes/avatar.routes.js';
 import { pricingRuntimeModule } from './routes/pricing.routes.js';
 import { petCareRuntimeModule } from './routes/pet-care.routes.js';
 import { aiRuntimeModule } from './routes/sitter-recommendations.routes.js';
+import { storefrontSupportModule } from './routes/storefront-support.routes.js';
 import { contactModule } from './routes/contact.routes.js';
 import { serviceCatalogRuntimeModules } from './routes/service-catalog-runtime.js';
 import { customerProfileRuntimeModule } from './routes/customer-profile.routes.js';
@@ -163,9 +164,10 @@ export function createApp({
     (module) =>
       !suppliedModules.some((supplied) => supplied.name === module.name)
   );
+  const publicCatalog = catalogModules.find(module => module.name === 'service-catalog')?.catalog;
   counterBooking = counterBookingRuntimeModule({
     ...context, sessionService: auth?.sessionService,
-    catalog: catalogModules.find(module => module.name === 'service-catalog')?.catalog,
+    catalog: publicCatalog,
     bookingCheckout: checkout?.service, grooming
   });
   const billingDocuments = billingDocumentsRuntimeModule({
@@ -204,6 +206,8 @@ export function createApp({
   }
   registerModules(app, [
     contactModule(context),
+    storefrontSupportModule({ ...context, sessionService: auth?.sessionService, logger,
+      readCatalog: publicCatalog?.publicList }),
     healthModule(context),
     publicPolicyModule(context),
     publicServiceAreasModule(context),

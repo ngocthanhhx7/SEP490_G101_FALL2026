@@ -118,3 +118,13 @@ export function optionalSessionWithCsrf(sessionPort, { clock = Date.now } = {}) 
     next();
   };
 }
+
+export function requireGuestOrCustomer(sessionPort) {
+  return async (req, _res, next) => {
+    const session = await sessionPort?.authenticate(req, { revokeInvalid: false });
+    if (session && !hasRole(session.roles, 'CUSTOMER')) {
+      throw new AppError(403, 'FORBIDDEN', 'Chat is available to guests and customers');
+    }
+    next();
+  };
+}

@@ -87,3 +87,4 @@ export const requireSupplierManager = (actor) => requirePermission(actor, PRODUC
 export const requireCounterSeller = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.SELL_AT_COUNTER);
 export const requireReceiptRecorder = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.RECORD_GOODS_RECEIPTS);
 export const requireRatingModerator = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.MODERATE_PRODUCT_RATINGS);
+export const requireRatingViewer = (actor) => requirePermission(actor, PRODUCT_PERMISSIONS.VIEW_PRODUCT_RATINGS);

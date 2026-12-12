@@ -166,3 +166,5 @@ separate mobile layout are introduced.
 `CounterBookingPage.jsx` implements the redesigned 4-step counter intake and service booking workspace under `Vận hành dịch vụ` (`/sale-staff/counter-booking`): existing customer lookup vs walk-in new customer intake without login, category-filtered scrollable service catalog, prerequisite-gated shop slots, shared `<PriceBreakdown />`, and post-checkout completion receipt (`<PaymentReceiptModal />`).
 
 `BillingDocumentsPage.jsx` serves `/admin/billing-documents` (menu group `Tài chính` -> `Hóa đơn & chứng từ`, role-scoped for `ADMIN`, `SALE_STAFF`, and `STAFF`) to search/filter payment confirmation receipts across `BOOKING`, `GROOMING`, and `PRODUCT_ORDER`, display honest e-invoice readiness badges, and open `<PaymentReceiptModal />` (`thermal-80mm` and `a4` print/PDF with print-audit logging).
+
+StorefrontDirectorySettings.jsx is the Admin-only contact and location tab. It edits the public directory with a version check and shows a reload action on conflicts.

@@ -2589,7 +2589,7 @@ test('UC87 accepts Admin Work done, excludes No service and pending closure, and
   const closure = createVisitClosureService({ repository: module.repository, clock: () => +closedAt });
   await closure.close(staff, String(second._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-work-done');
   await closure.close(staff, String(third._id), { expectedVersion: 3, reason: 'Synthetic missed checkout' }, 'uc87-close-no-service');
-  const checkout = createBookingCheckoutService({ connection, clock });
+  const checkout = createBookingCheckoutService({ connection, clock: () => reviewNow, reviewsEnabled: true });
   reviewNow = +closedAt;
   expect(await checkout.read(customer, String(first.bookingId))).toMatchObject({ ratingDeadlineAt: null, ratingSitterVisits: [] });
   await rateVisit(String(first._id), 'uc87-pending-normal').expect(409);

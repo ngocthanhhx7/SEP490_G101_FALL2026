@@ -2,7 +2,9 @@
 .pwc-ar-filters { display: grid; gap: .75rem; margin: 0 0 1rem; }
 @media (min-width: 52rem) {
   .pwc-ar-filters { grid-template-columns: minmax(0, 1.4fr) 11rem 12rem auto; align-items: end; }
+  .pwc-ar-filters--extended { grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); }
 }
+.pwc-ar-actions-row { display: inline-flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .pwc-ar-filter-field { display: grid; gap: .35rem; min-width: 0; }
 .pwc-ar-filter-field > span { font-size: .85rem; font-weight: 800; color: var(--shop-muted); }
 .pwc-ar-filter-field select.pwc-shop-field {
@@ -18,8 +20,10 @@
   outline-offset: var(--pwc-focus-offset, 3px);
 }
 .pwc-ar-filter-field select.pwc-shop-field:disabled { cursor: not-allowed; }
-.pwc-ar-table-panel { padding: 0; overflow: hidden; }
-.pwc-ar-table { min-width: 66rem; font-size: .9rem; }
+.pwc-ar-table-panel { padding: 0; overflow: hidden; min-width: 0; max-width: 100%; }
+.pwc-ar-table-panel .pwc-shop-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; }
+.pwc-ar-table { min-width: 62rem; font-size: .9rem; }
+.pwc-ar-table .pwc-shop-status { white-space: nowrap; }
 .pwc-ar-table th { white-space: nowrap; padding-block: .85rem; }
 .pwc-ar-table td { vertical-align: top; }
 .pwc-ar-table td:first-child { white-space: nowrap; }

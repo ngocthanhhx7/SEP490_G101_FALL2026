@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, ChevronRight, Clock3, Download, FileText, Globe2, LifeBuoy, LogOut, MapPin, Package, PawPrint, ShieldAlert, ShieldCheck, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
+import { Bell, ChevronRight, Clock3, Download, FileText, Globe2, LifeBuoy, LogOut, MapPin, Package, PawPrint, ShieldAlert, ShieldCheck, ShoppingBag, ShoppingCart, Star, UserRound } from 'lucide-react';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
 import { useInstallGuideOffer } from '../../hooks/useWebAppInstall.js';
 
@@ -14,6 +14,7 @@ const sitterGroups = [
   ['Cá nhân', [personal, common[0], notifications]],
   ['Hồ sơ người chăm sóc', [
     ['Hồ sơ Pet Sitter', '/sitter/profile', PawPrint, 'Giới thiệu và đánh giá đã công bố'],
+    ['Đánh giá & hiệu suất', '/sitter/reviews', Star, 'Điểm đánh giá và phản hồi nhận được'],
     ['Hồ sơ công khai', '/sitter/public-profile', Globe2, 'Chỉnh thông tin và gửi duyệt'],
     ['Hồ sơ ứng tuyển', '/sitter/application-status', FileText]
   ]],
@@ -47,7 +48,8 @@ export function MobileAccountHub({ role, user, logout }) {
   }
   const isCustomer = role === 'CUSTOMER';
   const cards = isCustomer ? [personal, ['Địa chỉ', '/account/addresses', MapPin, 'Nơi chăm sóc bé'],
-    ['Đơn mua hàng', '/customer/product-orders', Package, 'Theo dõi đơn của bạn'], notifications] : [personal, notifications];
+    ['Đơn mua hàng', '/customer/product-orders', Package, 'Theo dõi đơn của bạn'],
+    ['Đánh giá của tôi', '/account/reviews', Star, 'Sản phẩm và người chăm sóc'], notifications] : [personal, notifications];
   const initials = user?.displayName?.trim().split(/\s+/u).slice(-2).map(part => Array.from(part)[0]).join('').toUpperCase() || 'PW';
   const secondary = [...common.filter(([, to]) => isCustomer || to !== '/contact'),
     ...(isCustomer ? [['Vùng phục vụ', '/service-areas', MapPin], ['Chính sách dịch vụ', '/service-policies', FileText]] : [])];

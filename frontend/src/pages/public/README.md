@@ -157,3 +157,5 @@ chosen pet. Confirmation includes the selected profile version and responsibilit
 policy, uses the original single-booking checkout endpoint, and replays the same
 key/body when uncertain. Returning from the pet/address management tab
 refreshes setup and invalidates changed selected profiles and quotes.
+
+ContactPage consumes the public storefront directory, including configured locations and directions. The directory anchor is available on a cold navigation.

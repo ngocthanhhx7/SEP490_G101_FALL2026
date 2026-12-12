@@ -19,24 +19,50 @@ function notPending(response) {
   return response;
 }
 
-// Admin-only transport for Product Ratings moderation (R3 UC-98).
+function buildListParams({ product = '', rating = '', status = 'ALL', from = '', to = '', page = 1, limit = 20 } = {}) {
+  const params = new globalThis.URLSearchParams();
+  if (product) params.set('product', product);
+  if (rating) params.set('rating', String(rating));
+  if (status && status !== 'ALL') params.set('status', status);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  params.set('page', String(page));
+  params.set('limit', String(limit));
+  return params;
+}
+
+// Admin & Sale Staff transport for Product Ratings (R3 UC-98 + read-only Sale Staff quality view).
 export function createProductRatingAdminApi(options) {
   const request = createApiClient(options);
   const id = encodeURIComponent;
   return {
-    async listRatings({ product = '', rating = '', status = 'ALL', page = 1, limit = 20 } = {}, { signal } = {}) {
-      const params = new globalThis.URLSearchParams();
-      if (product) params.set('product', product);
-      if (rating) params.set('rating', String(rating));
-      if (status && status !== 'ALL') params.set('status', status);
-      params.set('page', String(page));
-      params.set('limit', String(limit));
+    async listRatings(filters = {}, { signal } = {}) {
+      const params = buildListParams(filters);
       const response = await request(`/admin/product-ratings?${params.toString()}`, { signal });
       if (!response.data || !Array.isArray(response.data.items)) invalid();
       const pageInfo = readPagination(response.data);
       return {
         ...response,
-        data: { items: response.data.items.map(checkAdminRating), total: pageInfo.total },
+        data: {
+          items: response.data.items.map(checkAdminRating),
+          summary: response.data.summary ?? null,
+          total: pageInfo.total
+        },
+        meta: { ...response.meta, page: pageInfo }
+      };
+    },
+    async listSaleStaffRatings(filters = {}, { signal } = {}) {
+      const params = buildListParams(filters);
+      const response = await request(`/sale-staff/product-ratings?${params.toString()}`, { signal });
+      if (!response.data || !Array.isArray(response.data.items)) invalid();
+      const pageInfo = readPagination(response.data);
+      return {
+        ...response,
+        data: {
+          items: response.data.items.map(checkAdminRating),
+          summary: response.data.summary ?? null,
+          total: pageInfo.total
+        },
         meta: { ...response.meta, page: pageInfo }
       };
     },

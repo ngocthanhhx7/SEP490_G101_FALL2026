@@ -47,7 +47,7 @@ test.each([
 ])('UC-32: %s opens the booking list from its actual application menu', async (role, name) => {
   show(role);
   const navigation = within(await screen.findByRole('navigation', { name }));
-  if (role === 'ADMIN') fireEvent.click(navigation.getByRole('button', { name: 'Vận hành dịch vụ' }));
+  if (role === 'ADMIN') fireEvent.click(navigation.getByRole('button', { name: 'Đặt lịch & dịch vụ' }));
   const link = navigation.getByRole('link', { name: 'Tất cả lịch đặt' });
   expect(link).toHaveAttribute('href', '/staff/bookings');
   fireEvent.click(link);

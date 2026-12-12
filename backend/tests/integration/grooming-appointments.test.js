@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { groomingRuntimeModule } from '../../src/routes/grooming.routes.js';
 import { counterBookingRuntimeModule } from '../../src/routes/counter-booking.routes.js';
+import { customerReadRuntime } from '../../src/routes/customer-read-runtime.js';
 import { registerModules } from '../../src/routes/module-registry.js';
 import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { provisionInitialCatalog } from '../../src/services/initial-catalog-provisioning.service.js';
@@ -165,6 +166,12 @@ async function startApp({ hotline, counterBooking = false } = {}) {
     }),
     clock: () => new Date(currentNow)
   });
+  const { router: readRouter } = customerReadRuntime({
+    connection, sessionService: session, clock: () => currentNow,
+    config: { auth: { enabled: true, tokenSecret: 'synthetic-staff-bookings-test-secret' } },
+    env: { FINANCE_SOURCES_ENABLED: 'true' }
+  });
+  app.use('/api/v1', readRouter);
   const modules = [groomingModule];
   if (counterBooking) {
     const clock = () => currentNow;
@@ -1879,9 +1886,9 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
   });
 
   test('UC-60 step 3.1 & GBR-51/GBR-53: counter-prepaid appointments record immediate refunds for customer >=2h cancel (with pickup fee) and safety stop (retaining pickup fee), and collect only agreed surcharge + tip at hand-back', async () => {
-    // 1) Customer cancels >= 2h before slot on counter-prepaid pickup appointment -> immediate per-pet + pickup fee refund!
+    // 1) Customer cancels exactly 2h before a counter-prepaid pickup slot and gets the pet and pickup refunds.
     await sitter();
-    const bookedForCancel = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('14:00') }).expect(201)).body.data;
+    const bookedForCancel = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('10:00') }).expect(201)).body.data;
     const cancelRaw = await db.collection('groomingappointments').findOne({ _id: new mongoose.Types.ObjectId(bookedForCancel.id) });
     const pickupFee = 30000;
     const counterPaid = cancelRaw.pricing.totalVnd + pickupFee;
@@ -2731,6 +2738,10 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
   const mine = more => ({ customerId: new mongoose.Types.ObjectId(actors.CUSTOMER.userId), ...more });
   const markNoShow = (id, body = {}, role = 'STAFF', csrf = true) =>
     call('post', `/staff/appointments/${id}/no-show`, role, csrf).send(body);
+  const staffBookings = async query => (await request(base).get('/api/v1/staff/bookings')
+    .query({ workflow: 'GROOMING', ...query }).set('x-test-role', 'STAFF').expect(200)).body.data.items;
+  const facilitySchedule = async () => (await call('get', `/staff/facility-schedule?date=${TODAY}&workflow=GROOMING`, 'STAFF')
+    .expect(200)).body.data.items;
 
   beforeEach(async () => {
     await db.collection('notifications').deleteMany({});
@@ -2774,6 +2785,7 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
       status: 'NO_SHOW',
       version: 1,
       refundRecordedVnd: 0,
+      retainedVnd: 0,
       pickupFeeRetainedVnd: 0,
       refundIds: [],
       messageCode: 'MSG142',
@@ -2793,6 +2805,15 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     expect(saved.prepaid).toBeUndefined();
     expect(await db.collection('refunds').countDocuments({ appointmentId: saved._id })).toBe(0);
     expect(await db.collection('notifications').countDocuments({ recipientId: actors.CUSTOMER.userId })).toBe(0);
+    expect(await staffBookings()).toContainEqual(expect.objectContaining({
+      id: booked.id, state: 'NO_SHOW', paymentStatus: 'NO_CHARGE', remainingDueVnd: 0
+    }));
+    expect(await facilitySchedule()).toContainEqual(expect.objectContaining({
+      id: booked.id, displayStatus: 'NO_SHOW', paymentStatus: 'NO_CHARGE', remainingDueVnd: 0
+    }));
+    expect(await staffBookings({ paymentState: 'PAID' })).toEqual([]);
+    const customerDetail = (await call('get', `/appointments/${booked.id}`).expect(200)).body.data;
+    expect(customerDetail.billingStatus).toBe('NO_CHARGE');
     // Held slots are released immediately (both sitter and pet occupancy).
     expect(await held('09:00')).toBeUndefined();
     expect(await groomingOccupancy({
@@ -2911,7 +2932,7 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     expect(await APPOINTMENTS().countDocuments()).toBe(beforeCount);
   });
 
-  test('GBR-51/GBR-53: counter-paid no-show records immediate per-pet accounting refunds and retains pickup fee', async () => {
+  test('counter-paid no-show with pickup retains the full payment including the pickup fee', async () => {
     await sitter(); await sitter();
     const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
       { startAt: startOf('09:00') }).expect(201)).body.data;
@@ -2929,39 +2950,23 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
       prepaid: { receiptId: 'counter-r-01', amountVnd: paid, method: 'COUNTER_CASH', receivedBy: oid(), paidAt: new Date(NOW) },
       payment: { method: 'CASH', amountVnd: paid, paidAt: new Date(NOW), receivedBy: oid() }
     } });
-    const current = await db.collection('groomingappointments').findOne({ _id });
-    const allocated = groomingPetRefundPrices(current);
-
     currentNow = at(TODAY, '09:30').getTime();
+    const detail = (await call('get', `/staff/appointments/${id}`, 'STAFF').expect(200)).body.data;
+    expect(detail).toMatchObject({ counterPaid: true, canMarkNoShow: true });
     const result = (await markNoShow(id, { expectedVersion: 0 }).expect(200)).body.data;
-    const expectedPetRefund = allocated.prices.reduce((sum, value) => sum + value, 0);
     expect(result).toMatchObject({
       status: 'NO_SHOW',
-      refundRecordedVnd: expectedPetRefund,
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid,
       pickupFeeRetainedVnd: fee,
-      transferMethod: 'OUTSIDE_PWC',
       messageCode: 'MSG142'
     });
-    expect(result.refundIds).toHaveLength(2);
-
-    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
-    expect(refunds).toHaveLength(2);
-    expect(refunds.every(item =>
-      item.sourceType === 'GROOMING_NO_SHOW' && item.kind === 'PET' &&
-      item.state === 'RECORDED' && item.disposition === 'ACCOUNTING_REFUND'
-    )).toBe(true);
-    expect(refunds.some(item => item.kind === 'PICKUP')).toBe(false);
-    expect(refunds.reduce((sum, item) => sum + item.amountVnd, 0)).toBe(expectedPetRefund);
-    expect(expectedPetRefund + fee).toBe(paid);
-
-    // Staff refunds reader includes GROOMING_NO_SHOW refunds immediately.
-    const staffRefunds = (await call('get', `/staff/appointments/${id}/refunds`, 'STAFF').expect(200)).body.data;
-    expect(staffRefunds.items).toHaveLength(2);
-    expect(staffRefunds.transferMethod).toBe('OUTSIDE_PWC');
+    expect(await db.collection('refunds').countDocuments({ appointmentId: _id })).toBe(0);
     expect(await db.collection('notifications').countDocuments({ recipientId: actors.CUSTOMER.userId })).toBe(0);
   });
 
-  test('serializes concurrent double markNoShow so only one write and one refund set commit', async () => {
+  test('records and counts a counter-paid no-show without pickup once under concurrent requests', async () => {
     await sitter();
     const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
     const id = booked.id, _id = new mongoose.Types.ObjectId(id);
@@ -2982,9 +2987,150 @@ describe('grooming no-show (GBR-40, GBR-51, GBR-53, UC-58, UC-59)', () => {
     const saved = await APPOINTMENTS().findById(id).lean();
     expect(saved.status).toBe('NO_SHOW');
     expect(saved.version).toBe(1);
-    const refunds = await db.collection('refunds').find({ appointmentId: _id }).toArray();
-    expect(refunds).toHaveLength(1);
-    expect(refunds[0].amountVnd).toBe(paid);
+    expect([r1, r2].find(response => response.status === 200).body.data).toMatchObject({
+      status: 'NO_SHOW',
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid,
+      pickupFeeRetainedVnd: 0
+    });
+    expect(await db.collection('refunds').countDocuments({ appointmentId: _id })).toBe(0);
+    const options = (await call('get', '/options').expect(200)).body.data;
+    expect(options).toMatchObject({ noShowCount: 1, noShowLimitExceeded: false });
+
+    const paidBooking = expect.objectContaining({
+      id, state: 'NO_SHOW', paymentStatus: 'PAID', remainingDueVnd: 0
+    });
+    expect(await staffBookings()).toContainEqual(paidBooking);
+    expect(await staffBookings({ paymentState: 'PAID' })).toContainEqual(paidBooking);
+    expect(await staffBookings({ paymentState: 'NO_CHARGE' })).toEqual([]);
+    expect(await facilitySchedule()).toContainEqual(expect.objectContaining({
+      id, displayStatus: 'NO_SHOW', paymentStatus: 'PAID', remainingDueVnd: 0
+    }));
+    const customerDetail = (await call('get', `/appointments/${id}`).expect(200)).body.data;
+    expect(customerDetail.billingStatus).toBe('PAID');
+  });
+
+  test('subtracts the refund for one cancelled pet when the remaining pet is a counter-paid no-show', async () => {
+    await sitter(); await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])],
+      { startAt: startOf('11:00') }).expect(201)).body.data;
+    const appointmentId = new mongoose.Types.ObjectId(booked.id);
+    const original = await APPOINTMENTS().findById(appointmentId).lean();
+    const pickupFee = 35_000;
+    const paid = original.pricing.totalVnd + pickupFee;
+    await db.collection('groomingappointments').updateOne({ _id: appointmentId }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': paid,
+      'pricing.pickupFeeVnd': pickupFee, 'pricing.totalVnd': paid, pickup: { feeVnd: pickupFee }
+    } });
+
+    const petId = original.pets[0]._id;
+    const cancellation = (await call('post', `/staff/appointments/${booked.id}/pets/${petId}/cancel`, 'STAFF')
+      .send({ customerContacted: true, reason: 'Đã thống nhất huỷ lịch cho một thú', expectedVersion: 0 })
+      .expect(200)).body.data;
+    expect(cancellation).toMatchObject({ appointmentCancelled: false, version: 1 });
+    const priorRefunds = await db.collection('refunds').find({ appointmentId }).toArray();
+    expect(priorRefunds).toEqual([expect.objectContaining({
+      petId, sourceType: 'GROOMING_CANCELLATION', state: 'RECORDED', amountVnd: cancellation.refundRecordedVnd
+    })]);
+    expect(priorRefunds[0].amountVnd).toBeGreaterThan(0);
+
+    currentNow = at(TODAY, '11:30').getTime();
+    const result = (await markNoShow(booked.id, { expectedVersion: cancellation.version }).expect(200)).body.data;
+    expect(result).toMatchObject({
+      status: 'NO_SHOW',
+      refundRecordedVnd: 0,
+      refundIds: [],
+      retainedVnd: paid - priorRefunds[0].amountVnd,
+      pickupFeeRetainedVnd: pickupFee
+    });
+    expect(await db.collection('refunds').find({ appointmentId }).toArray()).toEqual(priorRefunds);
+  });
+
+  test.each([
+    ['exceeds the prepayment', paid => paid + 1],
+    ['contains an invalid refund amount', () => -1]
+  ])('blocks a counter-paid no-show when the refund total %s', async (_reason, refundAmount) => {
+    const sitterId = await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('09:00') }).expect(201)).body.data;
+    const appointmentId = new mongoose.Types.ObjectId(booked.id);
+    const original = await APPOINTMENTS().findById(appointmentId).lean();
+    const paid = original.pricing.totalVnd;
+    const { customerId } = original;
+    await db.collection('groomingappointments').updateOne({ _id: appointmentId }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': paid
+    } });
+    const priorRefund = {
+      _id: `grooming-no-show:${booked.id}:${original.pets[0]._id}`,
+      appointmentId, customerId, sourceType: 'GROOMING_NO_SHOW',
+      state: 'RECORDED', amountVnd: refundAmount(paid)
+    };
+    await db.collection('refunds').insertOne(priorRefund);
+
+    const readGuards = () => Promise.all([
+      db.collection('users').findOne({ _id: customerId }, { projection: { schedulingGuardVersion: 1 } }),
+      db.collection('pets').findOne({ _id: pets.Milo._id }, { projection: { bookingGuard: 1 } }),
+      payroll.PayrollMonthGuard.findById(`employee:${sitterId}`).select('version').lean()
+    ]);
+    const guardsBefore = await readGuards();
+    expect(await held('09:00')).toBe(1);
+    currentNow = at(TODAY, '09:30').getTime();
+    const rejected = await markNoShow(booked.id, { expectedVersion: original.version }).expect(409);
+    expect(rejected.body.error.code).toBe('GROOMING_PAYMENT_REVIEW_REQUIRED');
+
+    const saved = await APPOINTMENTS().findById(appointmentId).lean();
+    expect(saved).toMatchObject({
+      status: 'BOOKED', version: original.version, slot: original.slot,
+      pets: [{ status: 'BOOKED', reservedSitterId: sitterId, slotKeys: original.pets[0].slotKeys }]
+    });
+    expect(await held('09:00')).toBe(1);
+    expect(await db.collection('refunds').find({ appointmentId }).toArray()).toEqual([priorRefund]);
+    expect(await readGuards()).toEqual(guardsBefore);
+  });
+
+  test('allows a counter-paid no-show when the recorded refunds equal the prepayment', async () => {
+    const appointment = await seed({ code: 'GR-8901', times: ['09:00'], more: mine() });
+    await db.collection('groomingappointments').updateOne({ _id: appointment._id }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': 110_000
+    } });
+    await db.collection('refunds').insertOne({
+      _id: 'synthetic-fully-refunded-grooming', appointmentId: appointment._id, customerId: appointment.customerId,
+      sourceType: 'GROOMING_NO_SHOW', state: 'PAID', amountVnd: 110_000
+    });
+    currentNow = at(TODAY, '09:30').getTime();
+    const result = (await markNoShow(String(appointment._id), { expectedVersion: 0 }).expect(200)).body.data;
+    expect(result).toMatchObject({ status: 'NO_SHOW', retainedVnd: 0, refundRecordedVnd: 0, refundIds: [] });
+    expect(await db.collection('refunds').countDocuments({ appointmentId: appointment._id })).toBe(1);
+  });
+
+  test('shows a historical no-show refund and counts it toward the cap when cancelling', async () => {
+    await sitter();
+    const booked = (await bookFor([row(pets.Milo, ['pet-bathing'])], { startAt: startOf('11:00') }).expect(201)).body.data;
+    const _id = new mongoose.Types.ObjectId(booked.id);
+    const original = await APPOINTMENTS().findById(_id).lean();
+    await db.collection('groomingappointments').updateOne({ _id }, { $set: {
+      createdChannel: 'COUNTER', counterPaymentState: 'PAID', 'prepaid.amountVnd': original.pricing.totalVnd
+    } });
+
+    // Seed a legacy refund on a cancellable fixture to exercise the cap on a subsequent write.
+    const legacyRefundId = `grooming-no-show:${booked.id}:${original.pets[0]._id}`;
+    const legacyRefund = {
+      _id: legacyRefundId, sourceType: 'GROOMING_NO_SHOW',
+      sourceRef: { type: 'GROOMING_NO_SHOW', id: legacyRefundId },
+      appointmentId: _id, customerId: original.customerId, petId: original.pets[0]._id,
+      kind: 'PET', amountVnd: 1000, currency: 'VND', state: 'RECORDED',
+      disposition: 'ACCOUNTING_REFUND', recordedAt: new Date(NOW)
+    };
+    await db.collection('refunds').insertOne(legacyRefund);
+    const staffRefunds = (await call('get', `/staff/appointments/${booked.id}/refunds`, 'STAFF').expect(200)).body.data;
+    expect(staffRefunds.items).toEqual([expect.objectContaining({
+      id: legacyRefundId, sourceType: 'GROOMING_NO_SHOW', amountVnd: 1000
+    })]);
+
+    const rejected = await call('post', `/appointments/${booked.id}/cancel`).send({}).expect(409);
+    expect(rejected.body.error.code).toBe('REFUND_CAP_EXCEEDED');
+    expect(await APPOINTMENTS().findById(_id).lean()).toMatchObject({ status: 'BOOKED', version: 0 });
+    expect(await db.collection('refunds').find({ appointmentId: _id }).toArray()).toEqual([legacyRefund]);
   });
 });
 

@@ -1,22 +1,29 @@
 import { Link } from 'react-router-dom';
 
+import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContext.jsx';
+
 const a = '/assets/figma-public/';
 export function PublicFooter({ policyReading = false }) {
+  const { contacts = {} } = useStorefrontDirectory();
   return <footer className="pwc-public-footer" id="contact" aria-label="Paw World Care">
     <div className="pwc-public-footer-inner">
       <div className="pwc-footer-identity">
         <Link className="pwc-footer-wordmark" to="/" aria-label="PawWorldCare — Trang chủ">PawWorld<span className="pwc-brand-care">Care</span></Link>
         <p>Chăm sóc và mua sắm cho bé<br />Một nơi, thêm nhiều an tâm.</p>
-        <div className="pwc-footer-socials" role="group" aria-label="Mạng xã hội">
-          <img src={a + 'footer-IcBaselineFacebook.svg'} alt="Facebook" />
-          <img src={a + 'footer-Tiktok.svg'} alt="TikTok" />
-          <span className="pwc-footer-instagram" role="img" aria-label="Instagram">
+        {(contacts.facebook || contacts.tiktok || contacts.instagram) &&
+          <div className="pwc-footer-socials" role="group" aria-label="Mạng xã hội">
+          {contacts.facebook && <a href={contacts.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook">
+            <img src={a + 'footer-IcBaselineFacebook.svg'} alt="" /></a>}
+          {contacts.tiktok && <a href={contacts.tiktok} target="_blank" rel="noopener noreferrer" aria-label="TikTok">
+            <img src={a + 'footer-Tiktok.svg'} alt="" /></a>}
+          {contacts.instagram && <a className="pwc-footer-instagram" href={contacts.instagram}
+            target="_blank" rel="noopener noreferrer" aria-label="Instagram">
             <img src={a + 'footer-Group1.svg'} alt="" className="pwc-instagram-color" />
             <img src={a + 'footer-Vector.svg'} alt="" className="pwc-instagram-dot" />
             <img src={a + 'footer-Vector1.svg'} alt="" className="pwc-instagram-lens" />
             <img src={a + 'footer-Vector2.svg'} alt="" className="pwc-instagram-outline" />
-          </span>
-        </div>
+          </a>}
+        </div>}
       </div>
       <nav className="pwc-footer-column" aria-label="Dịch vụ">
         <h2>DỊCH VỤ</h2>

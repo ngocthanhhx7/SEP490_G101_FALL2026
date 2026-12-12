@@ -238,3 +238,5 @@ Vietnamese display-name update. Both require live operator authentication and ne
 `eotp-phone-otp.service.js` calls eOTP for server-side phone OTP delivery and
 verification. `otp-verification.service.js` owns challenge binding, throttling
 and consumption in MongoDB. See the [OTP runbook](../../../doc/deployment/account-policy-otp.md).
+
+support/ owns public help topic selection, the optional Gemini adapter and atomic publication of public contact and location settings.

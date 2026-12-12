@@ -203,3 +203,5 @@ Embedded `Service.presentation` permits Admin-entered locations without a provis
 OTP supports an optional, hidden eOTP request ID in the existing `otpchallenges`
 collection. The OTP service writes it once after provider acceptance. The
 existing unique challenge ID lookup and expiry TTL cover both providers.
+
+storefront-directory.model.js uses a fixed public document in storefrontdirectories. The directory service publishes bounded contact channels and branches in a single version-checked write.

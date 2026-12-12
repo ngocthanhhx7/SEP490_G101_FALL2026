@@ -8,6 +8,14 @@ import { parseObjectId } from './product.validator.js';
 
 const CONTROL_CHARS_SINGLE = /[\u0000-\u001f\u007f]/u;
 const CONTROL_CHARS_MULTILINE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/u;
+
+function isValidLocalDate(value) {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00+07:00`);
+  return Number.isFinite(parsed.getTime())
+    && new Date(parsed.getTime() + 7 * 3_600_000).toISOString().slice(0, 10) === value;
+}
 
 const invalid = (message, details) => new AppError(422, 'VALIDATION_FAILED', message, details);
 
@@ -68,7 +76,7 @@ export function parsePublicRatingListQuery(query = {}) {
 }
 
 export function parseAdminRatingListQuery(query = {}) {
-  const allowed = ['product', 'rating', 'status', ...PAGE_QUERY_KEYS];
+  const allowed = ['product', 'rating', 'status', 'from', 'to', ...PAGE_QUERY_KEYS];
   if (Object.keys(query).some((key) => !allowed.includes(key))) {
     throw invalid('Query is invalid');
   }
@@ -100,6 +108,18 @@ export function parseAdminRatingListQuery(query = {}) {
     out.status = query.status;
   } else {
     out.status = 'ALL';
+  }
+
+  if (query.from !== undefined && query.from !== '') {
+    if (!isValidLocalDate(query.from)) throw invalid('from date is invalid');
+    out.from = query.from;
+  }
+  if (query.to !== undefined && query.to !== '') {
+    if (!isValidLocalDate(query.to)) throw invalid('to date is invalid');
+    out.to = query.to;
+  }
+  if (out.from && out.to && out.from > out.to) {
+    throw invalid('from date cannot exceed to date');
   }
 
   return out;

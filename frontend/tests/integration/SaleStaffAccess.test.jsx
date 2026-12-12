@@ -40,8 +40,8 @@ test.each(['/sign-in', '/register', '/sitter/apply', '/products'])('GBR-01 Sale 
   const sidebar = screen.getByRole('complementary');
   expect(within(sidebar).getByText('Bán hàng')).toBeVisible();
   expect(within(sidebar).getAllByRole('link').map(link => link.textContent)).toEqual([
-    'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Khiếu nại sản phẩm', 'Nhập hàng', 'Tồn kho',
-    'Đặt dịch vụ tại quầy', 'Hóa đơn & chứng từ'
+    'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Đặt dịch vụ tại quầy', 'Nhập hàng', 'Tồn kho',
+    'Đánh giá sản phẩm', 'Khiếu nại sản phẩm', 'Hóa đơn & chứng từ'
   ]);
 });
 
