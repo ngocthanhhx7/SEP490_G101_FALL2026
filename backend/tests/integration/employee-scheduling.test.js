@@ -1436,6 +1436,27 @@ async function expectInNeedsAction(row, code) {
 // The file shares one database and automatic dispatch refuses an area with more than 100 registered employees.
 const retire = (...workers) => module.repository.models.EmployeeAvailability.deleteMany({ _id: { $in: workers.map(value => value.userId) } });
 
+test('Staff approval removes the released visit from the former sitter assignment list', async () => {
+  const sitter = await employee();
+  const row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
+  const retained = await assignedForWithdrawal(sitter, '2026-11-23T07:00:00Z');
+  const list = async query => {
+    const response = await request(app).get(`${withdrawalRoot}/assignments`).query(query)
+      .set('x-test-actor', sitter.userId).expect(200);
+    return response.body.data.items.map(item => item.id);
+  };
+  const filter = { state: 'ASSIGNED', fromDate: '2026-11-23', toDate: '2026-11-23', areaCode: row.areaCode };
+  await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' },
+    'withdraw-before-list').expect(200);
+  expect(await list(filter)).toContain(String(row._id));
+
+  await decideWithdrawal(row, staff, 1, 'RELEASE').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'SCHEDULED', sitterId: null });
+  expect(await list({})).toEqual([String(retained._id)]);
+  expect(await list(filter)).toEqual([String(retained._id)]);
+  await retire(sitter);
+});
+
 test('GBR-21 an approved early withdrawal without the dispatch agent goes to Staff Needs action', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
   const { post } = withdrawalAppWithoutAgent();

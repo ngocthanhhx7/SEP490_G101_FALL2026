@@ -45,7 +45,6 @@ const states = {
   ASSIGNED: 'Đã nhận ca',
   IN_PROGRESS: 'Đang chăm sóc',
   COMPLETED: 'Đã hoàn thành',
-  WITHDRAWN: 'Đã rút khỏi buổi',
   CANCELLED: 'Đã hủy'
 };
 const title = row => `${row.serviceName || 'Ca chăm sóc'}${row.pets?.length ? ' cho ' + row.pets.map(pet => pet.name).filter(Boolean).join(', ') : ''}`;
@@ -320,7 +319,7 @@ export function EmployeeInvitationsPage({
       </select></label>
       <label>Trạng thái<select value={assignmentFilters.state} onChange={event => updateAssignmentFilter('state', event.target.value)}>
         <option value="">Tất cả trạng thái</option>
-        {['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'WITHDRAWN', 'CANCELLED'].map(state => <option key={state} value={state}>{states[state]}</option>)}
+        {['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map(state => <option key={state} value={state}>{states[state]}</option>)}
       </select></label>
       <Button type="button" variant="secondary" disabled={!Object.values(assignmentFilters).some(Boolean)} onClick={() => {
         setAssignmentPages([]);

@@ -162,6 +162,8 @@ test('assigned-visit filters send date, area and status to the server and reset 
   api.assignments.mockResolvedValueOnce({ data: { items: [], nextCursor: 'assignment-page-2' } });
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   await screen.findByRole('heading', { name: 'Ca đã nhận' });
+  expect(Array.from(screen.getByLabelText('Trạng thái').options, option => option.value))
+    .toEqual(['', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
   fireEvent.click(await screen.findByRole('button', { name: 'Trang ca sau' }));
   await waitFor(() => expect(api.assignments).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'assignment-page-2' })));
   fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-10-01' } });
