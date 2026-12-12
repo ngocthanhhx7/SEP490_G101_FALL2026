@@ -44,7 +44,9 @@ const states = {
   REVOKED: 'Đã thu hồi',
   ASSIGNED: 'Đã nhận ca',
   IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành'
+  COMPLETED: 'Đã hoàn thành',
+  WITHDRAWN: 'Đã rút khỏi buổi',
+  CANCELLED: 'Đã hủy'
 };
 const title = row => `${row.serviceName || 'Ca chăm sóc'}${row.pets?.length ? ' cho ' + row.pets.map(pet => pet.name).filter(Boolean).join(', ') : ''}`;
 export function EmployeeInvitationsPage({
@@ -63,6 +65,7 @@ export function EmployeeInvitationsPage({
     [declineNote, setDeclineNote] = useState(''),
     [declineError, setDeclineError] = useState(''),
     [toastMessage, setToastMessage] = useState(null);
+  const [assignmentFilters, setAssignmentFilters] = useState({ fromDate: '', toDate: '', areaCode: '', state: '' });
   const dismissToast = useCallback(() => setToastMessage(''), []);
   const offerCursor = offerPages.at(-1),
     assignmentCursor = assignmentPages.at(-1),
@@ -78,8 +81,11 @@ export function EmployeeInvitationsPage({
     signal
   }) => api.assignments({
     signal,
-    cursor: assignmentCursor
-  }), [api, assignmentCursor]);
+    cursor: assignmentCursor,
+    ...assignmentFilters
+  }), [api, assignmentCursor, assignmentFilters]);
+  const assignmentAreasLoad = useCallback(({ signal }) => api.load
+    ? api.load({ signal }) : Promise.resolve({ data: { options: [] } }), [api]);
   const historyLoad = useCallback(({
     signal
   }) => historyOpen ? api.offers({
@@ -93,7 +99,10 @@ export function EmployeeInvitationsPage({
   }), [api, historyOpen, historyCursor]);
   const resource = useApiResource(load),
     assignments = useApiResource(assignmentsLoad),
+    assignmentAreas = useApiResource(assignmentAreasLoad),
     history = useApiResource(historyLoad);
+  const assignmentAreaOptions = (assignmentAreas.data?.options ?? []).filter(area =>
+    typeof area?.code === 'string' && typeof area?.label === 'string');
   const [clockSync, setClockSync] = useState(null);
   const [tick, setTick] = useState(0);
   const serverNowRaw = resource.data?.serverNow ?? resource.meta?.serverNow ?? null;
@@ -183,6 +192,11 @@ export function EmployeeInvitationsPage({
     resource.retry();
     assignments.retry();
     setSelected(null);
+  }
+  function updateAssignmentFilter(name, value) {
+    setAssignmentPages([]);
+    setAssignmentFilters(current => ({ ...current, [name]: value,
+      ...(name === 'fromDate' && current.toDate && value > current.toDate ? { toDate: '' } : {}) }));
   }
   function pager(data, pages, setPages, label) {
     if (!pages.length && !data.data?.nextCursor) return null;
@@ -293,7 +307,27 @@ export function EmployeeInvitationsPage({
       </div>
     }]} />}
     {pager(resource, offerPages, setOfferPages, 'lời mời')}
-    <h2>Ca đã nhận</h2><CompactRow icon={CalendarDays} to="/sitter/schedule">Xem lịch ca làm</CompactRow>{withdrawalResult && <p role="status">{withdrawalResult}</p>}<ListStatus resource={assignments} name="ca đã nhận" />
+    <h2>Ca đã nhận</h2><CompactRow icon={CalendarDays} to="/sitter/schedule">Xem lịch ca làm</CompactRow>
+    <form className="employee-invitations__filters" aria-label="Lọc ca đã nhận" onSubmit={event => event.preventDefault()}>
+      <label>Từ ngày<input type="date" value={assignmentFilters.fromDate} max={assignmentFilters.toDate || undefined}
+        onChange={event => updateAssignmentFilter('fromDate', event.target.value)} /></label>
+      <label>Đến ngày<input type="date" value={assignmentFilters.toDate} min={assignmentFilters.fromDate || undefined}
+        onChange={event => updateAssignmentFilter('toDate', event.target.value)} /></label>
+      <label>Khu vực<select value={assignmentFilters.areaCode} disabled={assignmentAreas.status === 'loading' || assignmentAreas.status === 'error'}
+        onChange={event => updateAssignmentFilter('areaCode', event.target.value)}>
+        <option value="">Tất cả khu vực</option>
+        {assignmentAreaOptions.map(area => <option key={area.code} value={area.code}>{area.label}</option>)}
+      </select></label>
+      <label>Trạng thái<select value={assignmentFilters.state} onChange={event => updateAssignmentFilter('state', event.target.value)}>
+        <option value="">Tất cả trạng thái</option>
+        {['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'WITHDRAWN', 'CANCELLED'].map(state => <option key={state} value={state}>{states[state]}</option>)}
+      </select></label>
+      <Button type="button" variant="secondary" disabled={!Object.values(assignmentFilters).some(Boolean)} onClick={() => {
+        setAssignmentPages([]);
+        setAssignmentFilters({ fromDate: '', toDate: '', areaCode: '', state: '' });
+      }}>Xóa lọc</Button>
+    </form>
+    {withdrawalResult && <p role="status">{withdrawalResult}</p>}<ListStatus resource={assignments} name="ca đã nhận" />
     {['success', 'empty'].includes(assignments.status) && !assignments.data?.items?.length && <p className="sitter-workspace__empty-note">Chưa có ca đã nhận.</p>}
     {assignments.status === 'success' && assignments.data?.items?.length > 0 && <OperationsTable label="Ca đã nhận" rows={assignments.data?.items ?? []} empty="Chưa có ca đã nhận." columns={[...baseColumns, {
       key: 'actions',

@@ -191,4 +191,12 @@
 .employee-invitations > header { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }
 .employee-invitations td small { display:block; margin-top:4px; color:#6d647f; }
 .employee-invitations > details { margin-top:24px; }
+.employee-invitations__filters { display:grid; grid-template-columns:repeat(4,minmax(130px,1fr)) auto; align-items:end; gap:12px; margin:12px 0 16px; }
+.employee-invitations__filters label { display:grid; gap:6px; color:var(--pwc-ink); font:600 .875rem/1.4 var(--pwc-font-body); }
+.employee-invitations__filters input, .employee-invitations__filters select { box-sizing:border-box; width:100%; min-height:44px; padding:8px 10px; border:1px solid var(--pwc-border); border-radius:var(--pwc-radius-control); background:var(--pwc-surface); color:var(--pwc-ink); font:500 .875rem/1.4 var(--pwc-font-body); }
+.employee-invitations__filters select { appearance:none; -webkit-appearance:none; -moz-appearance:none; }
+.employee-invitations__filters select::-ms-expand { display:none; }
+.employee-invitations__filters :is(input,select):focus-visible { outline:var(--pwc-focus-width,3px) solid var(--pwc-focus); outline-offset:var(--pwc-focus-offset,3px); }
+@media (max-width:800px) { .employee-invitations__filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:480px) { .employee-invitations__filters { grid-template-columns:minmax(0,1fr); } }
 .employee-assignment-dialog { width:min(1080px,calc(100vw - 24px)); max-height:90dvh; }

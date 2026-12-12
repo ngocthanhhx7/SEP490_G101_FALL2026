@@ -1224,6 +1224,38 @@ async function assignedForWithdrawal(sitter, start) {
   return row;
 }
 
+test('Pet Sitter assignment list filters by Vietnam local date, area and state before cursor paging', async () => {
+  const sitter = actor('PET_SITTER');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(sitter.userId), ...sitter });
+  const matchingRows = [
+    await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z'),
+    await assignedForWithdrawal(sitter, '2026-10-30T16:59:59.999Z')
+  ];
+  const otherArea = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const otherState = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const nextLocalDay = await assignedForWithdrawal(sitter, '2026-10-30T17:00:00Z');
+  await connection.collection('visits').updateOne({ _id: otherArea._id }, { $set: { areaCode: 'DISTRICT_DONG_DA' } });
+  await connection.collection('visits').updateOne({ _id: otherState._id }, { $set: { state: 'IN_PROGRESS' } });
+
+  const filter = { fromDate: '2026-10-30', toDate: '2026-10-30', areaCode: 'DISTRICT_HAI_BA_TRUNG', state: 'ASSIGNED', limit: '1' };
+  const first = await request(app).get(`${withdrawalRoot}/assignments`).query(filter).set('x-test-actor', sitter.userId).expect(200);
+  expect(first.body.data.items).toHaveLength(1);
+  expect(first.body.data.nextCursor).toBeTruthy();
+  const second = await request(app).get(`${withdrawalRoot}/assignments`).query({ ...filter, cursor: first.body.data.nextCursor })
+    .set('x-test-actor', sitter.userId).expect(200);
+  expect(second.body.data.items).toHaveLength(1);
+  expect(new Set([...first.body.data.items, ...second.body.data.items].map(row => row.id)))
+    .toEqual(new Set(matchingRows.map(row => String(row._id))));
+
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ fromDate: '2026-02-30' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ fromDate: '2026-11-01', toDate: '2026-10-30' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ areaCode: 'DISTRICT UNKNOWN' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  expect(nextLocalDay.startAt.toISOString()).toBe('2026-10-30T17:00:00.000Z');
+});
+
 test.each([
   ['2026-10-30T15:01:00Z', 'EARLY'], ['2026-10-30T15:00:00Z', 'EARLY'], ['2026-10-30T14:59:00Z', 'LATE']
 ])('UC-82 GBR-21 chooses mode for %s on the server', async (start, mode) => {
