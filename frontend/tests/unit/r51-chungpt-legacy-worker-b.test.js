@@ -12,13 +12,17 @@ describe('Original workbook legacy cases, M091', () => {
   it.each([['0962', ''], ['0963', '   '], ['0964', undefined], ['0965', null]])('FE-SUP-01-JEST-%s returns empty for absent phone', (_, raw) => {
     expect(parseSupplierPhoneInput(raw)).toEqual({ value: '' });
   });
-  // Preserve legacy D rather than accepting the current implementation automatically.
+  // UC-69 phone rules changed on 10 Dec (2abe3460, 24d74d78); old workbook D needs revision.
   it.each([
-    ['0966', '+84936452118'], ['0967', '(0936) 452 118'], ['0968', '936452118'],
-    ['0969', '02438251234'], ['0970', 936452118], ['0971', { phone: '0936452118' }]
-  ])('FE-SUP-01-JEST-%s rejects original invalid phone fixture', (_, raw) => {
-    expect(parseSupplierPhoneInput(raw)).toEqual({ error: 'INVALID' });
+    ['0966', '+84936452118', '0936452118'], ['0967', '(0936) 452 118', '0936452118'],
+    ['0969', '02438251234', '02438251234']
+  ])('FE-SUP-01-JEST-%s accepts the owner-approved phone format', (_, raw, value) => {
+    expect(parseSupplierPhoneInput(raw)).toEqual({ value });
   });
+  it.each([['0968', '936452118'], ['0970', 936452118], ['0971', { phone: '0936452118' }]])
+    ('FE-SUP-01-JEST-%s rejects invalid phone fixture', (_, raw) => {
+      expect(parseSupplierPhoneInput(raw)).toEqual({ error: 'INVALID' });
+    });
 });
 
 const now = Date.parse('2026-10-15T00:00:00Z');

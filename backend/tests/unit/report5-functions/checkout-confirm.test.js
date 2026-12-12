@@ -206,8 +206,13 @@ test("CHECKOUT-02-UTCID05 [B] Chấp nhận lịch từ ngày đầu đến ngà
 
 // SRS: GBR-09; III.7.1 From date/To date; MSG20.
 test("CHECKOUT-02-UTCID06 [B] Từ chối lịch vượt giới hạn 30 ngày", async () => {
-  const f = fixture({ count: 31 });
-
+  // R3 calendar rule: more than 30 days after the first visit, not 31 inclusive dates.
+  // The old workbook fixture uses 31 visits (a 30-day date difference); preserve
+  // that boundary as a positive control and reject a 31-day date difference.
+  const boundary = fixture({ count: 31 });
+  await expect(boundary.service.confirm(boundary.actor, boundary.body, 'srs-confirm-exact-30day-difference')).resolves.toMatchObject({ visits: expect.any(Array) });
+  expect(boundary.collection('bookings').insertOne).toHaveBeenCalledTimes(1);
+  const f = fixture({ count: 32 });
   await expect(f.service.confirm(f.actor, f.body, 'srs-confirm-31day-difference')).rejects.toMatchObject({ name: 'AppError', code: 'MSG20' });
   noBookingWrites(f);
 });

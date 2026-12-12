@@ -164,13 +164,18 @@ test("EXEC-VISIT-04-UTCID06 [A] Chưa check-in thì không checkout", async () =
 // R3 GBR-16: a complete saved checklist, checkout photo and note suffice.
 test('EXEC-VISIT-04-UTCID07 completes a visit without separate task photos', async () => {
   const f = fixture({ started: true, clock: '11:00' });
-  Object.assign(f.state().visits[0], {
-    checklist: done(), checklistFinalizedAt: at('10:45'),
-    checklistPhotoIds: [], evidenceRefs: []
-  });
+  // Current booking checkout creates service-scope/pet-condition tasks and no
+  // legacy checklistPhotoIds field. Do not seed an impossible legacy photo array.
+  const visit = f.state().visits[0];
+  const taskIds = ['service-scope', 'pet-condition'];
+  Object.assign(visit.snapshots, { checklistItemIds: taskIds, checklistItems: taskIds.map(itemId => ({ itemId, label: itemId })) });
+  delete visit.checklistPhotoIds;
+  Object.assign(visit, { checklist: taskIds.map(itemId => ({ itemId, status: 'DONE' })),
+    checklistFinalizedAt: at('10:45'), evidenceRefs: [{ kind: 'CHECK_IN', mediaId: 'd'.repeat(64) }] });
   expect(await f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' }))
     .toMatchObject({ visitId: VISIT, state: 'COMPLETED', version: 1 });
-  expect(f.state().visits[0].checkOutAt).toEqual(at('11:00'));
+  expect(f.state().visits[0]).toMatchObject({ checkOutAt: at('11:00'), customerNote: 'Pet is well.' });
+  expect(f.state().visits[0].evidenceRefs).toEqual([{ kind: 'CHECK_IN', mediaId: 'd'.repeat(64) }, { kind: 'CHECK_OUT', mediaId: MEDIA }]);
 });
 
 test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {
