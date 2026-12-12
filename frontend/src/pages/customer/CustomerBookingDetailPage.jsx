@@ -204,7 +204,6 @@ function CustomerBookingDetail({ bookingId }) {
         <Button variant="secondary" className="customer-booking-detail__cancel-button"
           onClick={openBookingCancel}>Huỷ lịch đặt</Button>
       </div>}
-      <Link className="pwc-button pwc-button--ghost booking-details__action-link customer-booking-detail__help-link" to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
     </section>,
     beforeList: <>
       {changeOptions.status === 'loading' && <p role="status">Đang kiểm tra điều kiện đổi giờ…</p>}
@@ -247,6 +246,7 @@ function CustomerBookingDetail({ bookingId }) {
   return <section className="customer-booking-detail"><Link className="customer-booking-detail__back" data-page-back to={safeBack}><ArrowLeft size={17} />Danh sách đơn chăm sóc</Link>
     <h1>{paymentView && booking?.paymentMode === 'PREPAY' && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state) ? 'Thanh toán lịch đặt' : 'Chi tiết đơn chăm sóc'}</h1>
     {!(paymentView && booking?.paymentMode === 'PREPAY' && ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED'].includes(booking.state)) && <p>Lịch đã đặt, người chăm sóc, thanh toán và tiến độ từng buổi.</p>}
+    <Link className="pwc-button pwc-button--secondary customer-booking-detail__help-link" to="/contact" state={{ helpFrom: location.pathname }}>Hỗ trợ lịch hẹn</Link>
     {overdue && <div className="customer-booking-detail__payment">
       <strong className="customer-bookings__status customer-bookings__status--payment_expired">Quá hạn</strong>
       {deadline && <p>Hạn thanh toán: {deadline}</p>}

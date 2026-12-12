@@ -251,7 +251,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
                   <div key={entry.address} className="booking-details__address-item">
                     <span>{entry.display}</span>
                     {entry.mapsUrl && (
-                      <a className="pwc-action-link booking-details__action-link booking-details__maps-button"
+                      <a className="pwc-button pwc-button--secondary booking-details__maps-link"
                         href={entry.mapsUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
                         Chỉ đường bằng Google Maps
                       </a>
