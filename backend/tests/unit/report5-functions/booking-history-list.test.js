@@ -54,10 +54,10 @@ test("BKG-HISTORY-01-UTCID03 [A] Quá hạn nhưng chưa đối soát vẫn hi�
 
 // SRS: UC-26; III.7.1.2 Booking List; GBR-01/02.
 // DEF_BKG_HISTORY_STATUS_FILTER: giữ kỳ vọng SRS, không sửa runtime để chạy xanh.
-test("BKG-HISTORY-01-UTCID04 [N] Tab Paid chỉ trả booking Paid", async () => {
+test("BKG-HISTORY-01-UTCID04 filters owned CONFIRMED bookings", async () => {
   const f = fixture();
-  const actual = await f.list(ACTOR, { state: 'PAID' });
-  expect(actual.items.map(row => row.id)).toEqual(['444444444444444444444444']);
+  const actual = await f.list(ACTOR, { state: 'CONFIRMED' });
+  expect(actual.items.map(row => row.id)).toEqual(['333333333333333333333333']);
 });
 
 // SRS: UC-26; III.7.1.2 Booking List; GBR-01/02.

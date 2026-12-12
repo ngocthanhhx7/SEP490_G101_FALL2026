@@ -126,6 +126,8 @@ async function expectLogin(f) {
   expectConsumed(f);
   expect(f.sessionService.issueInTransaction).toHaveBeenCalledTimes(1);
   expect(f.sessionService.issueInTransaction.mock.calls[0][0]).toBe(f.state.user);
+  expect(f.User.create).not.toHaveBeenCalled();
+  expect(f.Contact.updateMany).not.toHaveBeenCalled();
   expect(f.register).not.toHaveBeenCalled();
   expect(f.Contact.create).not.toHaveBeenCalled();
   expect(f.delivery.send).not.toHaveBeenCalled();
@@ -315,6 +317,8 @@ test("OTP-02-UTCID15 [A] Đã gửi lại mã: mã cũ không còn được ch�
   f.state.challenge.invalidationReason = 'RESENT';
 
   await expectRejected(f, 'OTP_REPLACED', 400);
+  // Current GBR-07: entering a superseded code consumes one failed attempt.
+  expectWrongCount(f, 1, false);
 });
 
 // SRS: SRS Glossary OTP (one-time password); UC-05 / GBR-07.

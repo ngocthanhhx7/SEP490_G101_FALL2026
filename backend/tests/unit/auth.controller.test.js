@@ -159,6 +159,8 @@ describe('AUTH-CTL-07 deleteSessionsCurrent', () => {
     expect(sessionService.revoke).toHaveBeenCalledWith(request);
     expect(response.clearCookie).toHaveBeenCalled();
     expect(response.sendStatus).toHaveBeenCalledWith(204);
+    expect(sessionService.revoke.mock.invocationCallOrder[0]).toBeLessThan(sessionService.clearCookie.mock.invocationCallOrder[0]);
+    expect(sessionService.clearCookie.mock.invocationCallOrder[0]).toBeLessThan(response.sendStatus.mock.invocationCallOrder[0]);
   });
 
   test('TC-AUTH-CTL-07-02 waits for session revocation before responding', async () => {
@@ -175,6 +177,7 @@ describe('AUTH-CTL-07 deleteSessionsCurrent', () => {
 
     resolveRevoke();
     await result;
+    expect(sessionService.clearCookie).toHaveBeenCalledTimes(1);
     expect(response.sendStatus).toHaveBeenCalledWith(204);
   });
 
@@ -184,6 +187,7 @@ describe('AUTH-CTL-07 deleteSessionsCurrent', () => {
     await controller.deleteSessionsCurrent(request, response);
 
     expect(sessionService.clearCookie).toHaveBeenCalled();
+    expect(sessionService.revoke.mock.invocationCallOrder[0]).toBeLessThan(sessionService.clearCookie.mock.invocationCallOrder[0]);
   });
 
   test('TC-AUTH-CTL-07-04 clears the cookie with the configured options', async () => {
@@ -884,7 +888,8 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
   const challenge = {
     challengeId: 'challenge-05',
     expiresInSeconds: 300,
-    resendAfterSeconds: 60
+    resendAfterSeconds: 60,
+    maskedContact: 'n***@example.test'
   };
 
   function setup(body, auth = request.auth, requestId = 'request-05') {
@@ -1030,7 +1035,7 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
   });
 
   test('TC16 forwards a provider error from OTP service', async () => {
-    const { controller, otpService, response, req } = setup(emailBody);
+    const { controller, otpService, response, req } = setup(phoneBody);
     const error = Object.assign(new Error('provider unavailable'), {
       status: 503,
       code: 'SMS_UNAVAILABLE'
@@ -1065,7 +1070,8 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
     const { controller, otpService, response, req } = setup(emailBody);
     otpService.begin.mockResolvedValueOnce({
       challengeId: challenge.challengeId,
-      expiresInSeconds: challenge.expiresInSeconds
+      expiresInSeconds: challenge.expiresInSeconds,
+      maskedContact: challenge.maskedContact
     });
 
     await controller.createMeContactChanges(req, response);
@@ -1075,7 +1081,8 @@ describe('AUTH-CTL-05 createMeContactChanges', () => {
       data: {
         challengeId: challenge.challengeId,
         expiresInSeconds: challenge.expiresInSeconds,
-        resendAfterSeconds: undefined
+        resendAfterSeconds: undefined,
+        maskedContact: challenge.maskedContact
       }
     }));
   });

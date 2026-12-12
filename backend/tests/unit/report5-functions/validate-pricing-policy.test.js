@@ -11,7 +11,7 @@ function makePolicy(overrides = {}) {
     version: 1,
     billingMode: 'PER_VISIT',
     unitMinutes: 60,
-    maxPets: 5,
+    maxPets: 1,
     extraPetBps: 0,
     maxSurchargeBps: 50000,
     orderStepVnd: 1000000,
@@ -48,7 +48,7 @@ test('PWC-UT-001 and PWC-UT-021 keep a single-pet single-visit quote prepaid and
 // SRS: UC-23 Normal Flow 2–4 / Alternative Step 4; III.6.2.2; MSG52.
 test("PRICE-CALC-01-UTCID01 [N] Chấp nhận phụ phí dương trong cấu hình mẫu", () => {
   const policy = makePolicy({
-    extraPetBps: 2000,
+    extraPetBps: 0,
     rules: [sizeRule('DOG_SIZE', 0, 10, 10000)],
   });
 
@@ -68,7 +68,7 @@ test("PRICE-CALC-01-UTCID02 [B] Chấp nhận phụ phí mỗi pet thêm bằng 
 // SRS: UC-23 Normal Flow 2–4 / Alternative Step 4; III.6.2.2; MSG52.
 test("PRICE-CALC-01-UTCID03 [B] Chấp nhận phụ phí nhóm cân nặng bằng 0", () => {
   const policy = makePolicy({
-    extraPetBps: 2000,
+    extraPetBps: 0,
     rules: [sizeRule('DOG_SIZE', 0, 10, 0)],
   });
 
@@ -90,7 +90,7 @@ test("PRICE-CALC-01-UTCID04 [B] Từ chối phụ phí pet thêm âm ngay dướ
 // SRS: UC-23 Normal Flow 2–4 / Alternative Step 4; III.6.2.2; MSG52.
 test("PRICE-CALC-01-UTCID05 [B] Từ chối phụ phí nhóm cân nặng âm ngay dưới biên 0", () => {
   const policy = makePolicy({
-    extraPetBps: 2000,
+    extraPetBps: 0,
     rules: [sizeRule('DOG_SIZE', 0, 10, -1)],
   });
 

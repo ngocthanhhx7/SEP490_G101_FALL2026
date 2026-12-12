@@ -21,7 +21,7 @@ function makeContext({ amountVnd = 100000, surcharges = false } = {}) {
     servicePolicy: { version: 1, title: 'Chính sách mẫu', body: 'Dữ liệu tổng hợp' },
     pets,
     policy: {
-      version: 1, billingMode: 'PER_VISIT', unitMinutes: 60, maxPets: 5,
+      version: 1, billingMode: 'PER_VISIT', unitMinutes: 60, maxPets: 1,
       extraPetBps: surcharges ? 2000 : 0, maxSurchargeBps: 50000,
       orderStepVnd: 1000000, orderStepBps: 0, maxOrderTierBps: 50000,
       comboPerVisitBps: 0, comboMaxBps: 0,
@@ -66,16 +66,12 @@ test("QUOTE-02-UTCID01 [N] Một dòng dịch vụ báo đúng giá của bookin
 });
 
 // SRS: UC-25 bước 3–4; III.7.1 Booking — Summary and price; GBR-20 (một bé mỗi lịch đặt).
-test("QUOTE-02-UTCID02 [N] Một dòng dịch vụ cộng đúng các phụ phí áp dụng", async () => {
-  const { basket } = subject(makeContext({ surcharges: true }));
-
-  const actual = await basket(OWNER, {
-    items: [selection({ petIds: [PET_1] })],
-  });
-
-  expect(actual).toMatchObject({ baseVnd: 100000, surchargeVnd: 35000,
-    totalVnd: 135000, paymentMode: 'PREPAY' });
-  expect(actual.items[0].totalVnd).toBe(135000);
+test('QUOTE-02-UTCID02 rejects two pets in one booking without saving a quote', async () => {
+  const { basket, repository, createSnapshot } = subject(makeContext({ surcharges: true }));
+  await expect(basket(OWNER, { items: [selection({ petIds: [PET_1, 'dddddddddddddddddddddddd'] })] }))
+    .rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
+  expect(repository.context).not.toHaveBeenCalled();
+  expect(createSnapshot).not.toHaveBeenCalled();
 });
 
 // SRS: UC-25; GBR-17; approved-decisions: giỏ dịch vụ nhiều lượt áp dụng trả trước PREPAY.

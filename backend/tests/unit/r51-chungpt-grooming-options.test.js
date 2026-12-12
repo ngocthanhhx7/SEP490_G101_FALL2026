@@ -5,8 +5,19 @@ import { AppError } from '../../src/utils/app-error.js';
 const now = '2026-11-18T10:00:00.000Z';
 
 describe('GRM-CTL-01 - options', () => {
-  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(now)));
-  afterEach(() => jest.useRealTimers());
+  let consoleSpies;
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date(now));
+    consoleSpies = ['log', 'info', 'warn', 'error', 'debug'].map(level => jest.spyOn(console, level).mockImplementation(() => {}));
+  });
+  afterEach(() => {
+    try {
+      for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
+  });
   const cases = [
     ["GRM-CTL-01-UTCID01", "N", "maps request and preserves service DTO", {}],
     ["GRM-CTL-01-UTCID02", "B", "preserves empty services and questions unchanged", {"data": {"services": [], "questions": []}}],
@@ -37,7 +48,19 @@ describe('GRM-CTL-01 - options', () => {
     for (const field of ["params", "query", "headers", "body"]) {
       Object.defineProperty(req, field, { get() { throw new Error(`Unexpected ${field} access`); } });
     }
-    const data = scenario.noData ? undefined : Object.hasOwn(scenario, 'data') ? scenario.data : {"shop": {"address": "Test shop", "hotline": null}, "window": {"slotMinutes": 60, "firstDate": "2026-11-18", "lastDate": "2026-11-24", "minLeadMinutes": 60}, "services": [], "questions": []};
+    const dto = {
+      shop: { address: 'Test shop', hotline: null },
+      window: { slotMinutes: 60, firstDate: '2026-11-18', lastDate: '2026-11-24', minLeadMinutes: 60 },
+      services: [{ id: 'abcdef0123456789abcdef02', code: 'BATH', name: 'Bath', durationMinutes: 60, fromPriceVnd: 100000, species: ['DOG'], bookable: true }],
+      pickupMapEnabled: false,
+      groomingPaymentOutstanding: false,
+      noShowLimitExceeded: false,
+      noShowCount: 0,
+      noShowLimit: 2,
+      noShowWindowMonths: 12,
+      questions: [{ code: 'biteOrScratch', text: 'Does the pet bite or scratch?', answers: [['NO', 'No'], ['YES', 'Yes']], blocking: ['YES'] }]
+    };
+    const data = scenario.noData ? undefined : Object.hasOwn(scenario, 'data') ? scenario.data : dto;
     const beforeData = globalThis.structuredClone(data);
 
     const error = scenario.raw ? Object.assign(new Error('private database detail'), scenario.raw)

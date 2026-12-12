@@ -7,7 +7,7 @@ function request(overrides = {}) {
   // areaCode là khu vực do caller đã giải quyết từ địa chỉ, không phải input UI.
   return { visitId: 'visit-srs-01', bookingId: 'booking-srs-01', serviceId: 'HOME_CARE',
     areaCode: 'AREA_A', startAt: '2026-11-14T01:00:00.000Z', endAt: '2026-11-14T02:00:00.000Z',
-    paymentRequired: false, paymentStatus: 'UNPAID', dispatchAllowed: true, ...overrides };
+    paymentRequired: true, paymentStatus: 'PAID', dispatchAllowed: true, ...overrides };
 }
 
 // SRS: UC-25 bước 3/7/8 và Postconditions; III.7.1 — Confirmed và trả sau booking.
@@ -18,7 +18,7 @@ test("DISPATCH-01-UTCID01 [N] Lượt đã xác nhận chưa thanh toán đượ
 
   expect(actual).toMatchObject({ serviceId: 'HOME_CARE', areaCode: 'AREA_A',
     startAt: new Date(input.startAt), endAt: new Date(input.endAt),
-    dispatchAllowed: true, paymentRequired: false, paymentStatus: 'UNPAID', requestedSitterId: null });
+    dispatchAllowed: true, paymentRequired: true, paymentStatus: 'PAID', requestedSitterId: null });
 });
 
 // SRS: UC-25 bước 3; III.7.1 Preferred pet sitter; GBR-12 — lựa chọn optional.

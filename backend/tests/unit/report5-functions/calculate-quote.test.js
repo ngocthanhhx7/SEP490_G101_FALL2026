@@ -11,7 +11,7 @@ function makePolicy(overrides = {}) {
     version: 1,
     billingMode: 'PER_VISIT',
     unitMinutes: 60,
-    maxPets: 5,
+    maxPets: 1,
     extraPetBps: 0,
     maxSurchargeBps: 50000,
     orderStepVnd: 1000000,
@@ -76,11 +76,12 @@ test("PRICE-CALC-02-UTCID01 [N] Một pet một lượt không có phụ phí tr
 
 // SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
 test("PRICE-CALC-02-UTCID02 [N] Ba lượt không có phụ phí cộng đúng giá từng lượt", () => {
-  const actual = calculateQuote(quoteInput({ visitCount: 3 }));
+  const actual = calculateQuote(quoteInput({ visitCount: 3, policy: makePolicy({ comboPerVisitBps: 100, comboMaxBps: 1000 }) }));
 
-  expect(actual).toMatchObject({ totalVnd: 300000, subtotalVnd: 300000 });
+  expect(actual).toMatchObject({ totalVnd: 291000, subtotalVnd: 291000 });
   expect(actual.lines).toEqual(expect.arrayContaining([
     expect.objectContaining({ code: 'BASE', amountVnd: 300000 }),
+    expect.objectContaining({ code: 'COMBO_DISCOUNT', bps: 300, basisVnd: 300000, amountVnd: -9000 }),
   ]));
 });
 
@@ -156,91 +157,27 @@ test("PRICE-CALC-02-UTCID07 [B] Không cộng phụ phí tại biên trên mở 
 });
 
 // SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
-test("PRICE-CALC-02-UTCID08 [N] Hai pet cộng phụ phí đúng một pet thêm", () => {
-  const input = quoteInput({
-    pets: [pet('pet-1'), pet('pet-2')],
-    policy: makePolicy({ extraPetBps: 2000 }),
-  });
-
-  const actual = calculateQuote(input);
-
-  expect(actual).toMatchObject({ totalVnd: 120000, subtotalVnd: 120000 });
-  expect(actual.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ code: 'ADDITIONAL_PETS', amountVnd: 20000 }),
-  ]));
+test('PRICE-CALC-02-UTCID08 rejects two pets in one booking', () => {
+  const input = quoteInput({ pets: [pet('pet-1'), pet('pet-2')], policy: makePolicy({ extraPetBps: 2000 }) });
+  expect(() => calculateQuote(input)).toThrow(expect.objectContaining({ status: 422, code: 'PET_LIMIT' }));
 });
-
-// SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
-test("PRICE-CALC-02-UTCID09 [N] Ba pet cộng phụ phí đúng hai pet thêm", () => {
-  const input = quoteInput({
-    pets: [pet('pet-1'), pet('pet-2'), pet('pet-3')],
-    policy: makePolicy({ extraPetBps: 2000 }),
-  });
-
-  const actual = calculateQuote(input);
-
-  expect(actual).toMatchObject({ totalVnd: 140000, subtotalVnd: 140000 });
-  expect(actual.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ code: 'ADDITIONAL_PETS', amountVnd: 40000 }),
-  ]));
+test('PRICE-CALC-02-UTCID09 rejects three pets in one booking', () => {
+  const input = quoteInput({ pets: [pet('pet-1'), pet('pet-2'), pet('pet-3')], policy: makePolicy({ extraPetBps: 2000 }) });
+  expect(() => calculateQuote(input)).toThrow(expect.objectContaining({ status: 422, code: 'PET_LIMIT' }));
 });
-
-// SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
-test("PRICE-CALC-02-UTCID10 [N] Phụ phí di chuyển của khu vực đã chọn tính một lần cho mỗi lượt", () => {
-  const input = quoteInput({
-    pets: [pet('pet-1'), pet('pet-2')],
-    policy: makePolicy({ rules: [travelRule()] }),
-  });
-
-  const actual = calculateQuote(input);
-
-  expect(actual).toMatchObject({ totalVnd: 115000, subtotalVnd: 115000 });
-  expect(actual.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ code: 'TRAVEL', amountVnd: 15000 }),
-  ]));
+test('PRICE-CALC-02-UTCID10 rejects two pets even with a travel surcharge', () => {
+  const input = quoteInput({ pets: [pet('pet-1'), pet('pet-2')], policy: makePolicy({ rules: [travelRule()] }) });
+  expect(() => calculateQuote(input)).toThrow(expect.objectContaining({ status: 422, code: 'PET_LIMIT' }));
 });
-
-// SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
-test("PRICE-CALC-02-UTCID11 [N] Cộng giá gốc cùng phụ phí kích thước pet thêm và di chuyển", () => {
-  const input = quoteInput({
-    pets: [pet('pet-1', 8), pet('pet-2', 4)],
-    policy: makePolicy({
-      extraPetBps: 2000,
-      rules: [sizeRule('DOG_SIZE', 5, 10, 20000), travelRule()],
-    }),
-  });
-
-  const actual = calculateQuote(input);
-
-  expect(actual).toMatchObject({ totalVnd: 155000, subtotalVnd: 155000 });
-  expect(actual.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ code: 'BASE', amountVnd: 100000 }),
-    expect.objectContaining({ code: 'DOG_SIZE', amountVnd: 20000 }),
-    expect.objectContaining({ code: 'ADDITIONAL_PETS', amountVnd: 20000 }),
-    expect.objectContaining({ code: 'TRAVEL', amountVnd: 15000 }),
-  ]));
+test('PRICE-CALC-02-UTCID11 rejects two pets with different weights and surcharge rules', () => {
+  const input = quoteInput({ pets: [pet('pet-1', 8), pet('pet-2', 4)],
+    policy: makePolicy({ extraPetBps: 2000, rules: [sizeRule('DOG_SIZE', 5, 10, 20000), travelRule()] }) });
+  expect(() => calculateQuote(input)).toThrow(expect.objectContaining({ status: 422, code: 'PET_LIMIT' }));
 });
-
-// SRS: UC-23 Description; III.7.1 Create Booking — Booking summary; GBR-20.
-test("PRICE-CALC-02-UTCID12 [N] Cộng đầy đủ các khoản áp dụng cho ba lượt", () => {
-  const input = quoteInput({
-    visitCount: 3,
-    pets: [pet('pet-1', 8), pet('pet-2', 4)],
-    policy: makePolicy({
-      extraPetBps: 2000,
-      rules: [sizeRule('DOG_SIZE', 5, 10, 20000), travelRule()],
-    }),
-  });
-
-  const actual = calculateQuote(input);
-
-  expect(actual).toMatchObject({ totalVnd: 465000, subtotalVnd: 465000 });
-  expect(actual.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ code: 'BASE', amountVnd: 300000 }),
-    expect.objectContaining({ code: 'DOG_SIZE', amountVnd: 60000 }),
-    expect.objectContaining({ code: 'ADDITIONAL_PETS', amountVnd: 60000 }),
-    expect.objectContaining({ code: 'TRAVEL', amountVnd: 45000 }),
-  ]));
+test('PRICE-CALC-02-UTCID12 rejects the same two pets for three visits', () => {
+  const input = quoteInput({ visitCount: 3, pets: [pet('pet-1', 8), pet('pet-2', 4)],
+    policy: makePolicy({ extraPetBps: 2000, rules: [sizeRule('DOG_SIZE', 5, 10, 20000), travelRule()] }) });
+  expect(() => calculateQuote(input)).toThrow(expect.objectContaining({ status: 422, code: 'PET_LIMIT' }));
 });
 
 // SRS: UC-23 Normal Flow 4 / Alternative Step 4: base price above 0.

@@ -66,7 +66,7 @@ function createFixture({ role = 'CUSTOMER', ageMs = 0 } = {}) {
 }
 
 async function expectIssued(f, duration) {
-  const issued = await f.issueInTransaction(f.user, f.mongoSession);
+  const issued = await f.issueInTransaction(f.user, f.mongoSession, { rememberDevice: true });
   expect(issued).toMatchObject({ expiresAt: NOW + duration, maxAge: duration,
     user: { id: USER_ID, displayName: f.user.displayName, roles: f.user.roles } });
   expect(f.AuthSession.create).toHaveBeenCalledTimes(1);

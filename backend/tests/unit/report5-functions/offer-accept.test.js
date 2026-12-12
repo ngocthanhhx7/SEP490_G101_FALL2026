@@ -63,11 +63,13 @@ function expectNoDecisionWrite(f) {
 test("OFFER-01-UTCID01 [N] Nhận lời mời còn mở và phân công lượt chưa thanh toán", async () => {
   const f = fixture();
 
+  f.store.visit.paymentRequired = true;
+  f.store.visit.paymentStatus = 'PAID';
   const actual = await f.accept(f.actor, OFFER, 1, 'srs-accept-normal');
 
   expect(actual).toMatchObject({ offerId: OFFER, visitId: VISIT, sitterId: SITTER, state: 'ASSIGNED' });
   expect(f.store.offer.state).toBe('ACCEPTED');
-  expect(f.store.visit).toMatchObject({ state: 'ASSIGNED', sitterId: SITTER, paymentStatus: 'UNPAID' });
+  expect(f.store.visit).toMatchObject({ state: 'ASSIGNED', sitterId: SITTER, paymentStatus: 'PAID' });
   expect(f.store.assignments).toEqual([{ id: 'assignment-srs-01', visitId: VISIT, sitterId: SITTER }]);
   expect(f.tx.recheckEligibility).toHaveBeenCalledTimes(1);
   expect(f.tx.checkSlotAvailability).toHaveBeenCalledTimes(1);

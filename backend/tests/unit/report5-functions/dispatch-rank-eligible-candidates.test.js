@@ -7,7 +7,7 @@ function context(overrides = {}) {
   return { visitId: 'visit-srs-01', bookingId: 'booking-srs-01', serviceId: 'HOME_CARE',
     areaCode: 'AREA_A', startAt: new Date('2026-11-14T01:00:00.000Z'),
     endAt: new Date('2026-11-14T02:00:00.000Z'), localDate: '2026-11-14',
-    paymentRequired: false, paymentStatus: 'UNPAID', dispatchAllowed: true,
+    paymentRequired: true, paymentStatus: 'PAID', dispatchAllowed: true,
     requestedSitterId: null, ...overrides };
 }
 
@@ -85,6 +85,7 @@ test("DISPATCH-03-UTCID06 [N] Người khách mong muốn đủ điều kiện �
 
   const actual = rankEligibleCandidates({ request: context({ requestedSitterId: 'sitter-preferred' }), candidates: records });
 
+  expect(actual.selected).toHaveLength(1);
   expect(actual.selected[0]).toMatchObject({ sitterId: 'sitter-preferred', rank: 1 });
 });
 

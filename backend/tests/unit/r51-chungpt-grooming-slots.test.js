@@ -5,8 +5,19 @@ import { AppError } from '../../src/utils/app-error.js';
 const now = '2026-11-18T10:00:00.000Z';
 
 describe('GRM-CTL-02 - slots', () => {
-  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(now)));
-  afterEach(() => jest.useRealTimers());
+  let consoleSpies;
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date(now));
+    consoleSpies = ['log', 'info', 'warn', 'error', 'debug'].map(level => jest.spyOn(console, level).mockImplementation(() => {}));
+  });
+  afterEach(() => {
+    try {
+      for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
+  });
   const cases = [
     ["GRM-CTL-02-UTCID01", "N", "maps request and preserves service DTO", {}],
     ["GRM-CTL-02-UTCID02", "B", "preserves empty slots unchanged", {"data": {"date": "2026-11-19", "slots": []}}],

@@ -164,6 +164,8 @@ test("CHECKOUT-02-UTCID01 [N] Tạo booking một lượt và giữ bản sao gi
   expect(saved.checkoutSnapshot).toMatchObject({ consentAt: new Date(NOW), quote: { totalVnd: 100000 } });
   expect(visit.snapshots).toMatchObject({ serviceAddress: f.address.location, priceVersion: 1, servicePolicyVersion: 1 });
   expect(visit.sitterId).toBeNull();
+  expect(f.collection('paymentintents').insertOne).toHaveBeenCalledTimes(1);
+  expect(f.collection('paymentintents').insertOne.mock.calls[0][0]).toMatchObject({ state: 'PENDING', amountVnd: 100000 });
 });
 
 // SRS: GBR-34; III.7.1 Responsibility policy.
@@ -194,17 +196,17 @@ test("CHECKOUT-02-UTCID04 [B] Từ chối giờ bắt đầu ngay dưới 2 gi�
 
 // SRS: GBR-09; III.7.1 From date/To date; MSG20.
 test("CHECKOUT-02-UTCID05 [B] Chấp nhận lịch từ ngày đầu đến ngày cuối trong 30 ngày", async () => {
-  const f = fixture({ count: 31 });
+  const f = fixture({ count: 30 });
 
   const actual = await f.service.confirm(f.actor, f.body, 'srs-confirm-30day-difference');
 
-  expect(actual.visits).toHaveLength(31);
+  expect(actual.visits).toHaveLength(30);
   expect(f.collection('bookings').insertOne).toHaveBeenCalledTimes(1);
 });
 
 // SRS: GBR-09; III.7.1 From date/To date; MSG20.
 test("CHECKOUT-02-UTCID06 [B] Từ chối lịch vượt giới hạn 30 ngày", async () => {
-  const f = fixture({ count: 32 });
+  const f = fixture({ count: 31 });
 
   await expect(f.service.confirm(f.actor, f.body, 'srs-confirm-31day-difference')).rejects.toMatchObject({ name: 'AppError', code: 'MSG20' });
   noBookingWrites(f);
@@ -254,10 +256,12 @@ test("CHECKOUT-02-UTCID10 [A] Không dùng địa chỉ của Customer khác", a
 // SRS: UC-25 Description/Postconditions; III.7.1; GBR-17/18 R3: nhiều lượt trả trước PREPAY.
 test("CHECKOUT-02-UTCID11 [N] Hai lượt thanh toán PREPAY và tạo intent", async () => {
   const f = fixture({ count: 2 });
+  Object.assign(f.quote.snapshot.result, { discountVnd: 4000, subtotalVnd: 196000, totalVnd: 196000 });
 
   const actual = await f.service.confirm(f.actor, f.body, 'srs-confirm-multi-prepay');
 
-  expect(actual.totalVnd).toBe(200000);
+  expect(actual.totalVnd).toBe(196000);
+  expect(actual.paymentState).toBe('UNPAID');
   expect(actual.paymentMode).toBe('PREPAY');
   expect(f.collection('paymentintents').insertOne).toHaveBeenCalledTimes(1);
 });

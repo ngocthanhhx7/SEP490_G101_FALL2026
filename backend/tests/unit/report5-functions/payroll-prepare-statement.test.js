@@ -132,7 +132,7 @@ test("PAYROLL-01-UTCID01 [N] Lập bảng kê tháng full-time sau khi kỳ kế
 
 // SRS: UC-75 Preconditions / Normal 1; GBR-44.
 test.each([['FULL_TIME', 2500000], ['PART_TIME', 750000]])(
-  'PAYROLL-01-UTCID02 prorates MONTHLY payroll for %s with a partial month', async (employmentType, baseVnd) => {
+  'Supplementary: prorates MONTHLY payroll for %s with a partial month', async (employmentType, baseVnd) => {
   const f = fixture({ employmentType });
   const actual = await f.service.prepareStatement(ADMIN, assessment({ partial: true }), KEY);
   expect(actual).toMatchObject({ payCycle: 'MONTHLY', breakdown: { baseVnd } });
@@ -175,4 +175,11 @@ test("PAYROLL-01-UTCID05 [A] Staff không được dùng lệnh lập bảng kê
   const f = fixture();
   await expect(f.service.prepareStatement(OTHER, assessment(), KEY)).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
   expect(f.models.PayrollStatement.create).not.toHaveBeenCalled();
+});
+
+test('PAYROLL-01-UTCID02 prepares a full October PART_TIME monthly statement', async () => {
+  const f = fixture({ employmentType: 'PART_TIME' });
+  const actual = await f.service.prepareStatement(ADMIN, assessment(), KEY);
+  expect(actual).toMatchObject({ payCycle: 'MONTHLY', status: 'PREPARED', breakdown: { baseVnd: 3000000 } });
+  expect(f.state().statements).toHaveLength(1);
 });

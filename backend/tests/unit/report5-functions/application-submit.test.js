@@ -112,22 +112,20 @@ function fixture({ applicationState = 'INTERVIEW', sitterStatus = 'ACTIVE', pend
 }
 
 // SRS: UC-16; P16/P46 hợp đồng nộp hồ sơ một kênh liên hệ EMAIL không tự tạo tài khoản User.
-test("APPLICATION-01-UTCID01 [N] Nộp hồ sơ kênh EMAIL hợp lệ không tạo tài khoản", async () => {
+test("APPLICATION-01-UTCID01 rejects missing phone", async () => {
   const f = fixture();
   const body = { ...input(), contactChannel: 'EMAIL', contactValue: 'applicant@example.test' };
-  const actual = await f.submit({ body, idempotencyKey: KEY });
-  expect(actual.state).toBe('PENDING');
-  expect(actual.applicationCode).toBeTruthy();
+  await expect(f.submit({ body, idempotencyKey: KEY })).rejects.toBeDefined();
+  expect(f.Applicant.create).not.toHaveBeenCalled();
   expect(f.User.create).not.toHaveBeenCalled();
 });
 
 // SRS: UC-16; P16/P46 hợp đồng nộp hồ sơ một kênh liên hệ PHONE không tự tạo tài khoản User.
-test("APPLICATION-01-UTCID02 [N] Nộp hồ sơ kênh PHONE hợp lệ không tạo tài khoản", async () => {
+test("APPLICATION-01-UTCID02 rejects missing email", async () => {
   const f = fixture();
   const body = { ...input(), contactChannel: 'PHONE', contactValue: '+84912345678' };
-  const actual = await f.submit({ body, idempotencyKey: KEY });
-  expect(actual.state).toBe('PENDING');
-  expect(actual.applicationCode).toBeTruthy();
+  await expect(f.submit({ body, idempotencyKey: KEY })).rejects.toBeDefined();
+  expect(f.Applicant.create).not.toHaveBeenCalled();
   expect(f.User.create).not.toHaveBeenCalled();
 });
 

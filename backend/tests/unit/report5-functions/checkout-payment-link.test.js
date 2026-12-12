@@ -151,9 +151,21 @@ function payableFixture() {
   return f;
 }
 
+function prepayFixture() {
+  const f = payableFixture();
+  f.booking.paymentMode = 'PREPAY';
+  f.booking.paymentDeadlineAt = new Date(NOW + 15 * 60000);
+  f.intent.expiresAt = f.booking.paymentDeadlineAt;
+  f.storedVisit.state = 'SCHEDULED';
+  f.storedVisit.startAt = new Date(NOW + 86400000);
+  f.storedVisit.endAt = new Date(NOW + 90000000);
+  Object.assign(f.stores.visits[0], f.storedVisit);
+  return f;
+}
+
 // SRS: UC-49 Preconditions/Normal Flow 2–3; GBR-17/18.
 test("CHECKOUT-04-UTCID01 [N] Bill sau booking kết thúc tạo được link payOS", async () => {
-  const f = payableFixture();
+  const f = prepayFixture();
 
   const actual = await f.service.paymentLink(f.actor, IDS.booking, 'srs-payment-normal');
 
@@ -164,7 +176,7 @@ test("CHECKOUT-04-UTCID01 [N] Bill sau booking kết thúc tạo được link p
 
 // SRS: UC-25/49; GBR-17/18 R3: booking AWAITING_PAYMENT/PREPAY, visit SCHEDULED tạo được link payOS.
 test("CHECKOUT-04-UTCID02 [N] Booking PREPAY chờ thanh toán khi visit SCHEDULED tạo link payOS", async () => {
-  const f = payableFixture(); f.booking.paymentMode = 'PREPAY';
+  const f = prepayFixture();
   f.storedVisit.state = 'SCHEDULED';
   f.stores.visits[0].state = 'SCHEDULED';
   f.stores.visits[0].startAt = new Date(NOW + 86400000);
@@ -175,20 +187,23 @@ test("CHECKOUT-04-UTCID02 [N] Booking PREPAY chờ thanh toán khi visit SCHEDUL
   const actual = await f.service.paymentLink(f.actor, IDS.booking, 'srs-payment-prepay-scheduled');
   expect(actual.checkoutUrl).toBe('https://pay.payos.vn/web/synthetic-link');
   expect(f.provider.createPaymentLink).toHaveBeenCalledWith(expect.objectContaining({ amount: 100000 }));
+  expect(f.booking.paymentState).toBe('UNPAID');
 });
 
 // SRS: R3 CHECKOUT-04-UTCID03: Booking chờ thanh toán tổng giá 100000 VND truyền đúng amount cho provider.
 test("CHECKOUT-04-UTCID03 [B] Booking tổng giá 100000 tạo link thu đúng số tiền", async () => {
-  const f = payableFixture();
+  const f = prepayFixture();
 
   const actual = await f.service.paymentLink(f.actor, IDS.booking, 'srs-payment-exact-amount');
   expect(actual.checkoutUrl).toBe('https://pay.payos.vn/web/synthetic-link');
   expect(f.provider.createPaymentLink).toHaveBeenCalledWith(expect.objectContaining({ amount: 100000 }));
+  expect(f.booking.paymentState).toBe('UNPAID');
 });
 
 // SRS: R3 CHECKOUT-04-UTCID04: Booking PREPAY chưa thực hiện tạo được link trả trước.
 test("CHECKOUT-04-UTCID04 [N] Booking PREPAY chưa thực hiện trả link thanh toán", async () => {
-  const f = payableFixture(); f.booking.paymentMode = 'PREPAY';
+  const f = prepayFixture();
+  f.booking.financialHold = { legacy: true };
 
   const actual = await f.service.paymentLink(f.actor, IDS.booking, 'srs-payment-prepay-open');
   expect(actual.checkoutUrl).toBe('https://pay.payos.vn/web/synthetic-link');
