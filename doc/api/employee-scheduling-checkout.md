@@ -188,7 +188,8 @@ Every request keeps the assignment and records `VisitWithdrawalRequested`.
 Staff/Admin review it at `GET /visits/:id/withdrawal-review` and submit a reason
 and version to `POST /visits/:id/withdrawal-decisions` with CSRF and an operation key.
 Rejection keeps the assignment. `GET /assignments` only returns visits still linked
-to the requesting sitter. A pending request remains visible. After approval the
+to the requesting sitter. Without a state filter it includes `ASSIGNED`, `IN_PROGRESS`,
+`COMPLETED` and `CANCELLED` visits. A pending request remains visible. After approval the
 visit leaves the former sitter's list, so the UI omits the legacy `WITHDRAWN`
 filter. Approval releases the visit for handover and
 dispatch, where the former sitter is excluded. A replacement for a

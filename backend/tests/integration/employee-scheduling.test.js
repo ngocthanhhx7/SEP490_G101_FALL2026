@@ -1224,6 +1224,22 @@ async function assignedForWithdrawal(sitter, start) {
   return row;
 }
 
+test('Pet Sitter assignment list keeps cancelled visits when the state filter is cleared', async () => {
+  const sitter = actor('PET_SITTER');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(sitter.userId), ...sitter });
+  const assigned = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const cancelled = await assignedForWithdrawal(sitter, '2026-10-30T16:00:00Z');
+  await connection.collection('visits').updateOne({ _id: cancelled._id }, { $set: { state: 'CANCELLED' } });
+  const list = query => request(app).get(`${withdrawalRoot}/assignments`).query(query).set('x-test-actor', sitter.userId).expect(200);
+
+  const filtered = await list({ state: 'CANCELLED' });
+  expect(filtered.body.data.items).toEqual([
+    expect.objectContaining({ id: String(cancelled._id), state: 'CANCELLED', canWithdraw: false })
+  ]);
+  const all = await list({});
+  expect(new Set(all.body.data.items.map(row => row.id))).toEqual(new Set([String(assigned._id), String(cancelled._id)]));
+});
+
 test('Pet Sitter assignment list filters by Vietnam local date, area and state before cursor paging', async () => {
   const sitter = actor('PET_SITTER');
   await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(sitter.userId), ...sitter });

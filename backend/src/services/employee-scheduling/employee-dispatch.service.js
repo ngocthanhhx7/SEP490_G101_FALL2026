@@ -267,7 +267,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         ...(fromDate ? { $gte: new Date(`${fromDate}T00:00:00+07:00`) } : {}),
         ...(toDate ? { $lte: new Date(`${toDate}T23:59:59.999+07:00`) } : {})
       };
-      const rows = await col('visits').find({ sitterId: oid(sitterId), state: state ?? { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] },
+      const rows = await col('visits').find({ sitterId: oid(sitterId), state: state ?? { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] },
         ...(Object.keys(startAt).length ? { startAt } : {}), ...(areaCode ? { areaCode } : {}),
         ...(cursor ? { _id: { $lt: oid(cursor) } } : {}) }).sort({ _id: -1 }).limit(limit + 1).toArray();
       const areas = await areaNames(rows);
