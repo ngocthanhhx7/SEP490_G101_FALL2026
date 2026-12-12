@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { GROOMING_PET_STATUS_LABELS, MSG01, MSG32, msg139, msg209, MSG140, MSG161, msg161, msg175 } from '../../constants/grooming-messages.js';
 import { formatStaffVnd, formatVietnamShortDateTime, formatVietnamTime } from '../../utils/grooming-staff-format.js';
+import { groomingHandBackErrorMessage } from '../../utils/grooming-hand-back-errors.js';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 
 function parseVndDigits(raw) {
@@ -387,7 +388,7 @@ export function StaffGroomingHandBackPanel({
       await refreshSummary();
       onUpdated?.('');
     } catch (failure) {
-      const message = failure?.message || 'Không cập nhật được trạng thái trả thú.';
+      const message = groomingHandBackErrorMessage(failure, 'markPet');
       setHandBackError(message);
       onError?.(message);
     } finally {
@@ -428,7 +429,7 @@ export function StaffGroomingHandBackPanel({
       const changeNote = result.changeVnd > 0 ? ` Tiền thối lại: ${formatStaffVnd(result.changeVnd)}.` : '';
       onUpdated?.(`${recordedMessage}${changeNote}`);
     } catch (failure) {
-      setPaymentError(failure?.message || 'Không ghi nhận được thanh toán tiền mặt.');
+      setPaymentError(groomingHandBackErrorMessage(failure, 'cash'));
     } finally {
       paymentInFlightRef.current = false;
       setLocalBusy(false);
@@ -460,7 +461,7 @@ export function StaffGroomingHandBackPanel({
       }, key);
       await refreshSummary();
     } catch (failure) {
-      setVietQrError(failure?.status === 409 && failure.message ? failure.message : MSG32);
+      setVietQrError(groomingHandBackErrorMessage(failure, 'createQr'));
       await refreshSummary({ preserveInputs: true });
     } finally {
       paymentInFlightRef.current = false;
@@ -479,7 +480,7 @@ export function StaffGroomingHandBackPanel({
       await api.cancelVietQrPayment(record.id, { expectedVersion: summary.version });
       await refreshSummary({ preserveInputs: true });
     } catch (failure) {
-      setPaymentError(failure?.message || MSG32);
+      setPaymentError(groomingHandBackErrorMessage(failure, 'cancelQr'));
     } finally {
       paymentInFlightRef.current = false;
       setCancellingQr(false);
@@ -501,7 +502,7 @@ export function StaffGroomingHandBackPanel({
       await refreshSummary();
       onUpdated?.(MSG140);
     } catch (failure) {
-      const message = failure?.message || 'Không thể đóng lịch hẹn.';
+      const message = groomingHandBackErrorMessage(failure, 'close');
       setHandBackError(message);
       onError?.(message);
       const refreshed = await refreshSummary({ preserveInputs: true });
@@ -537,7 +538,7 @@ export function StaffGroomingHandBackPanel({
       await refreshSummary();
       onUpdated?.(`Đã trả thú và chuyển lịch sang Chưa trả. ${MSG161}`);
     } catch (failure) {
-      const message = failure?.message || 'Không ghi nhận được trạng thái Chưa trả.';
+      const message = groomingHandBackErrorMessage(failure, 'unpaid');
       setHandBackError(message);
       onError?.(message);
       const refreshed = await refreshSummary({ preserveInputs: true });
@@ -558,7 +559,7 @@ export function StaffGroomingHandBackPanel({
       await refreshSummary();
       onUpdated?.(msg175(result.petNames));
     } catch (failure) {
-      onError?.(failure?.message || 'Không xác nhận được trạng thái đã trả tận nhà.');
+      onError?.(groomingHandBackErrorMessage(failure, 'delivered'));
     } finally {
       setLocalBusy(false);
     }
