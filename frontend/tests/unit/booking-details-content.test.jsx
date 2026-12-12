@@ -349,14 +349,14 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     expect(explicitCode).toHaveAttribute('title', explicitBooking.id);
   });
 
-  test('BOOK-01/BOOK-02/BOOK-03: unassigned visit avoids Đã nhận ca, strips contradictory Hà Nội area, and single visit uses Ưu đãi đặt lịch', () => {
+  test('BOOK-01/BOOK-02/BOOK-03: unassigned visit avoids Đã nhận ca, always displays saved area for phố Huế, and single visit uses Ưu đãi đặt lịch', () => {
     const booking = makeBooking({
       state: 'DISPATCH_PENDING',
       paymentState: 'PAID',
       terms: [
         {
           serviceName: 'Cắt móng',
-          serviceAddress: 'Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk',
+          serviceAddress: '12 phố Huế, Hai Bà Trưng',
           areaName: 'Hà Nội',
           petNames: ['Milo'],
           careRequirements: []
@@ -382,8 +382,7 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
 
     const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
     const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
-    expect(addressCell).toHaveTextContent('Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk');
-    expect(addressCell).not.toHaveTextContent('(Hà Nội)');
+    expect(addressCell).toHaveTextContent('12 phố Huế, Hai Bà Trưng (Hà Nội)');
 
     const paymentCard = screen.getByRole('heading', { name: 'Giá và thanh toán' }).closest('section');
     expect(within(paymentCard).getByText('Ưu đãi đặt lịch', { selector: 'dt' })).toBeVisible();

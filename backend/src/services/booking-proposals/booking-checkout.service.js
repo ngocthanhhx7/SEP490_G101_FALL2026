@@ -324,8 +324,8 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 throw error;
               }
               if (!address.pointConfirmedAt) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
-              if (!isAddressWithinOperationalCoverage(address)) {
-                throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Địa chỉ này nằm ngoài khu vực Hà Nội đang phục vụ.', {
+              if (!isAddressWithinOperationalCoverage({ point: address.point, areaCode: address.areaCode })) {
+                throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', {
                   fields: { addressId: row.addressId }
                 });
               }

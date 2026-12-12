@@ -9,12 +9,17 @@ import { RecurringSchedule } from '../../src/components/calendar/RecurringSchedu
 import { formatBookingAddress } from '../../src/utils/address-display.js';
 import { comboDiscountLabel } from '../../src/utils/pricing-labels.js';
 
-test('BOOK-02 & BOOK-03 address and promo label formatters stay consistent across provinces and 1-visit bookings', () => {
+test('BOOK-02 & BOOK-03 address and promo label formatters keep saved area suffix and 1-visit labels', () => {
   expect(formatBookingAddress({
-    label: 'Nhà trọ',
-    location: 'Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk',
+    label: 'Nhà riêng',
+    location: '12 phố Huế, Hai Bà Trưng',
     areaName: 'Hà Nội'
-  })).toBe('Nhà trọ — Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk');
+  })).toBe('Nhà riêng — 12 phố Huế, Hai Bà Trưng (Hà Nội)');
+
+  expect(formatBookingAddress({
+    location: '12 phố Hải Phòng',
+    areaName: 'Hà Nội'
+  })).toBe('12 phố Hải Phòng (Hà Nội)');
 
   expect(formatBookingAddress({
     location: '28 Thái Hà, Đống Đa, Hà Nội',

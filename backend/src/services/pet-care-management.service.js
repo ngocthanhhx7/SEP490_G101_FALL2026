@@ -206,8 +206,8 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     const activeCoverage = typeof coverageAreas === 'function' ? await coverageAreas() : coverageAreas;
     if ((typeof coverageAreas === 'function' || activeCoverage.length) && !activeCoverage.some(row => row.code === body.areaCode && row.enabled !== false)) fail('VALIDATION_FAILED', 'Choose a supported work area');
     if (body.pointConfirmed !== true) fail('ADDRESS_CONFIRMATION_REQUIRED', 'Confirm the map pin');
-    if (!isAddressWithinOperationalCoverage({ coordinates: body.coordinates, location: body.location, areaCode: body.areaCode })) {
-      fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Địa chỉ hoặc vị trí bản đồ nằm ngoài khu vực Hà Nội đang phục vụ.', 422);
+    if (!isAddressWithinOperationalCoverage({ coordinates: body.coordinates, areaCode: body.areaCode })) {
+      fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.', 422);
     }
     if (body.privateAccessNotes !== undefined && (typeof body.privateAccessNotes !== 'string' || body.privateAccessNotes.length > 1000)) fail('VALIDATION_FAILED', 'Invalid access notes');
     return { label: body.label.trim(), location: body.location.trim(), areaCode: body.areaCode, ...addressContactInput(body, { requirePhone: requireContact, requireName: requireContact }),
@@ -274,7 +274,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       const served = new Map(activeCoverage.filter(row => row.enabled !== false).map(row => [row.code, row.label]));
       const rows = await models.CustomerAddress.find({ ownerId, state: 'ACTIVE',
         ...(includeCounter ? {} : { profileHidden: { $ne: true } }) })
-        .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label +location +point areaCode version pointConfirmedAt')
+        .select(management ? '+location +point +privateAccessNotes +contactName +contactPhone' : 'label +point areaCode version pointConfirmedAt')
         .sort({ _id: 1 })
         .limit(100)
         .lean();

@@ -658,3 +658,33 @@ test('ST-BKG-56: 409 RESPONSIBILITY_POLICY_CHANGED blocks paying at stale previe
     responsibilityPolicyContentHash: 'hash-v2'
   });
 });
+
+test('GBR-10: CounterBookingPage always displays saved area for "12 phố Huế, Hai Bà Trưng" in visit and pickup address selectors', async () => {
+  const api = base();
+  api.lookup.mockResolvedValue({
+    customer: {
+      ...customer,
+      addresses: [
+        {
+          id: 'address-hue',
+          label: 'Nhà phố Huế',
+          location: '12 phố Huế, Hai Bà Trưng',
+          areaName: 'Hà Nội',
+          areaCode: 'DISTRICT_HAI_BA_TRUNG'
+        }
+      ]
+    }
+  });
+  await initialize(api);
+  // Add home-care service and check visit address selector
+  const addButtons = screen.getAllByRole('button', { name: '+ Thêm' });
+  fireEvent.click(addButtons[0]); // Spa (FACILITY) for pickup selector
+  fireEvent.click(addButtons[1]); // Home service for home address selector
+  const homeSelect = screen.getByLabelText('Địa chỉ');
+  expect(within(homeSelect).getByRole('option', { name: 'Nhà phố Huế — 12 phố Huế, Hai Bà Trưng (Hà Nội)' })).toBeInTheDocument();
+
+  // Enable pickup and check pickup address selector
+  fireEvent.click(screen.getByRole('radio', { name: /đón và trả tận nhà/i }));
+  const pickupSelect = screen.getByRole('combobox', { name: 'Địa chỉ đón' });
+  expect(within(pickupSelect).getByRole('option', { name: 'Nhà phố Huế — 12 phố Huế, Hai Bà Trưng (Hà Nội)' })).toBeInTheDocument();
+});
