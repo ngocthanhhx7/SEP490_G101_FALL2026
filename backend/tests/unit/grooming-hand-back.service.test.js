@@ -794,3 +794,73 @@ describe('UC-60 Report 3 (12/12) MSG209 debt payment messages', () => {
     expect((await read(notPaid)).status).toBe('HANDED_BACK_PAID');
   });
 });
+
+describe('UC-60 atomic single-pet close with handedBackPetIds', () => {
+  async function seedUnmarked({ prepaid = false } = {}) {
+    const doc = await seed({ prepaid });
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { 'pets.0.handedBack': false },
+      $unset: { 'pets.0.handedBackAt': '' }
+    });
+    return doc;
+  }
+
+  test('completeHandBack with handedBackPetIds marks pet handed back and closes HANDED_BACK_PAID atomically with version +1', async () => {
+    const doc = await seedUnmarked({ prepaid: true });
+    const petId = String(doc.pets[0]._id);
+    const res = await service.completeHandBack(actor, doc.id, {
+      expectedVersion: 0,
+      handedBackPetIds: [petId]
+    });
+    expect(res).toMatchObject({ status: 'HANDED_BACK_PAID', version: 1, messageCode: 'MSG140' });
+    const stored = await read(doc);
+    expect(stored).toMatchObject({ status: 'HANDED_BACK_PAID', version: 1 });
+    expect(stored.pets[0]).toMatchObject({ handedBack: true, handedBackAt: new Date(nowMs) });
+  });
+
+  test('handBackUnpaid with handedBackPetIds marks pet handed back and closes NOT_PAID atomically with version +1', async () => {
+    const doc = await seedUnmarked();
+    const petId = String(doc.pets[0]._id);
+    const res = await service.handBackUnpaid(actor, doc.id, {
+      reason: 'Khách hẹn trả sau',
+      expectedVersion: 0,
+      handedBackPetIds: [petId]
+    });
+    expect(res).toMatchObject({ status: 'NOT_PAID', version: 1, messageCode: 'MSG161' });
+    const stored = await read(doc);
+    expect(stored).toMatchObject({ status: 'NOT_PAID', version: 1 });
+    expect(stored.pets[0]).toMatchObject({ handedBack: true, handedBackAt: new Date(nowMs) });
+  });
+
+  test('VERSION_CONFLICT on completeHandBack or handBackUnpaid leaves pet handedBack untouched', async () => {
+    const paidDoc = await seedUnmarked({ prepaid: true });
+    await expect(service.completeHandBack(actor, paidDoc.id, {
+      expectedVersion: 99,
+      handedBackPetIds: [String(paidDoc.pets[0]._id)]
+    })).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect((await read(paidDoc)).pets[0].handedBack).toBe(false);
+    expect((await read(paidDoc)).version).toBe(0);
+
+    const unpaidDoc = await seedUnmarked();
+    await expect(service.handBackUnpaid(actor, unpaidDoc.id, {
+      reason: 'Khách hẹn trả sau',
+      expectedVersion: 99,
+      handedBackPetIds: [String(unpaidDoc.pets[0]._id)]
+    })).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect((await read(unpaidDoc)).pets[0].handedBack).toBe(false);
+    expect((await read(unpaidDoc)).version).toBe(0);
+  });
+
+  test('completeHandBack does not overwrite existing handedBackAt when pet is already handed back', async () => {
+    const doc = await seed({ prepaid: true });
+    const originalAt = new Date(nowMs - 120_000);
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { 'pets.0.handedBack': true, 'pets.0.handedBackAt': originalAt }
+    });
+    await service.completeHandBack(actor, doc.id, {
+      expectedVersion: 0,
+      handedBackPetIds: [String(doc.pets[0]._id)]
+    });
+    expect((await read(doc)).pets[0].handedBackAt).toEqual(originalAt);
+  });
+});

@@ -487,33 +487,6 @@ export function StaffGroomingHandBackPanel({
     }
   }
 
-  async function commitPretickedSinglePet(initialVersion) {
-    if (!singlePetPreticked || !singlePet) return { ok: true, version: initialVersion };
-    if (typeof api?.markPetHandedBack !== 'function') {
-      return { ok: false, version: initialVersion };
-    }
-    try {
-      const marked = await api.markPetHandedBack(record.id, singlePet.id, {
-        handedBack: true,
-        expectedVersion: initialVersion
-      });
-      if (Number.isSafeInteger(marked?.version)) {
-        return { ok: true, version: marked.version };
-      }
-      const refreshed = await refreshSummary({ preserveInputs: true });
-      return {
-        ok: true,
-        version: Number.isSafeInteger(refreshed?.version) ? refreshed.version : initialVersion + 1
-      };
-    } catch (failure) {
-      const message = failure?.message || 'Không cập nhật được trạng thái trả thú.';
-      setHandBackError(message);
-      onError?.(message);
-      await refreshSummary({ preserveInputs: true });
-      return { ok: false, version: initialVersion };
-    }
-  }
-
   async function handleCompleteHandBack() {
     if (busy || closeInFlightRef.current || pendingVietQr || !effectiveCanCompleteHandBack) return;
     closeInFlightRef.current = true;
@@ -521,15 +494,20 @@ export function StaffGroomingHandBackPanel({
     setPaymentError('');
     setHandBackError('');
     try {
-      const marked = await commitPretickedSinglePet(summary.version);
-      if (!marked.ok) return;
-      await api.completeHandBack(record.id, { expectedVersion: marked.version });
+      await api.completeHandBack(record.id, {
+        expectedVersion: summary.version,
+        ...(singlePetPreticked && singlePet ? { handedBackPetIds: [singlePet.id] } : {})
+      });
       await refreshSummary();
       onUpdated?.(MSG140);
     } catch (failure) {
       const message = failure?.message || 'Không thể đóng lịch hẹn.';
       setHandBackError(message);
       onError?.(message);
+      const refreshed = await refreshSummary({ preserveInputs: true });
+      if (refreshed && refreshed.status !== 'CHECKED_IN') {
+        onUpdated?.();
+      }
     } finally {
       closeInFlightRef.current = false;
       setLocalBusy(false);
@@ -549,11 +527,10 @@ export function StaffGroomingHandBackPanel({
     closeInFlightRef.current = true;
     setLocalBusy(true);
     try {
-      const marked = await commitPretickedSinglePet(summary.version);
-      if (!marked.ok) return;
       await api.handBackUnpaid(record.id, {
         reason: trimmed,
-        expectedVersion: marked.version
+        expectedVersion: summary.version,
+        ...(singlePetPreticked && singlePet ? { handedBackPetIds: [singlePet.id] } : {})
       });
       setUnpaidOpen(false);
       setUnpaidReason('');
@@ -563,6 +540,10 @@ export function StaffGroomingHandBackPanel({
       const message = failure?.message || 'Không ghi nhận được trạng thái Chưa trả.';
       setHandBackError(message);
       onError?.(message);
+      const refreshed = await refreshSummary({ preserveInputs: true });
+      if (refreshed && refreshed.status !== 'CHECKED_IN') {
+        onUpdated?.();
+      }
     } finally {
       closeInFlightRef.current = false;
       setLocalBusy(false);

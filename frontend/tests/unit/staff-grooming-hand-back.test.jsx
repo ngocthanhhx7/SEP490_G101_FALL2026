@@ -897,18 +897,12 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
     expect(pill.textContent).not.toContain('Có thể trả thú');
   });
 
-  test('single-pet appointment pre-ticks hand-back, enables close once paid, and chains markPetHandedBack before completeHandBack', async () => {
-    const callOrder = [];
+  test('single-pet pre-ticked appointment closes in one completeHandBack call with handedBackPetIds and ignores rapid double click', async () => {
+    let finishClose;
     const api = {
       handBackSummary: jest.fn().mockResolvedValue(singlePetSummary()),
-      markPetHandedBack: jest.fn(async () => {
-        callOrder.push('mark');
-        return { handedBack: true, version: 4 };
-      }),
-      completeHandBack: jest.fn(async () => {
-        callOrder.push('complete');
-        return { status: 'HANDED_BACK_PAID', version: 5, messageCode: 'MSG140' };
-      })
+      markPetHandedBack: jest.fn(),
+      completeHandBack: jest.fn().mockReturnValue(new Promise(resolve => { finishClose = resolve; }))
     };
     const onUpdated = jest.fn();
     render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={onUpdated} />);
@@ -919,12 +913,16 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
 
     fireEvent.click(closeBtn);
     fireEvent.click(closeBtn);
-    await waitFor(() => expect(api.completeHandBack).toHaveBeenCalledTimes(1));
-    expect(callOrder).toEqual(['mark', 'complete']);
-    expect(api.markPetHandedBack).toHaveBeenCalledTimes(1);
-    expect(api.markPetHandedBack).toHaveBeenCalledWith(appId, petReadyId, { handedBack: true, expectedVersion: 3 });
-    expect(api.completeHandBack).toHaveBeenCalledWith(appId, { expectedVersion: 4 });
-    expect(onUpdated).toHaveBeenCalledWith('Đã trả thú và đóng lịch hẹn.');
+    expect(api.completeHandBack).toHaveBeenCalledTimes(1);
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
+    expect(api.completeHandBack).toHaveBeenCalledWith(appId, {
+      expectedVersion: 3,
+      handedBackPetIds: [petReadyId]
+    });
+
+    finishClose({ status: 'HANDED_BACK_PAID', version: 4, messageCode: 'MSG140' });
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith('Đã trả thú và đóng lịch hẹn.'));
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
   });
 
   test('single-pet pre-tick applies to a single STOPPED pet and unticking disables close without calling API', async () => {
@@ -967,56 +965,142 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
     expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
   });
 
-  test('single-pet close stops and refreshes summary if markPetHandedBack fails', async () => {
+  test('single-pet transient completeHandBack failure refreshes version and retry succeeds with handedBackPetIds without calling markPetHandedBack', async () => {
+    const v3 = singlePetSummary({ version: 3 });
+    const v4 = singlePetSummary({ version: 4 });
+    const closed = singlePetSummary({
+      version: 5,
+      status: 'HANDED_BACK_PAID',
+      handedBackAt: '2026-12-12T03:05:00.000Z',
+      allPetsHandedBack: true,
+      canTakeTipOnly: false,
+      pets: [{ ...v3.pets[0], handedBack: true }]
+    });
     const api = {
-      handBackSummary: jest.fn().mockResolvedValue(singlePetSummary()),
-      markPetHandedBack: jest.fn().mockRejectedValue({ message: 'Phiên bản lịch hẹn đã thay đổi.' }),
+      handBackSummary: jest.fn()
+        .mockResolvedValueOnce(v3)
+        .mockResolvedValueOnce(v4)
+        .mockResolvedValue(closed),
+      markPetHandedBack: jest.fn(),
       completeHandBack: jest.fn()
+        .mockRejectedValueOnce({ status: 503, message: 'Hệ thống tạm thời gián đoạn.' })
+        .mockResolvedValueOnce({ status: 'HANDED_BACK_PAID', version: 5, messageCode: 'MSG140' })
     };
     const onError = jest.fn();
-    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} />);
+    const onUpdated = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} onUpdated={onUpdated} />);
     const closeBtn = await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+
     fireEvent.click(closeBtn);
-    await waitFor(() => expect(api.markPetHandedBack).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
-    expect(api.completeHandBack).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledWith('Phiên bản lịch hẹn đã thay đổi.');
-    expect(screen.getByRole('alert')).toHaveTextContent('Phiên bản lịch hẹn đã thay đổi.');
+    expect(onError).toHaveBeenCalledWith('Hệ thống tạm thời gián đoạn.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Hệ thống tạm thời gián đoạn.');
+    expect(api.completeHandBack).toHaveBeenNthCalledWith(1, appId, {
+      expectedVersion: 3,
+      handedBackPetIds: [petReadyId]
+    });
+
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(api.completeHandBack).toHaveBeenCalledTimes(2));
+    expect(api.completeHandBack).toHaveBeenNthCalledWith(2, appId, {
+      expectedVersion: 4,
+      handedBackPetIds: [petReadyId]
+    });
+    expect(onUpdated).toHaveBeenCalledWith('Đã trả thú và đóng lịch hẹn.');
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
   });
 
-  test('single-pet unpaid hand-back pre-ticks and calls markPetHandedBack before handBackUnpaid with updated version', async () => {
-    const callOrder = [];
-    const singleUnpaid = singlePetSummary({
+  test('single-pet lost response after server already closed notifies parent without duplicate status badge and hides close button', async () => {
+    const open = singlePetSummary({ version: 3 });
+    const closed = singlePetSummary({
+      version: 4,
+      status: 'HANDED_BACK_PAID',
+      handedBackAt: '2026-12-12T03:05:00.000Z',
+      allPetsHandedBack: true,
+      canTakeTipOnly: false,
+      pets: [{ ...open.pets[0], handedBack: true }]
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValueOnce(open).mockResolvedValue(closed),
+      markPetHandedBack: jest.fn(),
+      completeHandBack: jest.fn().mockRejectedValue(new Error('Network error'))
+    };
+    const onUpdated = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={jest.fn()} onUpdated={onUpdated} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' }));
+    await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
+    expect(onUpdated).toHaveBeenCalledTimes(1);
+    expect(onUpdated).toHaveBeenCalledWith();
+    expect(screen.queryByText('Đã trả thú & thu tiền')).toBeNull();
+    expect(screen.queryByText('Đóng không thu tiền')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeNull();
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
+  });
+
+  test('single-pet already handed back on server closes without sending handedBackPetIds', async () => {
+    const alreadyHandedBack = singlePetSummary({
+      allPetsHandedBack: true,
+      canCompleteHandBack: true,
+      pets: [{ ...buildSummary().pets[0], handedBack: true, handedBackAt: '2026-12-12T02:55:00.000Z' }]
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(alreadyHandedBack),
+      markPetHandedBack: jest.fn(),
+      completeHandBack: jest.fn().mockResolvedValue({ status: 'HANDED_BACK_PAID', version: 4, messageCode: 'MSG140' })
+    };
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onUpdated={jest.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' }));
+    await waitFor(() => expect(api.completeHandBack).toHaveBeenCalledTimes(1));
+    expect(api.completeHandBack).toHaveBeenCalledWith(appId, { expectedVersion: 3 });
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
+  });
+
+  test('single-pet unpaid hand-back sends handedBackPetIds in one call and retries cleanly after transient error', async () => {
+    const singleUnpaidV3 = singlePetSummary({
+      version: 3,
       canTakePayment: true,
       canTakeTipOnly: false,
       payable: buildSummary().payable
     });
+    const singleUnpaidV4 = { ...singleUnpaidV3, version: 4 };
     const api = {
-      handBackSummary: jest.fn().mockResolvedValue(singleUnpaid),
-      markPetHandedBack: jest.fn(async () => {
-        callOrder.push('mark');
-        return { handedBack: true, version: 4 };
-      }),
-      handBackUnpaid: jest.fn(async () => {
-        callOrder.push('unpaid');
-        return { status: 'NOT_PAID', version: 5, messageCode: 'MSG161' };
-      })
+      handBackSummary: jest.fn()
+        .mockResolvedValueOnce(singleUnpaidV3)
+        .mockResolvedValueOnce(singleUnpaidV4)
+        .mockResolvedValue({ ...singleUnpaidV4, version: 5, status: 'NOT_PAID', handedBackAt: '2026-12-12T03:05:00.000Z' }),
+      markPetHandedBack: jest.fn(),
+      handBackUnpaid: jest.fn()
+        .mockRejectedValueOnce({ status: 503, message: 'Mất kết nối tạm thời.' })
+        .mockResolvedValueOnce({ status: 'NOT_PAID', version: 5, messageCode: 'MSG161' })
     };
-    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    const onUpdated = jest.fn();
+    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={jest.fn()} onUpdated={onUpdated} />);
     const unpaidBtn = await screen.findByRole('button', { name: 'Trả thú, ghi nợ' });
     expect(unpaidBtn).toBeEnabled();
     fireEvent.click(unpaidBtn);
     fireEvent.change(screen.getByLabelText(/Lý do khách chưa thanh toán/), {
       target: { value: 'Khách hẹn chuyển khoản tối nay.' }
     });
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
-    await waitFor(() => expect(api.handBackUnpaid).toHaveBeenCalledTimes(1));
-    expect(callOrder).toEqual(['mark', 'unpaid']);
-    expect(api.markPetHandedBack).toHaveBeenCalledWith(appId, petReadyId, { handedBack: true, expectedVersion: 3 });
-    expect(api.handBackUnpaid).toHaveBeenCalledWith(appId, {
+    const confirmBtn = screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ });
+
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('alert')).toHaveTextContent('Mất kết nối tạm thời.');
+    expect(api.handBackUnpaid).toHaveBeenNthCalledWith(1, appId, {
       reason: 'Khách hẹn chuyển khoản tối nay.',
-      expectedVersion: 4
+      expectedVersion: 3,
+      handedBackPetIds: [petReadyId]
     });
+
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(api.handBackUnpaid).toHaveBeenCalledTimes(2));
+    expect(api.handBackUnpaid).toHaveBeenNthCalledWith(2, appId, {
+      reason: 'Khách hẹn chuyển khoản tối nay.',
+      expectedVersion: 4,
+      handedBackPetIds: [petReadyId]
+    });
+    expect(onUpdated).toHaveBeenCalledWith(expect.stringContaining('Đã trả thú và chuyển lịch sang Chưa trả.'));
+    expect(api.markPetHandedBack).not.toHaveBeenCalled();
   });
 
   describe('5-second VietQR auto-polling', () => {
