@@ -114,14 +114,14 @@ test('UC-46 exposes fresh walk data and a stale-location message while keeping o
   expect(links[0]).toHaveAttribute('href', '/visits/' + visitId + '/incidents/new');
 
   walk = { ...walk, fresh: false, location: null };
-  await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
-  const staleNotice = await screen.findByText('Vị trí gần nhất đã cũ nên bản đồ được ẩn cho đến khi có cập nhật mới.');
-  expect(staleNotice).toHaveAttribute('role', 'status');
-  expect(staleNotice.closest('.pwc-dog-walk-location')).toHaveAttribute('data-state', 'waiting');
-  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).not.toBeInTheDocument();
+  await act(async () => { jest.advanceTimersByTime(30000); });
+  const staleNotice = screen.getByText('Đang chờ vị trí mới từ điện thoại của người chăm sóc.');
+  expect(staleNotice).toHaveAttribute('data-message-code', 'MSG146');
+  expect(staleNotice.closest('.pwc-vietmap')).not.toBeNull();
+  expect(screen.getByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
 
   status = { ...done, actions: { ...done.actions, incident: true } };
-  await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+  await act(async () => { jest.advanceTimersByTime(30000); });
   expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
   expect(screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ })).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();

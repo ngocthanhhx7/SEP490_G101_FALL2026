@@ -4,33 +4,28 @@ import { Button } from '../ui/index.js';
 import { MSG146 } from '../../constants/common-messages.js';
 import { VietmapView } from './VietmapView.jsx';
 import { locateDevice as locate } from '../../utils/device-location.js';
-import './visit-travel.css';
 
 const states = { EN_ROUTE: 'Đang di chuyển', ARRIVED: 'Đã đến', STOPPED: 'Đã dừng chia sẻ', NOT_SHARING: 'Chưa chia sẻ vị trí' };
 const routeNames = { GOOGLE_DRIVE_STATIC_ROAD_ETA: 'Google Maps · Ô tô',
   VIETMAP_V4_CAR_STATIC_ROAD_ETA: 'Vietmap · Ô tô', OSRM_STATIC_ROAD_ETA: 'OSRM · Ô tô' };
-const errorText = (error, customerWalk = false) => {
-  if (error?.code === 'TRAVEL_WINDOW_CLOSED') return customerWalk ? 'Buổi đi dạo không còn hoạt động.' : 'Ngoài thời gian di chuyển của ca.';
-  if (error?.code === 'VERSION_CONFLICT') return 'Trạng thái đã đổi. Vui lòng tải lại.';
-  if (error?.code === 'LOCATION_STALE') return customerWalk ? 'Vị trí chưa được cập nhật.' : 'Chưa có vị trí mới để tính ETA.';
-  return customerWalk ? 'Chưa tải được vị trí đi dạo.' : 'Chưa cập nhật được vị trí hoặc tuyến đường.';
-};
+const errorText = error => error?.code === 'TRAVEL_WINDOW_CLOSED' ? 'Ngoài thời gian di chuyển của ca.' :
+  error?.code === 'VERSION_CONFLICT' ? 'Trạng thái đã đổi. Vui lòng tải lại.' :
+    error?.code === 'LOCATION_STALE' ? 'Chưa có vị trí mới để tính ETA.' : 'Chưa cập nhật được vị trí hoặc tuyến đường.';
 function TravelPanel({ api, visitId, employee, dogWalk }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [eta, setEta] = useState(null), [active, setActive] = useState(null);
   const sequence = useRef(0), live = useRef(null), mounted = useRef(true);
   const [now, setNow] = useState(Date.now);
-  const customerWalk = dogWalk && !employee;
   useEffect(() => { const timer = globalThis.setInterval(() => setNow(Date.now()), 1000); return () => globalThis.clearInterval(timer); }, []);
   const refresh = async () => {
     try { const result = await api.travel(visitId); if (mounted.current) { setData(result.data); setError(''); } }
-    catch (failure) { if (mounted.current) { setData(null); setEta(null); setError(errorText(failure, customerWalk)); } }
+    catch (failure) { if (mounted.current) { setData(null); setEta(null); setError(errorText(failure)); } }
   };
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
     const poll = async () => {
       try { const result = await api.travel(visitId); if (!cancelled) { setData(result.data); setError(''); } }
-      catch (failure) { if (!cancelled) { setData(null); setEta(null); setError(errorText(failure, customerWalk)); } }
+      catch (failure) { if (!cancelled) { setData(null); setEta(null); setError(errorText(failure)); } }
     };
     poll(); const timer = globalThis.setInterval(poll, 30000);
     return () => {
@@ -38,7 +33,7 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
       const sharing = live.current; live.current = null;
       if (sharing) api.travelCommand(visitId, { action: 'STOP', expectedVersion: sharing.version }).catch(() => {});
     };
-  }, [api, customerWalk, visitId]);
+  }, [api, visitId]);
   useEffect(() => {
     if (!active) return;
     let inflight = false;
@@ -90,30 +85,6 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
   };
   const fresh = data?.sharing && data?.fresh && data.location && now - Date.parse(data.location.observedAt) <= 90000;
   if (dogWalk && data?.available === false) return null;
-  if (customerWalk) {
-    const state = fresh ? 'live' : data?.sharing ? 'waiting' : data?.state === 'STOPPED' ? 'stopped' : data ? 'inactive' : error ? 'error' : 'loading';
-    const status = { live: 'Đang chia sẻ vị trí', waiting: 'Đang chờ vị trí mới', stopped: 'Sitter đã dừng chia sẻ',
-      inactive: 'Chưa chia sẻ vị trí', error: 'Chưa tải được vị trí', loading: 'Đang tải vị trí' }[state];
-    return <section className="pwc-dog-walk-location" data-state={state} aria-label="Vị trí khi đi dạo">
-      <header className="pwc-dog-walk-location__header">
-        <span className="pwc-dog-walk-location__status"><span aria-hidden="true" />{status}</span>
-        <Button variant="ghost" title="Tải lại vị trí" aria-label="Tải lại vị trí đi dạo" disabled={busy} onClick={refresh}>
-          <RefreshCw size={16} aria-hidden="true" />
-        </Button>
-      </header>
-      {fresh ? <>
-        <p className="pwc-dog-walk-location__meta">Cập nhật lúc {new Date(data.location.observedAt).toLocaleTimeString('vi-VN')} · Sai số khoảng {Math.round(data.location.accuracyMeters)} m</p>
-        <VietmapView coordinates={data.location.coordinates} label="Vị trí hiện tại của người chăm sóc khi đi dạo" />
-      </> : <p className="pwc-dog-walk-location__message" role="status">
-        {state === 'waiting' ? 'Vị trí gần nhất đã cũ nên bản đồ được ẩn cho đến khi có cập nhật mới.' :
-          state === 'stopped' ? 'Sitter đã tắt chia sẻ vị trí cho buổi đi dạo này.' :
-            state === 'error' ? 'Có lỗi khi tải vị trí. Bạn có thể thử tải lại.' :
-              state === 'loading' ? 'Đang kết nối để kiểm tra vị trí buổi đi dạo.' :
-                'Bản đồ sẽ hiển thị khi Sitter bật chia sẻ vị trí.'}
-      </p>}
-      {error && <p className="pwc-dog-walk-location__error" role="alert">{error}</p>}
-    </section>;
-  }
   return <div className="pwc-visit-travel">
     {!data && !error && <p role="status">Đang tải hành trình…</p>}
     {data && <><p>{states[data.state] || data.state}</p>

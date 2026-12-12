@@ -1,9 +1,7 @@
 import { AvatarEditor } from '../../components/common/ProfileAvatar.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, CalendarDays, Crown, Mail, Medal, Phone, ShieldCheck } from 'lucide-react';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import { Award, CalendarDays, Crown, Eye, EyeOff, Mail, Medal, Phone, ShieldCheck } from 'lucide-react';
 import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -11,7 +9,7 @@ import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { primaryRole, roleLabel } from '../../utils/role-access.js';
 import { normalizeNamePart, resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
 import { formatVnd } from '../../utils/product-format.js';
-import { vietnamDate } from '../../utils/calendar-date.js';
+import { parseBookingDateTime, vietnamDate } from '../../utils/calendar-date.js';
 import { PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
 import { MSG01 } from '../../constants/common-messages.js';
 import { createApiClient } from '../../services/api-client.js';
@@ -99,7 +97,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const profile = useApiResource(loadProfile);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [personal, setPersonal] = useState({});
-  const [emergencySubmitted, setEmergencySubmitted] = useState(false);
   const [serverEmergencyErrors, setServerEmergencyErrors] = useState({});
   const emailContact = profile.data?.contacts?.find(contact => contact.channel === 'EMAIL');
   const phoneContact = profile.data?.contacts?.find(contact => contact.channel === 'PHONE');
@@ -114,8 +111,8 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   }), [personal.emergencyContact, savedEmergency]);
   const emergencyChanged = Object.hasOwn(personal, 'emergencyContact');
   const emergencyValidation = useMemo(() => validateEmergencyContact(emergency), [emergency]);
-  const emergencyErrors = emergencySubmitted || emergencyChanged
-    ? { ...emergencyValidation.errors, ...serverEmergencyErrors }
+  const emergencyErrors = emergencyChanged
+    ? { ...serverEmergencyErrors, ...emergencyValidation.errors }
     : serverEmergencyErrors;
   const relationshipOptions = useMemo(() => (
     emergency.relationship === 'FAMILY'
@@ -128,8 +125,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     () => validateStructuredName({ familyAndMiddleName: family, givenName: given }, { maxTotal: 50, lettersOnly: true }),
     [family, given]
   );
-  const canSave = Boolean(hasPersonalDraft && (!namesChanged || nameValidation.valid)
-    && (!customer || !emergencyChanged || emergencyValidation.valid));
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [savePendingNotice, setSavePendingNotice] = useState(false);
@@ -138,8 +133,13 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const [revealPending, setRevealPending] = useState('');
   const [revealError, setRevealError] = useState({});
   const birthDateInput = useRef(null);
-  const birthDateValue = Object.hasOwn(personal, 'birthDate') ? personal.birthDate ?? '' : profile.data?.birthDate ?? '';
-  const birthDateError = birthDateValue && birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
+  const birthDateText = personal.birthDate ?? formatBirthDate(profile.data?.birthDate);
+  const birthDateValue = parseBookingDateTime(birthDateText + ' 00:00').slice(0, 10);
+  const birthDateError = birthDateText && (!birthDateValue || birthDateValue.startsWith('0000'))
+    ? 'Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.'
+    : birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
+  const canSave = hasPersonalDraft && (!namesChanged || nameValidation.valid)
+    && (customer ? !emergencyChanged || emergencyValidation.valid : !birthDateError);
   const CurrentTierIcon = tierIcons[profile.data?.tier?.code] ?? Award;
 
   useEffect(() => {
@@ -151,14 +151,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   async function submit(event) {
     event.preventDefault();
     if (profile.status !== 'success' || savePending || !canSave) return;
-    if (personal.birthDate && personal.birthDate > vietnamDate()) return;
-    if (role === 'CUSTOMER' && emergencyChanged) {
-      setEmergencySubmitted(true);
-      if (!emergencyValidation.valid) {
-        setSaveError('');
-        return;
-      }
-    }
     setSavePending(true);
     setSaveError('');
     setServerEmergencyErrors({});
@@ -167,6 +159,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     try {
       const fields = {
         ...personal,
+        ...(Object.hasOwn(personal, 'birthDate') && { birthDate: birthDateValue || null }),
         ...(namesChanged && {
           familyAndMiddleName: nameValidation.familyAndMiddleName,
           givenName: nameValidation.givenName
@@ -175,7 +168,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           emergencyContact: emergencyValidation.value
         })
       };
-      if (emergencyChanged) fields.emergencyContact = emergencyValidation.value;
       const result = await profileAdapter.update({ ...fields, expectedVersion: profile.data.version });
       if (result.pending) {
         setSavePendingNotice(true);
@@ -183,7 +175,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
       } else {
         setSaved(true);
         setPersonal({});
-        setEmergencySubmitted(false);
         setServerEmergencyErrors({});
         profile.retry();
         session.updateDisplayName(result.data);
@@ -199,7 +190,6 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
       else if (fe['emergencyContact.relationship']) nextEmergencyErrors.relationship = 'Vui lòng chọn quan hệ hợp lệ.';
       if (Object.keys(nextEmergencyErrors).length > 0) {
         setServerEmergencyErrors(nextEmergencyErrors);
-        setEmergencySubmitted(true);
       } else {
         setSaveError(requestMessage(error));
       }
@@ -216,6 +206,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   }
 
   function cancelDraft() {
+    setServerEmergencyErrors({});
     setPersonal({});
     setSaveError('');
     setSavePendingNotice(false);
@@ -248,7 +239,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
         <span>{shown ? revealedContacts[channel].value : contact?.maskedValue ?? 'Chưa cập nhật'}</span>
         {contact && <button type="button" aria-label={`${shown ? 'Ẩn' : 'Hiện'} ${label.toLocaleLowerCase('vi-VN')}`}
           aria-pressed={shown} disabled={revealPending === channel} onClick={() => toggleContact(channel, contact)}>
-          {shown ? <VisibilityOffIcon fontSize="small" aria-hidden="true" /> : <VisibilityIcon fontSize="small" aria-hidden="true" />}
+          {shown ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
         </button>}
       </span>
       {revealError[channel] && <span className="pwc-field-error" role="alert">{revealError[channel]}</span>}
@@ -343,7 +334,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           type="tel"
           autoComplete="tel"
           value={emergency.phone}
-          maxLength={13}
+          maxLength={10}
           onChange={event => editEmergency('phone', event.target.value)}
           error={emergencyErrors.phone}
         />
@@ -374,15 +365,24 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
     {contactField('Số điện thoại', 'PHONE', phoneContact)}
 
     <div className="pwc-field customer-profile-birth-date">
-      <span className="pwc-label">Ngày sinh</span>
+      <label className="pwc-label" htmlFor="profile-birth-date">Ngày sinh</label>
       <div className="customer-profile-birth-date__control">
-        <span>{formatBirthDate(birthDateValue) || 'DD/MM/YYYY'}</span>
+        <input
+          id="profile-birth-date"
+          type="text"
+          placeholder="DD/MM/YYYY"
+          autoComplete="bday"
+          value={birthDateText}
+          aria-invalid={Boolean(birthDateError)}
+          aria-describedby={birthDateError ? 'customer-birth-date-error' : undefined}
+          onChange={event => editPersonal('birthDate', event.target.value)}
+        />
         <button
           className="customer-profile-birth-date__picker"
           type="button"
           aria-label="Chọn ngày sinh từ lịch"
           aria-describedby={birthDateError ? 'customer-birth-date-error' : undefined}
-          onClick={() => birthDateInput.current?.showPicker()}
+          onClick={() => birthDateInput.current?.showPicker?.()}
         >
           <CalendarDays size={18} aria-hidden="true" />
         </button>
@@ -390,13 +390,10 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           ref={birthDateInput}
           className="customer-profile-birth-date__native"
           type="date"
-          aria-label="Ngày sinh"
+          aria-label="Lịch ngày sinh"
           tabIndex={-1}
           value={birthDateValue}
-          aria-invalid={Boolean(birthDateError)}
-          aria-describedby={birthDateError ? 'customer-birth-date-error' : undefined}
-          onChange={event => editPersonal('birthDate', event.target.value || null)}
-          autoComplete="bday"
+          onChange={event => editPersonal('birthDate', formatBirthDate(event.target.value))}
         />
       </div>
       {birthDateError && (

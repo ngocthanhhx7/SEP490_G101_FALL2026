@@ -128,18 +128,18 @@ test('keeps birth date editing available on other role profiles', async () => {
   });
   renderProfile(apiRequest, { status: 'authenticated', user: { roles: ['PET_SITTER'] } });
 
-  const birthDate = await screen.findByLabelText('Ngày sinh');
+  const text = await screen.findByRole('textbox', { name: 'Ngày sinh' });
+  expect(text).toHaveValue('12/04/1998');
+  expect(text.tabIndex).toBe(0);
+  const birthDate = screen.getByLabelText('Lịch ngày sinh');
   expect(birthDate).toHaveAttribute('type', 'date');
-  expect(birthDate).toHaveAttribute('tabindex', '-1');
   expect(birthDate).toHaveValue('1998-04-12');
-  expect(screen.getByText('12/04/1998')).toBeVisible();
-  expect(screen.queryByRole('textbox', { name: 'Ngày sinh' })).not.toBeInTheDocument();
   const picker = jest.fn();
   birthDate.showPicker = picker;
   fireEvent.click(screen.getByRole('button', { name: 'Chọn ngày sinh từ lịch' }));
   expect(picker).toHaveBeenCalledTimes(1);
   fireEvent.change(birthDate, { target: { value: '2000-02-01' } });
-  expect(screen.getByText('01/02/2000')).toBeVisible();
+  expect(text).toHaveValue('01/02/2000');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
   await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/me/sitter-personal-profile', {
@@ -151,16 +151,20 @@ test('shows a field error for a future birth date on other role profiles', async
   const apiRequest = jest.fn(async () => ({ data: initialProfile, meta: { schemaVersion: 1 } }));
   renderProfile(apiRequest, { status: 'authenticated', user: { roles: ['PET_SITTER'] } });
   const birthDate = await screen.findByLabelText('Ngày sinh');
-  expect(birthDate).not.toHaveAttribute('max');
-  fireEvent.change(birthDate, { target: { value: '9999-12-31' } });
-  expect(birthDate.checkValidity()).toBe(true);
+  const save = screen.getByRole('button', { name: 'Lưu thay đổi' });
+  fireEvent.change(birthDate, { target: { value: '29/02/2025' } });
+  expect(birthDate).toHaveAccessibleDescription('Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.');
+  expect(save).toBeDisabled();
+  fireEvent.change(birthDate, { target: { value: '31/12/9999' } });
+  expect(save).toBeDisabled();
   const error = screen.getByText('Ngày sinh không thể là ngày trong tương lai.');
   expect(error.closest('.customer-profile-birth-date')).toBeVisible();
   expect(birthDate).toHaveAttribute('aria-invalid', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(apiRequest.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
   expect(screen.queryByRole('heading', { name: 'Chưa xác nhận thay đổi' })).not.toBeInTheDocument();
-  fireEvent.change(birthDate, { target: { value: vietnamDate() } });
+  fireEvent.change(birthDate, { target: { value: vietnamDate().split('-').reverse().join('/') } });
+  expect(save).toBeEnabled();
   expect(screen.queryByText('Ngày sinh không thể là ngày trong tương lai.')).not.toBeInTheDocument();
 });
 
@@ -333,7 +337,7 @@ test.each([
   expect(name).toHaveAccessibleDescription('Liên hệ Quản trị viên để sửa họ tên.');
   expect(screen.queryByRole('textbox', { name: 'Họ và tên đệm' })).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Tên' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Ngày sinh'), { target: { value: '2000-02-29' } });
+  fireEvent.change(screen.getByLabelText('Ngày sinh'), { target: { value: '29/02/2000' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(await screen.findByRole('heading', { name: 'Đã lưu thay đổi' })).toBeVisible();
   expect(await screen.findByRole('textbox', { name: 'Họ tên' })).toHaveValue('Trần Hoài');
@@ -435,8 +439,10 @@ test('UC-11 validates emergency contact as an optional group and saves with MSG5
   const phoneInput = screen.getByRole('textbox', { name: 'Số điện thoại' });
   const relSelect = screen.getByRole('combobox', { name: 'Mối quan hệ' });
 
+  expect(screen.getByRole('option', { name: 'Bố/Mẹ' })).toHaveValue('PARENT');
+  expect(phoneInput).toHaveAttribute('maxlength', '10');
   fireEvent.change(nameInput, { target: { value: 'Nguyễn An' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
   expect(screen.getAllByText('Trường này là bắt buộc.')).toHaveLength(2);
   expect(apiRequest.mock.calls.filter(([, opts]) => opts?.method === 'PATCH')).toHaveLength(0);
 

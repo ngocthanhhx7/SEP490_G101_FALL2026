@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Select } from '../../components/ui/index.js';
 import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import { PetVaccinations } from './PetVaccinations.jsx';

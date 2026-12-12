@@ -46,7 +46,7 @@ function DashboardContent({ api, kind }) {
     <nav className="workspace-quick-links" aria-label="Truy cập nhanh">{settings.links.map(([label, to, Icon]) => <Link key={to} to={to}><Icon size={18} />{label}<ArrowRight size={15} /></Link>)}</nav>
     {!['customer', 'sitter'].includes(kind) && <WorkspaceAnalytics key={session.user?.id} kind={kind} />}
     {resource.status === 'success' && data?.metrics?.length > 0 && <dl className="workspace-metrics workspace-metrics--queues">{data.metrics.map(row => <div key={row.key}><div><dt>{row.label}</dt><dd>{row.value.toLocaleString('vi-VN')}</dd></div></div>)}</dl>}
-    <form className="workspace-table-toolbar workspace-table-toolbar--date-range" onSubmit={event => { event.preventDefault(); setPage(1); setFilters({ ...draft }); }}>
+    <form className="workspace-table-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setFilters({ ...draft }); }}>
       <Input label="Từ ngày" type="date" value={draft.from} max={draft.to || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })} />
       <Input label="Đến ngày" type="date" value={draft.to} min={draft.from || undefined} onChange={event => setDraft({ ...draft, to: event.target.value })} />
       <Select label="Số dòng" value={draft.limit} onChange={event => setDraft({ ...draft, limit: Number(event.target.value) })}>{[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}</Select>

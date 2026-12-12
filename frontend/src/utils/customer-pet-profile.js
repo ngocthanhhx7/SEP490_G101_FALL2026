@@ -71,8 +71,8 @@ export function validateCustomerPetFields(draft, { fields = ['name', 'breedCode'
     const rawAge = draft?.ageMonths;
     if (rawAge !== '' && rawAge !== null && rawAge !== undefined) {
       const age = Number(rawAge);
-      if (!Number.isInteger(age) || age < 0 || age > 600) {
-        errors.ageMonths = 'Nhập tuổi ước tính từ 0 đến 600 tháng.';
+      if (!Number.isInteger(age) || age < 1 || age > 600) {
+        errors.ageMonths = 'Tuổi ước tính phải ít nhất 1 tháng và không vượt quá 600 tháng.';
       }
     }
   }

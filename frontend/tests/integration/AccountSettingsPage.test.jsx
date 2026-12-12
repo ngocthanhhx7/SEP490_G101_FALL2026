@@ -136,6 +136,16 @@ describe('account settings page', () => {
       const message = screen.getByText('Liên hệ hiện tại không thay đổi.');
       expect(message).toBeVisible();
       expect(message.closest('.pwc-toast-region')).toHaveClass('pwc-toast-region--top-right');
+      const toast = message.closest('.pwc-toast');
+      fireEvent.pointerEnter(toast);
+      act(() => { jest.advanceTimersByTime(5000); });
+      expect(message).toBeVisible();
+      fireEvent.pointerLeave(toast);
+      const close = screen.getByRole('button', { name: 'Đóng thông báo' });
+      fireEvent.focus(close);
+      act(() => { jest.advanceTimersByTime(5000); });
+      expect(message).toBeVisible();
+      fireEvent.blur(close);
       act(() => { jest.advanceTimersByTime(4999); });
       expect(screen.getByText('Liên hệ hiện tại không thay đổi.')).toBeVisible();
       act(() => { jest.advanceTimersByTime(1); });

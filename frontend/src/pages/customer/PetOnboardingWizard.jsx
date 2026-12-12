@@ -78,9 +78,6 @@ export function PetOnboardingWizard({ draft, change, catalog, api, onClose, onSa
     if (step === 6 && !healthMode) { setValidation('Chọn cách bổ sung thông tin sức khỏe cho bé nhé.'); return; }
     if (stepValidation) {
       const nextErrors = validateCustomerPetFields(draft, stepValidation);
-      if (step === 2 && draft.ageMonths !== '' && Number(draft.ageMonths) < 1) {
-        nextErrors.ageMonths = 'Tuổi ước tính phải ít nhất 1 tháng và không vượt quá 600 tháng.';
-      }
       if (Object.keys(nextErrors).length) {
         setFieldErrors(nextErrors);
         setValidation('');

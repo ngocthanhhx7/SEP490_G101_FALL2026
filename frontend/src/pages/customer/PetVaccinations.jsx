@@ -6,7 +6,6 @@ import { vaccinationNote, vaccinationRows } from '../../utils/pet-vaccinations.j
 
 export function PetVaccinations({ value = '', onChange, disabled }) {
   const [rows, setRows] = useState(() => vaccinationRows(value).length ? vaccinationRows(value) : [{ name: '', date: '' }]);
-  const [nameErrors, setNameErrors] = useState({});
   const todayVn = vietnamTodayDate();
   const emitted = useRef(value);
   useEffect(() => {

@@ -108,13 +108,7 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
     return () => window.clearInterval(timer);
   }, [flow]);
 
-  useEffect(() => {
-    if (notice?.title !== 'Đã hủy bước xác minh') return undefined;
-    const timer = window.setTimeout(() => setNotice(current => (
-      current?.title === 'Đã hủy bước xác minh' ? null : current
-    )), 5000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   function closeFlow() {
     setActiveChannel(null);
@@ -251,8 +245,8 @@ export function AccountSettingsPage({ api: suppliedApi, embedded = false, onCont
       <p>Quản lý các kênh liên hệ có thể dùng để đăng nhập Paw World Care.</p>
     </header>}
 
-    {notice?.title === 'Đã hủy bước xác minh' ? <Toast message={notice.message} durationMs={0} placement="top-right"
-      onClose={() => setNotice(null)} /> : notice && (!compact || !activeChannel)
+    {notice?.title === 'Đã hủy bước xác minh' ? <Toast message={notice.message} placement="top-right"
+      onClose={dismissNotice} /> : notice && (!compact || !activeChannel)
       && <Notice state={notice.state} title={notice.title}>{notice.message}</Notice>}
     {!canChangeContacts && <Notice state="pending" title="Đang chờ kết nối phiên an toàn">
       Bạn vẫn có thể xem liên hệ đã xác minh. Thêm hoặc đổi liên hệ sẽ khả dụng sau khi phiên đăng nhập và CSRF được tích hợp.
