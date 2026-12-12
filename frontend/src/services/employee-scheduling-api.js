@@ -59,7 +59,13 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
       const query = new globalThis.URLSearchParams({ ...(cursor ? { cursor } : {}), ...(state ? { state } : {}) });
       return get('/offers' + (query.size ? '?' + query : ''), signal);
     },
-    assignments: ({ signal, cursor } = {}) => get(`/assignments${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal),
+    assignments: ({ signal, cursor, state, fromDate, toDate, areaCode } = {}) => {
+      const query = new globalThis.URLSearchParams({
+        ...(cursor ? { cursor } : {}), ...(state ? { state } : {}),
+        ...(fromDate ? { fromDate } : {}), ...(toDate ? { toDate } : {}), ...(areaCode ? { areaCode } : {})
+      });
+      return get('/assignments' + (query.size ? '?' + query : ''), signal);
+    },
     async withdrawalOptions(id, { signal } = {}) {
       const result = await get(`/visits/${encodeURIComponent(id)}/withdrawal-options`, signal);
       const row = result.data;

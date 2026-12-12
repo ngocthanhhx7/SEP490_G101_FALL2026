@@ -6,12 +6,12 @@ import { useInstallGuideOffer } from '../../hooks/useWebAppInstall.js';
 
 const personal = ['Thông tin cá nhân', '/account/profile', UserRound, 'Tên, ngày sinh, giới tính'];
 const notifications = ['Thông báo', '/account/notifications', Bell, 'Cập nhật cho bạn'];
-const common = [['Liên hệ & bảo mật', '/account/settings', ShieldCheck], ['Hỗ trợ', '/contact', LifeBuoy], ['Chính sách', '/policies', FileText]];
+const common = [['Hỗ trợ', '/contact', LifeBuoy], ['Chính sách', '/policies', FileText]];
 const customer = [
   ['Cửa hàng', '/products', ShoppingBag], ['Giỏ hàng', '/customer/cart', ShoppingCart],
   ['Hồ sơ ứng tuyển', '/sitter/application-status', FileText]];
 const sitterGroups = [
-  ['Cá nhân', [personal, common[0], notifications]],
+  ['Cá nhân', [personal, notifications]],
   ['Hồ sơ người chăm sóc', [
     ['Hồ sơ Pet Sitter', '/sitter/profile', PawPrint, 'Giới thiệu và đánh giá đã công bố'],
     ['Đánh giá & hiệu suất', '/sitter/reviews', Star, 'Điểm đánh giá và phản hồi nhận được'],
@@ -24,7 +24,7 @@ const sitterGroups = [
     ['Khu vực làm việc', '/sitter/work-areas', MapPin],
     ['Sự cố', '/incidents', ShieldAlert]
   ]],
-  ['Thông tin', [common[2]]]
+  ['Thông tin', [common[1]]]
 ];
 
 function AccountRows({ rows }) {

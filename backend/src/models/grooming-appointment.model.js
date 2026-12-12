@@ -37,6 +37,7 @@ function appointmentSchema() {
   const pet = new Schema({
     petId: { type: oid, required: true }, petSnapshot: { type: snapshot, required: true },
     services: { type: [service], required: true }, answers: { type: answers, required: true },
+    careNote: { type: String, maxlength: 500 },
     finalPriceVnd: { ...money, required: true }, durationMinutes: { ...count, required: true },
     slotKeys: { type: [String], required: true },
     reservedSitterId: { type: oid, required: true },
@@ -148,7 +149,7 @@ function appointmentSchema() {
     tips: {
       type: [new Schema({
         tipId: { type: String, required: true, maxlength: 120 },
-        sitterId: { type: oid, required: true },
+        sitterId: { type: oid },
         amountVnd: { ...money, required: true },
         method: { type: String, enum: ['CASH', 'VIETQR'], required: true },
         paidAt: { type: Date, required: true },

@@ -170,15 +170,6 @@ describe('FE-15 UC-47/UC-48 - Incident Handling', () => {
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('FORBIDDEN');
   });
-
-  test.todo('IT-FE15-UC48-07 sends a valid Incident refund proposal to Admin through UC-51');
-  test.todo('IT-FE15-UC48-08 rejects a refund proposal above the paid Booking amount with MSG44');
-  test.todo('IT-FE15-UC48-09 Admin approves an Incident refund proposal');
-  test.todo('IT-FE15-UC48-10 Admin reduces the Incident refund proposal');
-  test.todo('IT-FE15-UC48-11 Admin rejects an Incident refund proposal');
-  test.todo('IT-FE15-UC48-12 sends a Pet Sitter suspension proposal to Admin through UC-19');
-  test.todo('IT-FE15-UC48-13 routes access failure to UC-39 Visit cancellation');
-  test.todo('IT-FE15-UC48-14 lets Customer submit a Complaint after disagreeing with Incident result');
-  test.todo('IT-FE15-UC48-15 keeps Incident pending while Admin has not decided the refund');
-  test.todo('IT-FE15-UC48-16 records an agreed out-of-system compensation in Result');
+  // UC48-07..16 use the Mongo-backed incident-resolution, staff-visit-cancellation
+  // and finance-source-writers suites for the cross-module effects.
 });

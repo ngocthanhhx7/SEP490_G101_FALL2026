@@ -26,10 +26,27 @@ All responses use the common `{ data, meta }` envelope; errors use `{ error: { c
 | `DELETE /api/v1/product-cart/lines/:productId` | Customer | Removes the line; removing an absent line succeeds |
 | `POST /api/v1/product-cart/lines/remove` | Customer | `{ productIds: [...] }` removes 1–30 distinct product IDs from the owner's cart atomically and returns the full recalculated cart; absent IDs are ignored |
 | `POST /api/v1/product-orders` | Customer | Places the order from the cart. Needs `Idempotency-Key`. Body: `{ receiveMethod, paymentMethod, addressId? }` |
-| `GET /api/v1/product-orders` | Customer | The caller's orders, newest first (`limit` 1-50) |
+| `GET /api/v1/product-orders` | Customer | The caller's orders excluding counter sales, newest first. Optional query parameters are `search`, `date`, `status`, `page` and `limit` (see below). |
 | `GET /api/v1/product-orders/:orderId` | Customer | One of the caller's orders; another Customer's id is a 404 |
 
 Delivery needs the `addressId` of one of the caller's active addresses and accepts `COD` or `PREPAID`. The order service checks the Admin's current coverage before reserving stock. A closed or outside area returns `422 ADDRESS_OUT_OF_SERVICE_AREA` (MSG18). That response creates no order and holds no stock. A missing address returns `422 ADDRESS_REQUIRED` (MSG101). Pickup needs no address and accepts `PAY_AT_SHOP` or `PREPAID`.
+
+**UC-63 order history** — `GET /api/v1/product-orders` combines all supplied filters before pagination.
+
+| Parameter | Accepted value and matching rule |
+| --- | --- |
+| `search` | Case-insensitive literal substring of the order code (`code`) or any product name saved on the order (`lines.productName`). The server normalizes to NFC, collapses whitespace and trims the result. At most 100 UTF-16 code units after normalization. An empty result disables this filter. |
+| `date` | A valid calendar date in `YYYY-MM-DD`. Matches `createdAt` from midnight in Vietnam (UTC+07:00), inclusive, to the next midnight, exclusive. For example, `2026-12-02` covers `2026-12-01T17:00:00Z` up to but excluding `2026-12-02T17:00:00Z`. |
+| `status` | One exact value from `PLACED`, `HANDED_TO_CARRIER`, `DELIVERED`, `BEING_RETURNED`, `RETURNED`, `READY`, `PICKED_UP`, `CANCELLED`. Omit for all statuses. |
+| `page`, `limit` | Decimal integers. Page 1–100000 (default 1), limit 1–50 (default 20). |
+
+For example, `GET /api/v1/product-orders?search=DH-01&date=2026-12-02&status=PLACED&page=1&limit=20`
+returns `200` with `data` containing `{ items, page, limit, total }`. The total counts
+all matching orders. No matches give `items: []` and `total: 0`.
+
+Expect `422 VALIDATION_FAILED` for unknown or repeated parameters, invalid pagination,
+an invalid or empty date or status, or a search that exceeds the limit or still
+contains control characters (U+0000–U+001F or U+007F) after normalization.
 
 UC-56's supplemental `soldQuantity` is a nonnegative count of units in current
 DELIVERED/PICKED_UP online orders (including legacy online channel) and paid

@@ -103,6 +103,12 @@ export function createGroomingStaffApi(request, { privateImages = null, getCsrfT
       });
       return response.data;
     },
+    async cancelVietQrPayment(id, body) {
+      const response = await request(base + '/' + encodeURIComponent(id) + '/payments/vietqr/cancel', {
+        method: 'POST', body
+      });
+      return response.data;
+    },
     async markPetHandedBack(id, petId, body = {}) {
       const response = await request(base + '/' + encodeURIComponent(id) + '/pets/' + encodeURIComponent(petId) + '/hand-back', {
         method: 'POST', body, idempotencyKey: globalThis.crypto.randomUUID()

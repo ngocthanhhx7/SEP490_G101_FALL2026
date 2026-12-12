@@ -10,7 +10,7 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
   const doc = { id: appointmentId, code: 'GR-1234', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
     version: 2, startAt: '2026-11-30T03:00:00.000Z',
     hasPickup: pickup, paymentRecorded: true,
-    pets: [{ id: petId, name: 'Bông', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
+    pets: [{ id: petId, name: 'Bông', careNote: 'Sợ tiếng máy sấy', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
       assignedSitterId: null }] };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
@@ -30,6 +30,7 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
 test('GBR-45 Staff cancels a checked-in pet only after confirming customer call and entering reason', async () => {
   const api = fixture({ checkedIn: true, pickup: true });
   expect(await screen.findByText('Bông')).toBeVisible();
+  expect(screen.getByText('Sợ tiếng máy sấy')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Huỷ không tính phí' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Huỷ không tính phí' }));
@@ -215,34 +216,34 @@ test('UC-59 GBR-40: clicking rows opens detail, enables No-show after 30 minutes
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
 });
 
-test('UC-59 detail view shows MSG142 with recorded refund and maps GROOMING_NO_SHOW_TOO_EARLY cleanly', async () => {
+test('UC-59 shows the counter-paid no-show policy and maps GROOMING_NO_SHOW_TOO_EARLY', async () => {
   const doc = {
     id: appointmentId, code: 'GR-3001', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 1,
     startAt: '2026-12-03T02:00:00.000Z', hasPickup: true, pickedUpAt: null,
-    paymentRecorded: true, canShowNoShowAction: true, canMarkNoShow: true,
+    paymentRecorded: true, counterPaid: true, canShowNoShowAction: true, canMarkNoShow: true,
     pets: [{ id: petId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }]
   };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
     read: jest.fn().mockResolvedValue({ ...doc, status: 'NO_SHOW', displayStatus: 'NO_SHOW', version: 2, canShowNoShowAction: false, canMarkNoShow: false }),
-    refunds: jest.fn()
-      .mockResolvedValueOnce({ items: [] })
-      .mockResolvedValue({ items: [{ id: 'ns-1', kind: 'PET', amountVnd: 150000, state: 'RECORDED' }] }),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
     markNoShow: jest.fn()
       .mockRejectedValueOnce(Object.assign(new Error('early'), { code: 'GROOMING_NO_SHOW_TOO_EARLY' }))
-      .mockResolvedValueOnce({ appointmentId, status: 'NO_SHOW', version: 2, refundRecordedVnd: 150000, messageCode: 'MSG142' })
+      .mockResolvedValueOnce({ appointmentId, status: 'NO_SHOW', version: 2, refundRecordedVnd: 0, refundIds: [], retainedVnd: 150000, messageCode: 'MSG142' })
   };
   render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-3001']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
   const button = await screen.findByRole('button', { name: 'Ghi khách không đến' });
   await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText('Lịch đã trả trước tại quầy. Khách không đến sẽ không được hoàn tiền.')).toBeVisible();
 
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ có thể ghi nhận khách không đến sau 30 phút kể từ đầu khung giờ.');
 
   fireEvent.click(button);
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
-  expect(screen.getByRole('status')).toHaveTextContent('150.000 VNĐ');
+  expect(screen.getByRole('status')).toHaveTextContent(/^Đã ghi nhận khách không đến\.$/);
   expect(await screen.findByRole('heading', { name: 'GR-3001 — Không đến' })).toBeVisible();
+  expect(screen.getByText(/lịch đã trả tại quầy không được hoàn tiền khi khách không đến/)).toBeVisible();
 });
 
 test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, and multi-day Chưa trả tab', async () => {
@@ -629,11 +630,12 @@ test('IT-N21 (IT-FE22-UC60-05): returning from cancelled payOS redirect opens Vi
       surchargeLabel: null, surchargeVnd: 0, surchargeConsent: null,
       assignedSitterId: sitterId, assignedSitterName: 'Nguyễn Đức Anh', handedBack: false, handedBackAt: null, stopReason: null
     }],
-    eligibleTipSitters: [{ id: sitterId, name: 'Nguyễn Đức Anh' }],
+    canTakeTipOnly: false,
+    hasPendingVietQr: false,
     shopPayments: [], tips: [], refunds: [], reconciliationPayments: [],
     activeVietQr: {
       intentId: 'intent-cancel-1', orderCode: '6910209999', state: 'PENDING',
-      amountVnd: 150000, billAmountVnd: 150000, tipVnd: 0, tipSitterId: null,
+      amountVnd: 150000, billAmountVnd: 150000, tipVnd: 0,
       qrCode: '000201010212', checkoutUrl: 'https://pay.payos.vn/web/demo9999',
       expiresAt: new Date(Date.now() + 10 * 60000).toISOString(), failureCode: null
     }

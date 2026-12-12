@@ -414,7 +414,7 @@ test('policy changes apply to new submissions without rewriting the deadline of 
   expect(staff.body.data.reportPolicy).toEqual({ ...initialPolicy, deadlineAt: deadlineAt.toISOString() });
 });
 
-test('IT-FE23-UC92-01 / UC93-01 / UC93-02 / UC94-03 (ST-ORD-14): submit, notify Staff, decide, count claims and deduct replacement stock once', async () => {
+test('IT-FE23-UC93-04 / IT-FE23-UC92-01 / UC93-01 / UC93-02 / UC94-03 (ST-ORD-14): submit, notify Staff, decide, count claims and deduct replacement stock once', async () => {
   // Admin can read default 7 days and update setting to 10 days; non-admin gets 403
   await request(app)
     .put('/api/v1/system-settings/faulty-product-report-days')
@@ -519,6 +519,8 @@ test('IT-FE23-UC92-01 / UC93-01 / UC93-02 / UC94-03 (ST-ORD-14): submit, notify 
     .expect(200);
   expect(decided.body.data.status).toBe('EXCHANGE_APPROVED');
   expect(decided.body.data.canSendExchange).toBe(true); // available = 5 - 1 = 4 >= 2
+  // Approving the claim must not return defective units to sellable stock.
+  expect(await models.Product.findById(product._id).lean()).toMatchObject({ stockOnHand: 5, quantityHeld: 1 });
 
   await request(app).post(staffPath + '/exchange-sent').set(authHeaders(adminSession))
     .send({ expectedVersion: 2 }).expect(403);

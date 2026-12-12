@@ -17,6 +17,7 @@ import {
   isCounterBookingReady, normalizeCounterBookingService
 } from '../../utils/counter-booking.js';
 import { petKindLabel } from '../../utils/grooming-booking.js';
+import { formatBookingAddress } from '../../utils/address-display.js';
 import { validateStructuredName } from '../../utils/person-name.js';
 import '../../components/product/product-shop.css';
 import './counter-booking.css';
@@ -212,7 +213,7 @@ function CartLine({ line, addresses, addressError, onRemove, onUpdate, onNewAddr
         aria-invalid={addressError || undefined} aria-describedby={addressErrorId}
         onChange={event => event.target.value === '__new__' ? onNewAddress({ type: 'line', key: line.key })
           : onUpdate(line.key, { addressId: event.target.value })}>
-        <option value="">Chọn địa chỉ</option>{addresses.map(address => <option value={address.id} key={address.id}>{address.label || address.address || address.fullAddress}</option>)}
+        <option value="">Chọn địa chỉ</option>{addresses.map(address => <option value={address.id} key={address.id}>{formatBookingAddress({ label: address.label, location: address.location ?? address.address ?? address.fullAddress, areaName: address.areaName ?? address.areaLabel })}</option>)}
         <option value="__new__">+ Nhập địa chỉ mới</option>
       </select>{addressError && <span id={addressErrorId} className="cb-feedback cb-feedback-error" role="alert">
         {PRODUCT_MESSAGES.MSG18}</span>}</label>}
@@ -272,6 +273,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const [vietQrPayment, setVietQrPayment] = useState(null);
   const [pendingReceipt, setPendingReceipt] = useState(null);
   const [groomingAnswers, setGroomingAnswers] = useState({});
+  const [careNote, setCareNote] = useState('');
   const [responsibilityAccepted, setResponsibilityAccepted] = useState(false);
   const [responsibilityError, setResponsibilityError] = useState('');
   const [policyRefreshPending, setPolicyRefreshPending] = useState(false);
@@ -331,8 +333,9 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     customer, draftId, petIds: chosenPets, lines: cart, pickup: pickupEnabled, addressId: pickupAddressId,
     date, time: time || '00:00', paymentMethod,
     answers: spaPets.filter(row => groomingAnswers[row.petId]?.biteOrScratch && groomingAnswers[row.petId]?.skinCondition)
-      .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] }))
-  }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers]);
+      .map(row => ({ petId: row.petId, ...groomingAnswers[row.petId] })),
+    careNote
+  }), [customer, draftId, chosenPets, cart, pickupEnabled, pickupAddressId, date, time, paymentMethod, spaPets, groomingAnswers, careNote]);
   const quote = preview?.input === currentInput ? preview?.quote : null;
   const ready = isCounterBookingReady({ customer, petIds: chosenPets, lines: cart, date, time: spaPets.length ? time : '00:00',
     quote, pickup: pickupEnabled, pickupQuote }) && Boolean(quote?.previewId) && (spaPets.length ? slotVerified : true) && answersReady && scheduleReady && !busy && !pendingReceipt && !cashFallback?.expired;
@@ -467,7 +470,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       phoneInputRef.current?.focus();
       return;
     }
-    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({});
+    setCustomerLoading(true); setCustomer(null); setChosenPets([]); setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setGroomingAnswers({}); setCareNote('');
     setVietQrPayment(null); setCashFallback(null);
     setResponsibilityAccepted(false); setResponsibilityError('');
     acceptedPolicyKeyRef.current = ''; policyRefreshBaselineRef.current = null; setPolicyRefreshPending(false);
@@ -566,7 +569,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result?.status === 'PAID' || result?.paid === true) {
         setCompletedReceipt(result);
         setCheckoutMessage(`Đã đặt lịch và thu tiền. Khách đăng nhập bằng số ${phone.replace(/\s/g, '')} để xem lịch.`);
-        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setCashFallback(null);
+        setCart([]); setCareNote(''); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false); setCashFallback(null);
         setResponsibilityAccepted(false); setResponsibilityError('');
         acceptedPolicyKeyRef.current = ''; policyRefreshBaselineRef.current = null; setPolicyRefreshPending(false);
       } else if (paymentMethod === 'COUNTER_VIETQR' && result?.receiptId && ['PENDING', 'PROCESSING'].includes(result.status)) {
@@ -614,7 +617,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       if (result.status === 'PAID') {
         setCompletedReceipt(result);
         setCheckoutMessage('Đã đặt lịch và thu tiền.');
-        setCart([]); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
+        setCart([]); setCareNote(''); setDraftId(globalThis.crypto.randomUUID()); selectPickupMode(false);
         setPendingReceipt(null); setVietQrPayment(null);
         setResponsibilityAccepted(false); setResponsibilityError('');
         acceptedPolicyKeyRef.current = ''; policyRefreshBaselineRef.current = null; setPolicyRefreshPending(false);
@@ -678,6 +681,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
   const resolvedBaseVnd = quote?.baseVnd ?? quote?.subtotalVnd ?? 0;
   const resolvedSurchargeVnd = quote?.surchargeVnd ?? 0;
   const breakdownInput = quote ? {
+    visitCount: cart.reduce((sum, l) => sum + (l.spa && l.location === 'FACILITY' ? 1 : (l.visitCount ?? 1)), 0),
     baseVnd: resolvedBaseVnd,
     surchargeVnd: resolvedSurchargeVnd,
     grossVnd: quote.grossVnd ?? (resolvedBaseVnd + resolvedSurchargeVnd),
@@ -918,13 +922,27 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
             }}>
               <option value="">Chọn địa chỉ đón</option>
               {addresses.map(address => <option key={address.id} value={address.id}>
-                {address.label ?? address.fullAddress ?? address.address}</option>)}
+                {formatBookingAddress({ label: address.label, location: address.location ?? address.fullAddress ?? address.address, areaName: address.areaName ?? address.areaLabel })}</option>)}
               <option value="__new__">+ Nhập địa chỉ mới</option>
             </select></label>
             {pickupQuote?.allowed && <div className="cb-pickup-distance"><span>Khoảng cách</span><b>
               {Number(pickupQuote.distanceKm).toLocaleString('vi-VN', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} km</b></div>}
           </>}
         </fieldset>}
+        {cart.length > 0 && (
+          <div className="cb-care-note">
+            <label htmlFor="cb-care-note">Dặn dò chăm sóc thêm theo khách (không bắt buộc)</label>
+            <textarea
+              id="cb-care-note"
+              rows={2}
+              maxLength={500}
+              disabled={busy || Boolean(pendingReceipt)}
+              value={careNote}
+              placeholder="Ghi chú hỗ trợ nhân viên chăm sóc (không tạo việc bắt buộc hay yêu cầu tự dùng thuốc)."
+              onChange={event => { setCareNote(event.target.value); requestKey.current = null; }}
+            />
+          </div>
+        )}
         {breakdownInput ? (
           <div className="cb-checkout-breakdown">
             <PriceBreakdown

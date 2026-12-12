@@ -94,6 +94,7 @@ export function groomingRuntimeModule({
   router.get('/staff/appointments/:id/hand-back-summary', staff, staffController.handBackSummary);
   router.post('/staff/appointments/:id/payments/cash', staff, csrf, staffController.recordCashPayment);
   router.post('/staff/appointments/:id/payments/vietqr', staff, csrf, staffController.createVietQrPayment);
+  router.post('/staff/appointments/:id/payments/vietqr/cancel', staff, csrf, staffController.cancelVietQrPayment);
   router.post('/staff/appointments/:id/pets/:petId/hand-back', staff, csrf, staffController.markPetHandedBack);
   router.post('/staff/appointments/:id/hand-back-complete', staff, csrf, staffController.completeHandBack);
   router.post('/staff/appointments/:id/hand-back-unpaid', staff, csrf, staffController.handBackUnpaid);

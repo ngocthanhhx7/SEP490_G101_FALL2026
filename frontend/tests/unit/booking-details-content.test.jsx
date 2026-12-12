@@ -305,7 +305,7 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     expect(addressCell).toHaveTextContent('28 Thái Hà, Đống Đa, Hà Nội (Đống Đa)');
     const links = within(addressCell).getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveClass('booking-details__action-link');
+    expect(links[0]).toHaveClass('pwc-button', 'pwc-button--secondary');
     expect(links[0]).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=28+Th%C3%A1i+H%C3%A0%2C+%C4%90%E1%BB%91ng+%C4%90a%2C+H%C3%A0+N%E1%BB%99i');
     expect(links[0]).toHaveAttribute('target', '_blank');
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');
@@ -347,5 +347,58 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     const explicitCode = explicitContainer.querySelector('.booking-details__reference code');
     expect(explicitCode).toHaveTextContent('PWC-DET-01');
     expect(explicitCode).toHaveAttribute('title', explicitBooking.id);
+  });
+
+  test('BOOK-01/BOOK-02/BOOK-03: unassigned visit avoids Đã nhận ca, strips contradictory Hà Nội area, and single visit uses Ưu đãi đặt lịch', () => {
+    const booking = makeBooking({
+      state: 'DISPATCH_PENDING',
+      paymentState: 'PAID',
+      terms: [
+        {
+          serviceName: 'Cắt móng',
+          serviceAddress: 'Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk',
+          areaName: 'Hà Nội',
+          petNames: ['Milo'],
+          careRequirements: []
+        }
+      ],
+      visits: [
+        { id: 'v1', startAt: '2026-12-13T01:30:00.000Z', endAt: '2026-12-13T01:45:00.000Z', state: 'SCHEDULED', sitterName: null, location: 'HOME' }
+      ]
+    });
+    booking.details.price = {
+      visitCount: 1,
+      visitPricesVnd: [71500],
+      discountVnd: 5500,
+      tierDiscountVnd: 1980,
+      tierCode: 'SILVER',
+      totalVnd: 64020
+    };
+    const { unmount } = render(<BookingDetailsContent booking={booking} />);
+    const list = screen.getByRole('list', { name: 'Tiến độ chăm sóc' });
+    expect(within(list).getByText('Tìm người chăm sóc')).toBeVisible();
+    expect(within(list).queryByText('Đã nhận ca')).not.toBeInTheDocument();
+    expect(screen.getByText(/hệ thống đang sắp xếp người chăm sóc phù hợp/i)).toBeVisible();
+
+    const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
+    const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
+    expect(addressCell).toHaveTextContent('Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk');
+    expect(addressCell).not.toHaveTextContent('(Hà Nội)');
+
+    const paymentCard = screen.getByRole('heading', { name: 'Giá và thanh toán' }).closest('section');
+    expect(within(paymentCard).getByText('Ưu đãi đặt lịch', { selector: 'dt' })).toBeVisible();
+    expect(within(paymentCard).queryByText(/Giảm nhiều buổi|Giảm giá nhiều buổi/)).not.toBeInTheDocument();
+    unmount();
+
+    // Cancelled individual visit when selected should never claim completion
+    const mixedBooking = makeBooking({
+      state: 'DISPATCH_PENDING',
+      paymentState: 'PAID',
+      visits: [
+        { id: 'v-cancel', startAt: '2026-12-13T01:30:00.000Z', endAt: '2026-12-13T01:45:00.000Z', state: 'CANCELLED', sitterName: null, location: 'HOME' }
+      ]
+    });
+    const { container } = render(<BookingDetailsContent booking={mixedBooking} />);
+    expect(container.querySelector('.booking-details__cancelled-progress')).toHaveTextContent('đã huỷ');
   });
 });

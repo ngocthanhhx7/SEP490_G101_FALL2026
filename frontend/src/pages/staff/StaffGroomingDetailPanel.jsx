@@ -162,7 +162,7 @@ function statusSummaryCopy(statusKey, doc) {
     case 'NO_SHOW':
       return {
         title: 'Khách không đến (No-show)',
-        body: `${doc.noShowAt ? `Đã ghi nhận khách không đến lúc ${formatVietnamDateTime(doc.noShowAt)}. ` : 'Đã ghi nhận khách không đến. '}Các khung giờ đã giữ được nhả lại; lịch đã trả tại quầy được ghi khoản hoàn từng thú (giữ lại phí đón nếu có).`
+        body: `${doc.noShowAt ? `Đã ghi nhận khách không đến lúc ${formatVietnamDateTime(doc.noShowAt)}. ` : 'Đã ghi nhận khách không đến. '}Các khung giờ đã giữ được nhả lại. Theo chính sách hiện hành, lịch đã trả tại quầy không được hoàn tiền khi khách không đến.`
       };
     case 'CLOSED_NO_CHARGE':
       return {
@@ -321,6 +321,7 @@ export function StaffGroomingDetailPanel({
                 <div className="staff-grooming__pet-card-head">
                   <div>
                     <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                    {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                     {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
                   </div>
                   {canCancelPet && pets.length > 1 && <button
@@ -352,10 +353,14 @@ export function StaffGroomingDetailPanel({
 
       {(showNoShow || showShopCancel) && <div className="staff-grooming__noshow-box">
         <h3>Khách chưa đến</h3>
+        {showNoShow && record.counterPaid && <p id="staff-grooming-no-show-policy" className="staff-grooming-resolution__hint">
+          Lịch đã trả trước tại quầy. Khách không đến sẽ không được hoàn tiền.
+        </p>}
         <div className="staff-grooming__noshow-actions">
           {showNoShow && <button
             type="button"
             className="staff-grooming-resolution__noshow-btn"
+            aria-describedby={record.counterPaid ? 'staff-grooming-no-show-policy' : undefined}
             disabled={busy || !refundsReady || !allowNoShow}
             onClick={() => onMarkNoShow(record)}>
             Ghi khách không đến
@@ -390,6 +395,7 @@ export function StaffGroomingDetailPanel({
             <div className="staff-grooming__pet-card-head">
               <div>
                 <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                 {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
               </div>
               {canCancelPet
@@ -529,6 +535,7 @@ export function StaffGroomingDetailPanel({
             return <li key={pet.id} className="staff-grooming__pet-summary-item">
               <div>
                 <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                 {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
                 <p className="staff-grooming-resolution__hint">
                   {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác định'}

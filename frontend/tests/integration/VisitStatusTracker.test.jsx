@@ -99,30 +99,58 @@ test('exposes the journey only when the owner tracker returns the travel capabil
   expect(await screen.findByText('Hành trình đến điểm chăm sóc')).toBeVisible();
 });
 
-test('UC-46 exposes fresh walk data and a stale-location message while keeping one ST-CAS-01 entry', async () => {
-  jest.useFakeTimers();
-  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-  let walk = { available: true, state: 'EN_ROUTE', sharing: true, fresh: true,
-    homeCoordinates: [105.84, 21.01],
-    location: { coordinates: [105.85, 21.02], observedAt: new Date().toISOString(), accuracyMeters: 10 } };
-  let status = { ...active, actions: { ...active.actions, walkLocation: { eligible: true, available: true }, incident: true } };
-  show(() => status, undefined, () => walk);
-  expect(await screen.findByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
+const walkMap = { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' };
+const tracking = { ...active, actions: { ...active.actions, walkLocation: { eligible: true, available: true }, incident: true } };
+const freshWalk = () => ({ available: true, state: 'EN_ROUTE', sharing: true, fresh: true,
+  homeCoordinates: [105.84, 21.01],
+  location: { coordinates: [105.85, 21.02], observedAt: new Date().toISOString(), accuracyMeters: 10 } });
+
+test('IT-FE14-UC46-01 Customer sees the live map after check-in', async () => {
+  const getWalk = jest.fn(freshWalk);
+  show(() => tracking, undefined, getWalk);
+  expect(await screen.findByRole('region', walkMap)).toBeVisible();
+  expect(getWalk).toHaveBeenCalled();
+  expect(document.querySelector('[data-message-code="MSG146"]')).toBeNull();
+});
+
+test('IT-FE14-UC46-03 a home visit neither renders a map nor requests walk coordinates', async () => {
+  const getWalk = jest.fn(freshWalk);
+  show(() => ({ ...active, visit: { ...active.visit, serviceName: 'Chăm sóc tại nhà' },
+    actions: { ...active.actions, walkLocation: { eligible: false, available: false } } }), undefined, getWalk);
+  expect(await screen.findByRole('region', { name: 'Tiến trình buổi' })).toBeVisible();
+  expect(screen.queryByText('Theo dõi đi dạo')).toBeNull();
+  expect(screen.queryByRole('region', walkMap)).toBeNull();
+  expect(getWalk).not.toHaveBeenCalled();
+});
+
+test('IT-FE14-UC46-06 the tracked Visit opens its own incident form', async () => {
+  show(() => tracking, undefined, freshWalk);
+  expect(await screen.findByRole('region', walkMap)).toBeVisible();
   const links = screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ });
   expect(links).toHaveLength(1);
   expect(links[0]).toHaveAccessibleName('Báo sự cố');
   expect(links[0]).toHaveAttribute('href', '/visits/' + visitId + '/incidents/new');
+  fireEvent.click(links[0]);
+  expect(await screen.findByRole('heading', { name: 'Báo cáo sự cố' })).toBeVisible();
+});
 
+test('IT-FE14-UC46-05 stale location shows MSG146 and the map closes after checkout', async () => {
+  jest.useFakeTimers();
+  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  let walk = freshWalk();
+  let status = tracking;
+  show(() => status, undefined, () => walk);
+  expect(await screen.findByRole('region', walkMap)).toBeVisible();
   walk = { ...walk, fresh: false, location: null };
   await act(async () => { jest.advanceTimersByTime(30000); });
   const staleNotice = screen.getByText('Đang chờ vị trí mới từ điện thoại của người chăm sóc.');
   expect(staleNotice).toHaveAttribute('data-message-code', 'MSG146');
   expect(staleNotice.closest('.pwc-vietmap')).not.toBeNull();
-  expect(screen.getByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeVisible();
+  expect(screen.getByRole('region', walkMap)).toBeVisible();
 
   status = { ...done, actions: { ...done.actions, incident: true } };
   await act(async () => { jest.advanceTimersByTime(30000); });
-  expect(screen.queryByRole('region', { name: 'Vị trí hiện tại của người chăm sóc khi đi dạo' })).toBeNull();
+  expect(screen.queryByRole('region', walkMap)).toBeNull();
   expect(screen.getAllByRole('link', { name: /Báo(?: cáo)? sự cố/ })).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Xem báo cáo chăm sóc' })).toBeVisible();
 });

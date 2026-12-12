@@ -94,9 +94,21 @@ function requireKey(value) {
 const OFFER_STATES = ['PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'REVOKED', 'HISTORY'];
 const ASSIGNMENT_STATES = ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'WITHDRAWN', 'CANCELLED'];
 
-function pageQuery(query = {}, states = OFFER_STATES) {
+function localDate(value, field) {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)
+    || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    fail(422, 'VALIDATION_FAILED', `${field} is invalid`);
+  }
+  return value;
+}
+
+function pageQuery(query = {}, states = OFFER_STATES, assignmentFilters = false) {
+  const allowed = ['limit', 'cursor', 'state', ...(assignmentFilters ? ['fromDate', 'toDate', 'areaCode'] : [])];
   if (!query || typeof query !== 'object' || Array.isArray(query)
-    || Object.keys(query).some(key => !['limit', 'cursor', 'state'].includes(key))) {
+    || Object.keys(query).some(key => !allowed.includes(key))
+    || Object.entries(query).some(([key, value]) => key === 'limit'
+      ? typeof value !== 'string' && typeof value !== 'number' : typeof value !== 'string')) {
     fail(422, 'VALIDATION_FAILED', 'Offer list query is invalid');
   }
   const limit = query.limit === undefined ? 20 : Number(query.limit);
@@ -110,7 +122,13 @@ function pageQuery(query = {}, states = OFFER_STATES) {
   if (query.state !== undefined && !states.includes(query.state)) {
     fail(422, 'VALIDATION_FAILED', 'Offer state is invalid');
   }
-  return { limit, cursor, state: query.state ?? null };
+  if (!assignmentFilters) return { limit, cursor, state: query.state ?? null };
+  const fromDate = query.fromDate === undefined ? null : localDate(query.fromDate, 'fromDate');
+  const toDate = query.toDate === undefined ? null : localDate(query.toDate, 'toDate');
+  if (fromDate && toDate && fromDate > toDate) fail(422, 'VALIDATION_FAILED', 'fromDate must be on or before toDate');
+  const areaCode = query.areaCode ?? null;
+  if (areaCode !== null && !/^[A-Z0-9_-]{1,64}$/.test(areaCode)) fail(422, 'VALIDATION_FAILED', 'areaCode is invalid');
+  return { limit, cursor, state: query.state ?? null, fromDate, toDate, areaCode };
 }
 
 function assertCommandPorts(transaction) {
@@ -170,7 +188,7 @@ export function createSitterOfferService({ repository, clock = Date.now } = {}) 
 
   async function assignments(actor, query = {}) {
     const sitterId = activeSitter(actor);
-    const filter = pageQuery(query, ASSIGNMENT_STATES);
+    const filter = pageQuery(query, ASSIGNMENT_STATES, true);
     const result = await repository.listAssignedVisits({ sitterId, ...filter });
     if (!Array.isArray(result?.items) || result.items.length > filter.limit) {
       fail(503, 'ASSIGNMENT_DATA_UNAVAILABLE', 'Assignments are unavailable');

@@ -143,6 +143,25 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
     window.print = origPrint;
   });
 
+  test.each(['CUSTOMER', 'ADMIN'])('PaymentReceiptModal shows tip-only and mixed payment row amounts for %s', async role => {
+    const api = {
+      read: jest.fn().mockResolvedValue({
+        ...sampleReceiptDoc,
+        payments: [
+          { paymentId: 'tip-only', method: 'CASH', amountVnd: 0, tipVnd: 50000 },
+          { paymentId: 'mixed', method: 'VIETQR', amountVnd: 30000, tipVnd: 20000 }
+        ]
+      })
+    };
+    render(<SessionProvider adapter={sessionAdapter(role)}>
+      <PaymentReceiptModal open onClose={jest.fn()} sourceType="GROOMING" sourceId={'g'.repeat(24)} api={api} />
+    </SessionProvider>);
+    expect((await screen.findAllByText('0 đ + tip 50.000 đ')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('30.000 đ + tip 20.000 đ').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/· Tip: 50\.000 đ/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/· Tip: 20\.000 đ/).length).toBeGreaterThan(0);
+  });
+
   test('BillingDocumentsPage filters documents, shows honest e-invoice badges, and opens receipt modal', async () => {
     const api = {
       list: jest.fn().mockResolvedValue({

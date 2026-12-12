@@ -1,6 +1,7 @@
 import { MAX_BOOKING_VISITS } from '../constants/booking-policy.js';
 import { exact, id, instant, fail } from './pet-care.validator.js';
 import { pickupSelection } from './pickup.validator.js';
+import { parsePreCheckoutCareInstructionsInput } from './visit-care-instructions.validator.js';
 
 export function responsibilityPolicyVersionIdInput(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value))
@@ -15,7 +16,7 @@ export function responsibilityPolicyContentHashInput(value) {
 }
 
 export function bookingCheckoutInput(value) {
-  exact(value, ['quoteId', 'visits', 'acceptServicePolicies', 'responsibilityPolicyVersionId', 'careInstructionsConsent'], ['quoteId', 'visits', 'acceptServicePolicies']);
+  exact(value, ['quoteId', 'visits', 'acceptServicePolicies', 'responsibilityPolicyVersionId', 'careInstructionsConsent', 'careInstructions'], ['quoteId', 'visits', 'acceptServicePolicies']);
   const policyVersion = value.responsibilityPolicyVersionId;
   if (policyVersion !== undefined) responsibilityPolicyVersionIdInput(policyVersion);
   const careConsent = value.careInstructionsConsent;
@@ -25,6 +26,9 @@ export function bookingCheckoutInput(value) {
     if (!Number.isSafeInteger(careConsent.petVersion) || careConsent.petVersion < 0)
       fail('VALIDATION_FAILED', 'Invalid confirmed pet profile version');
   }
+  const careInstructions = value.careInstructions !== undefined
+    ? parsePreCheckoutCareInstructionsInput(value.careInstructions)
+    : undefined;
   id(value.quoteId);
   if (value.acceptServicePolicies !== true) fail('SERVICE_POLICY_CONSENT_REQUIRED', 'Accept the quoted service policies');
   if (!Array.isArray(value.visits) || !value.visits.length || value.visits.length > MAX_BOOKING_VISITS) fail('VALIDATION_FAILED', 'One to sixty visits required');
@@ -50,7 +54,8 @@ export function bookingCheckoutInput(value) {
   });
   return { quoteId: value.quoteId, visits, acceptServicePolicies: true,
     ...(policyVersion === undefined ? {} : { responsibilityPolicyVersionId: policyVersion }),
-    ...(careConsent === undefined ? {} : { careInstructionsConsent: careConsent }) };
+    ...(careConsent === undefined ? {} : { careInstructionsConsent: careConsent }),
+    ...(careInstructions === undefined ? {} : { careInstructions }) };
 }
 
 // A website submission groups independent one-pet bookings, not pricing lines.

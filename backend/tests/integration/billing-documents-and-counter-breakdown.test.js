@@ -651,7 +651,7 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
       .send({
         cashGivenVnd: totalDue + 10000,
         tipVnd: 10000,
-        tipSitterId: String(sitterUser._id)
+        expectedVersion: startedRes.body.data.version + 1
       })
       .expect(200);
 
@@ -790,6 +790,10 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
     await request(app).get('/api/v1/billing-documents').set(as(customerSess, { csrf: false })).expect(403);
     await request(app).get('/api/v1/billing-documents').set(as(sitterSess, { csrf: false })).expect(403);
 
+    // IT-FE22-UC60-18: legacy recipient metadata remains readable by the shared receipt.
+    await db.collection('groomingappointments').updateOne({ _id: new mongoose.Types.ObjectId(groomingId) }, {
+      $set: { 'tips.0.sitterId': sitterUser._id }
+    });
     // Customer can read own grooming & booking receipts, cannot read another customer's receipt (404)
     const ownGroomDoc = await request(app)
       .get(`/api/v1/billing-documents/GROOMING/${groomingId}`)
@@ -802,6 +806,7 @@ describe('Billing Documents, Counter Financial Breakdown, FIN-08 & Facility Unif
       taxProfileConfigured: false
     }));
     expect(ownGroomDoc.body.data.summary.tipVnd).toBe(10000);
+    expect(ownGroomDoc.body.data.payments).toEqual([expect.objectContaining({ tipVnd: 10000 })]);
 
     await request(app)
       .get(`/api/v1/billing-documents/GROOMING/${groomingId}`)

@@ -143,7 +143,7 @@ test('reads only the exact invitation owned by the signed-in sitter', async () =
   await request(app).get(url).set('x-test-actor', customer.userId).expect(403);
 });
 
-test('customer confirmation to sitter acceptance, private evidence, checklist and customer progress persists over HTTP', async () => {
+test('IT-FE14-UC46-04 customer confirmation to sitter acceptance, private evidence, checklist and customer progress persists over HTTP', async () => {
   const otherCustomer = actor('CUSTOMER');
   await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(otherCustomer.userId), ...otherCustomer });
   const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', requestedSitterId: sitter.userId });
@@ -478,6 +478,30 @@ async function visit({ start = '2026-11-02T02:00:00Z', minutes = 60, prepay = fa
     checkoutSnapshot: { policyVersion: CHECKOUT_POLICY_VERSION, customerVisits: [row] } });
   await connection.collection('visits').insertOne(row); return row;
 }
+
+test('IT-FE14-UC46-02 Customer gets the latest Dog Walk position even after a delayed sample', async () => {
+  const sitter = await employee({ configure: false });
+  const row = await visit({ start: '2026-10-30T02:30:00Z' });
+  const walkService = oid();
+  await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    serviceId: walkService, state: 'IN_PROGRESS', sitterId: new mongoose.Types.ObjectId(sitter.userId), checkInAt: row.startAt
+  } });
+  const walk = createVisitTravelService({ repository: module.repository, clock, dogWalk: true });
+  const visitId = String(row._id);
+  const { sessionId } = await walk.command(sitter, visitId, { action: 'START', expectedVersion: 0 });
+  const first = { sessionId, coordinates: [105.85, 21.01], accuracyMeters: 10, observedAt: new Date(clock()).toISOString() };
+  const latest = { ...first, coordinates: [105.86, 21.03], observedAt: new Date(clock() + 1000).toISOString() };
+  await walk.locate(sitter, visitId, first);
+  await walk.locate(sitter, visitId, latest);
+  await expect(walk.locate(sitter, visitId, first)).rejects.toMatchObject({ status: 409 });
+  const response = await request(app).get(`/api/v1/employee-scheduling/visits/${visitId}/dog-walk`)
+    .set('x-test-actor', customer.userId).expect(200);
+  expect(response.body.data).toMatchObject({ fresh: true, location: {
+    coordinates: latest.coordinates, observedAt: latest.observedAt
+  } });
+  expect(response.body.data).not.toHaveProperty('sessionId');
+});
 
 test('travel access is scoped, location is ordered, stop invalidates in-flight updates, and arrival never completes care', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });
@@ -1224,6 +1248,54 @@ async function assignedForWithdrawal(sitter, start) {
   return row;
 }
 
+test('Pet Sitter assignment list keeps cancelled visits when the state filter is cleared', async () => {
+  const sitter = actor('PET_SITTER');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(sitter.userId), ...sitter });
+  const assigned = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const cancelled = await assignedForWithdrawal(sitter, '2026-10-30T16:00:00Z');
+  await connection.collection('visits').updateOne({ _id: cancelled._id }, { $set: { state: 'CANCELLED' } });
+  const list = query => request(app).get(`${withdrawalRoot}/assignments`).query(query).set('x-test-actor', sitter.userId).expect(200);
+
+  const filtered = await list({ state: 'CANCELLED' });
+  expect(filtered.body.data.items).toEqual([
+    expect.objectContaining({ id: String(cancelled._id), state: 'CANCELLED', canWithdraw: false })
+  ]);
+  const all = await list({});
+  expect(new Set(all.body.data.items.map(row => row.id))).toEqual(new Set([String(assigned._id), String(cancelled._id)]));
+});
+
+test('Pet Sitter assignment list filters by Vietnam local date, area and state before cursor paging', async () => {
+  const sitter = actor('PET_SITTER');
+  await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(sitter.userId), ...sitter });
+  const matchingRows = [
+    await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z'),
+    await assignedForWithdrawal(sitter, '2026-10-30T16:59:59.999Z')
+  ];
+  const otherArea = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const otherState = await assignedForWithdrawal(sitter, '2026-10-30T15:00:00Z');
+  const nextLocalDay = await assignedForWithdrawal(sitter, '2026-10-30T17:00:00Z');
+  await connection.collection('visits').updateOne({ _id: otherArea._id }, { $set: { areaCode: 'DISTRICT_DONG_DA' } });
+  await connection.collection('visits').updateOne({ _id: otherState._id }, { $set: { state: 'IN_PROGRESS' } });
+
+  const filter = { fromDate: '2026-10-30', toDate: '2026-10-30', areaCode: 'DISTRICT_HAI_BA_TRUNG', state: 'ASSIGNED', limit: '1' };
+  const first = await request(app).get(`${withdrawalRoot}/assignments`).query(filter).set('x-test-actor', sitter.userId).expect(200);
+  expect(first.body.data.items).toHaveLength(1);
+  expect(first.body.data.nextCursor).toBeTruthy();
+  const second = await request(app).get(`${withdrawalRoot}/assignments`).query({ ...filter, cursor: first.body.data.nextCursor })
+    .set('x-test-actor', sitter.userId).expect(200);
+  expect(second.body.data.items).toHaveLength(1);
+  expect(new Set([...first.body.data.items, ...second.body.data.items].map(row => row.id)))
+    .toEqual(new Set(matchingRows.map(row => String(row._id))));
+
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ fromDate: '2026-02-30' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ fromDate: '2026-11-01', toDate: '2026-10-30' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  await request(app).get(`${withdrawalRoot}/assignments`).query({ areaCode: 'DISTRICT UNKNOWN' })
+    .set('x-test-actor', sitter.userId).expect(422);
+  expect(nextLocalDay.startAt.toISOString()).toBe('2026-10-30T17:00:00.000Z');
+});
+
 test.each([
   ['2026-10-30T15:01:00Z', 'EARLY'], ['2026-10-30T15:00:00Z', 'EARLY'], ['2026-10-30T14:59:00Z', 'LATE']
 ])('UC-82 GBR-21 chooses mode for %s on the server', async (start, mode) => {
@@ -1403,6 +1475,27 @@ async function expectInNeedsAction(row, code) {
 }
 // The file shares one database and automatic dispatch refuses an area with more than 100 registered employees.
 const retire = (...workers) => module.repository.models.EmployeeAvailability.deleteMany({ _id: { $in: workers.map(value => value.userId) } });
+
+test('Staff approval removes the released visit from the former sitter assignment list', async () => {
+  const sitter = await employee();
+  const row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');
+  const retained = await assignedForWithdrawal(sitter, '2026-11-23T07:00:00Z');
+  const list = async query => {
+    const response = await request(app).get(`${withdrawalRoot}/assignments`).query(query)
+      .set('x-test-actor', sitter.userId).expect(200);
+    return response.body.data.items.map(item => item.id);
+  };
+  const filter = { state: 'ASSIGNED', fromDate: '2026-11-23', toDate: '2026-11-23', areaCode: row.areaCode };
+  await sendWithdrawal(row, sitter, { expectedVersion: 0, expectedMode: 'EARLY', reasonCode: 'ILLNESS' },
+    'withdraw-before-list').expect(200);
+  expect(await list(filter)).toContain(String(row._id));
+
+  await decideWithdrawal(row, staff, 1, 'RELEASE').expect(200);
+  expect(await connection.collection('visits').findOne({ _id: row._id })).toMatchObject({ state: 'SCHEDULED', sitterId: null });
+  expect(await list({})).toEqual([String(retained._id)]);
+  expect(await list(filter)).toEqual([String(retained._id)]);
+  await retire(sitter);
+});
 
 test('GBR-21 an approved early withdrawal without the dispatch agent goes to Staff Needs action', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-11-23T05:00:00Z');

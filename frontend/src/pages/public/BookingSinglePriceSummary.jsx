@@ -1,4 +1,5 @@
 import { bookingMoney } from '../../utils/booking-presentation.js';
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
 
 const rate = bps => Number.isFinite(bps) && bps >= 0
   ? ` (${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(bps / 100)}%)` : '';
@@ -24,7 +25,7 @@ export function BookingSinglePriceSummary({ quote, pickupFee = 0, visitCount }) 
       </div>) : <div><dt>Phụ phí thú cưng</dt><dd>+ {bookingMoney(quote.surchargeVnd)}</dd></div>}
       <div className="booking-single-price__subtotal"><dt>{visitCount === 1 ? 'Giá một buổi × 1 buổi' : 'Giá một buổi'}</dt><dd>{perVisit}</dd></div>
       {visitCount > 1 && <div><dt>Tạm tính · {visitCount} buổi</dt><dd>{bookingMoney(gross)}</dd></div>}
-      <div className="booking-single-price__discount"><dt>Giảm nhiều buổi{rate(quote.comboBps)}</dt><dd>− {bookingMoney(quote.discountVnd)}</dd></div>
+      <div className="booking-single-price__discount"><dt>{comboDiscountLabel({ visitCount, comboPerVisitBps: quote.comboPerVisitBps ?? quote.comboBps, comboMaxBps: quote.comboMaxBps })}{rate(quote.comboBps)}</dt><dd>− {bookingMoney(quote.discountVnd)}</dd></div>
       <div className="booking-single-price__discount"><dt>Ưu đãi hạng{tierName && ` ${tierName}`}{!blocked && rate(quote.tier?.discountBps)}{blocked && <small>Ưu đãi tạm ngừng do điều kiện thanh toán.</small>}</dt><dd>− {bookingMoney(quote.tierDiscountVnd ?? 0)}</dd></div>
       {pickupFee > 0 && <div><dt>Phí đón và trả tận nhà</dt><dd>{bookingMoney(pickupFee)}</dd></div>}
       <div className="booking-single-price__total"><dt>Tổng thanh toán</dt><dd>{bookingMoney(quote.totalVnd + pickupFee)}</dd></div>

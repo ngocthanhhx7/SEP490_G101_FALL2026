@@ -37,9 +37,9 @@ test('UC-44 đọc việc khoá lấy bản sao gốc kể cả checklist và ca
   expect(extractVisitCareInstructions(visit).tasks).toEqual([
     { itemId: 'service-task-1', label: 'Chơi bóng', required: false, locked: true },
     { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true, locked: true },
-    { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: true, locked: false }
+    { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: false, locked: false }
   ]);
-  expect(additionalCareChecklist(visit)).toEqual([{ itemId: 'custom-task-1', label: 'Lau đồ chơi', required: true }]);
+  expect(additionalCareChecklist(visit)).toEqual([{ itemId: 'custom-task-1', label: 'Lau đồ chơi', required: false }]);
 });
 
 test.each(['Cho uống thuốc', 'cho uong thuoc', 'Give medication after feeding'])('UC-44 vẫn chặn việc khách yêu cầu dùng thuốc: %s', label => {

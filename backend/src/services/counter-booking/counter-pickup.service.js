@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
 import { petCareModels } from '../../models/pet-care.model.js';
 import { pickupFeeForDistance } from '../pickup/pickup-fee-settings.service.js';
+import { isAddressWithinOperationalCoverage } from '../../utils/service-area-bounds.js';
 
 const fail = (code = 'PICKUP_DISTANCE_UNAVAILABLE', message = 'Driving distance is unavailable', status = 503) => {
   throw new AppError(status, code, message);
@@ -59,6 +60,8 @@ export function createCounterPickupService({
     }).select('+point +location').session(session).lean();
     if (!isLngLat(address?.point?.coordinates))
       fail('ADDRESS_CONFIRMATION_REQUIRED', 'Select an active confirmed address', 422);
+    if (!isAddressWithinOperationalCoverage(address))
+      fail('ADDRESS_OUT_OF_SERVICE_AREA', 'Địa chỉ đón nằm ngoài khu vực Hà Nội đang phục vụ.', 422);
     if (session) {
       const guard = await CustomerAddress.collection.updateOne({ _id: address._id, version: address.version, state: 'ACTIVE' },
         { $inc: { bookingGuard: 1 } }, { session });

@@ -8,14 +8,19 @@ beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
-afterEach(cleanup);
+beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-11T10:00:00Z')));
+afterEach(() => {
+  cleanup();
+  jest.restoreAllMocks();
+});
 
 const visitId = 'a'.repeat(24);
 const startAt = '2026-12-11T23:30:00Z';
 const endAt = '2026-12-12T00:30:00Z';
 
 async function withdrawFromDetail(mode, reviewRequired = true) {
-  const visit = { visitId, startAt, endAt, state: 'ASSIGNED', location: 'HOME', serviceName: 'Chăm sóc tại gia' };
+  const serverNow = mode === 'EARLY' ? '2026-12-11T10:00:00Z' : '2026-12-11T14:00:00Z';
+  const visit = { visitId, startAt, endAt, serverNow, state: 'ASSIGNED', location: 'HOME', serviceName: 'Chăm sóc tại gia' };
   const assignedVisitSummary = jest.fn().mockResolvedValueOnce({ data: visit })
     .mockResolvedValue({ data: { ...visit, withdrawalPending: true } });
   if (!reviewRequired) {
@@ -28,7 +33,7 @@ async function withdrawFromDetail(mode, reviewRequired = true) {
     travel: jest.fn().mockResolvedValue({ data: null }),
     withdrawalOptions: jest.fn().mockResolvedValue({ data: {
       visitId, startAt, version: 1, mode, reasonCodes: ['SCHEDULE_CONFLICT'],
-      serverNow: mode === 'EARLY' ? '2026-12-11T10:00:00Z' : '2026-12-11T14:00:00Z'
+      serverNow
     } }),
     withdraw: jest.fn().mockResolvedValue({ data: { visitId, startAt, mode, version: 2, ...(reviewRequired && { reviewRequired }) } })
   };
@@ -40,7 +45,9 @@ async function withdrawFromDetail(mode, reviewRequired = true) {
     </Routes>
   </MemoryRouter>);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Rút khỏi buổi' }));
+  const withdrawButton = await screen.findByRole('button', { name: 'Rút khỏi buổi' });
+  expect(withdrawButton).toBeEnabled();
+  fireEvent.click(withdrawButton);
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(await dialog.findByRole('combobox', { name: /Lý do/ }), { target: { value: 'SCHEDULE_CONFLICT' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Gửi cho nhân viên' }));
@@ -73,7 +80,8 @@ test.each(['EARLY', 'LATE'])('%s withdrawal stays on the visit and shows its pen
 });
 
 test.each(['EARLY', 'LATE'])('IT-N08 / IT-WDV-02 (%s): VisitWithdrawalDialog shows MSG01 under Lý do without sending when reason is unselected', async mode => {
-  const visit = { visitId, startAt, endAt, state: 'ASSIGNED', location: 'HOME', serviceName: 'Chăm sóc tại gia' };
+  const serverNow = mode === 'EARLY' ? '2026-12-11T10:00:00Z' : '2026-12-11T14:00:00Z';
+  const visit = { visitId, startAt, endAt, serverNow, state: 'ASSIGNED', location: 'HOME', serviceName: 'Chăm sóc tại gia' };
   const api = {
     assignedVisitSummary: jest.fn().mockResolvedValue({ data: visit }),
     care: jest.fn().mockResolvedValue({ data: null }),
@@ -82,7 +90,7 @@ test.each(['EARLY', 'LATE'])('IT-N08 / IT-WDV-02 (%s): VisitWithdrawalDialog sho
     withdrawalOptions: jest.fn().mockResolvedValue({
       data: {
         visitId, startAt, version: 1, mode, reasonCodes: ['ILLNESS', 'SCHEDULE_CONFLICT'],
-        serverNow: mode === 'EARLY' ? '2026-12-11T10:00:00Z' : '2026-12-11T14:00:00Z'
+        serverNow
       }
     }),
     withdraw: jest.fn()

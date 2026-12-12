@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 // Ephemeral action feedback toast: auto-hides after durationMs, pauses on hover/focus, and supports manual dismissal.
-export function Toast({ message, onClose, durationMs = 5000, closeLabel = 'Đóng thông báo' }) {
+export function Toast({ message, onClose, durationMs = 5000, closeLabel = 'Đóng thông báo', placement = 'bottom-right' }) {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => { setPaused(false); }, [message]);
@@ -14,7 +14,8 @@ export function Toast({ message, onClose, durationMs = 5000, closeLabel = 'Đón
 
   if (!message) return null;
 
-  return <div className="pwc-toast-region" aria-live="polite" aria-atomic="true">
+  const regionClass = placement === 'top-right' ? 'pwc-toast-region pwc-toast-region--top-right' : 'pwc-toast-region';
+  return <div className={regionClass} aria-live="polite" aria-atomic="true">
     <div
       className="pwc-toast"
       role="status"

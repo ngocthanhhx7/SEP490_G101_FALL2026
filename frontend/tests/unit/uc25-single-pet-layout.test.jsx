@@ -46,13 +46,18 @@ function addVisit(date, time) {
   fireEvent.click(screen.getByRole('button', { name: 'Thêm buổi' }));
 }
 
-async function reviewBooking() {
+async function reviewBooking({ confirmStep1 = true } = {}) {
+  if (confirmStep1) {
+    const b1Check = screen.queryByRole('checkbox', { name: /xác nhận hướng dẫn chăm sóc cho lịch này/i });
+    if (b1Check && !b1Check.checked) fireEvent.click(b1Check);
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
   await screen.findByText('Sắp xếp người chăm sóc');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Xem lại đơn' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
   fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ }));
+  const b3Care = screen.queryByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ });
+  if (b3Care && !b3Care.checked) fireEvent.click(b3Care);
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
 }
 
@@ -182,12 +187,9 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
     screen.getByRole('link', { name: 'Thêm hoặc sửa địa chỉ trên bản đồ' })];
   fields.forEach(field => expect(panel).toContainElement(field));
   fields.slice(1).forEach((field, index) => expect(fields[index].compareDocumentPosition(field) & document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
-  const disclosure = screen.getByText('Yêu cầu chăm sóc bổ sung (không bắt buộc)').closest('details');
-  expect(panel).not.toContainElement(disclosure);
-  expect(disclosure).not.toHaveAttribute('open');
-  fireEvent.click(disclosure.querySelector('summary'));
-  const careField = screen.getByLabelText('Nội dung yêu cầu chăm sóc bổ sung');
-  expect(careField.closest('label')).toHaveClass('booking-care-requirements');
+  const addCareBtn = screen.getByRole('button', { name: /Thêm dặn dò riêng/i });
+  fireEvent.click(addCareBtn);
+  const careField = await screen.findByLabelText(/Dây dắt, điểm đón\/bàn giao/i);
   expect(careField).toBeVisible();
   fireEvent.change(careField, { target: { value: 'Cho bé uống nước' } });
   expect(petButton()).toHaveTextContent('Miu · Chó · 4 kg');
@@ -203,21 +205,26 @@ test.each([false, true])('R3 UC25 uses one pet and creates one prepaid booking (
   expect(api.quote).toHaveBeenCalledWith([{ serviceId: 'vet', petIds: ['miu'], durationMinutes: 60, visitCount: 1 }], expect.anything());
   expect(screen.queryByText('Xem báo giá và tiếp tục đến bước 2: Người chăm sóc.')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Xem báo giá' })).not.toHaveAttribute('aria-describedby');
+  // BR-08: B1 requires care confirmation checkbox to be checked manually (unchecked by default)
+  const b1ConfirmBox = screen.getByRole('checkbox', { name: /xác nhận hướng dẫn chăm sóc cho lịch này/i });
+  expect(b1ConfirmBox).not.toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
+  expect(screen.getByText(/kiểm tra và xác nhận hướng dẫn chăm sóc/i)).toBeVisible();
+  fireEvent.click(b1ConfirmBox);
+  expect(b1ConfirmBox).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Xem báo giá' }));
   await screen.findByText('Sắp xếp người chăm sóc');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Xem lại đơn' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Xem lại đơn' }));
+  expect(screen.getByText('Cho bé uống nước')).toBeVisible();
   fireEvent.click(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
-  expect(screen.getByText('Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.')).toBeVisible();
-  expect(api.confirm).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận hướng dẫn/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lịch' }));
   await waitFor(() => expect(onBooked).toHaveBeenCalledWith({ id: 'booking', state: 'AWAITING_PAYMENT' }));
   expect(api.confirm).toHaveBeenCalledTimes(1);
   expect(api.confirm.mock.calls[0][0]).toMatchObject({
     quoteId: 'quote-miu', acceptServicePolicies: true, responsibilityPolicyVersionId: 'policy-v1',
     careInstructionsConsent: { petId: 'miu', petVersion: 3 },
+    careInstructions: { pets: [expect.objectContaining({ petId: 'miu', careRequirements: 'Cho bé uống nước' })] },
     visits: [{ startAt: '2098-11-03T02:15:00.000Z', location: 'HOME', addressId: 'address', bookingMode: 'SYSTEM', careRequirements: 'Cho bé uống nước' }]
   });
   expect(api.confirmBatch).not.toHaveBeenCalled();

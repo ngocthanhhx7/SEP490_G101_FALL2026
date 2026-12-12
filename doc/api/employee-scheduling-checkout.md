@@ -97,8 +97,22 @@ and explicitly confirm again. Unstructured transport errors still require
 idempotent reconciliation.
 
 The checkout body includes versioned `careInstructionsConsent: {petId,
-petVersion}` (UC-40) and responsibility policy consent; optional
+petVersion}` (UC-40), optional pre-checkout `careInstructions` (`{pets, tasks,
+homeAccessNote, confirmed: true}`), and responsibility policy consent; optional
 `visits[].careRequirements` is separate from the pet-profile instructions.
+Custom customer tasks inside `careInstructions.tasks` are strictly optional
+(`required: false`); submitting `required: true` on non-reserved custom task IDs
+is rejected with `422 VALIDATION_FAILED`, and medication directives return
+`422 MEDICATION_TASK_NOT_ALLOWED`. When `careInstructions` contains notes or
+custom tasks, `confirmed: true` is enforced (`422 CARE_INSTRUCTIONS_CONSENT_REQUIRED`),
+persisting `visit.careInstructions` v1 atomically in the checkout transaction
+before payment (`homeAccessNote` is cleared when all visit locations are
+`FACILITY` without pickup). Addresses outside Hanoi operational bounds or
+contradicting Hanoi `areaCode` return `422 ADDRESS_OUT_OF_SERVICE_AREA`.
+`GET /options` also exposes `serverNow` for server-clock cutoff synchronization,
+while optional `careNote` (<=500 chars, medication-guarded) is accepted for
+Shop Grooming (`UC-58`) and Counter Checkout (`UC-96`, tagged with
+`source: 'COUNTER_STAFF_ASSISTED'` and `confirmedBy: counter.staffId`).
 A stale quote returns 409 `QUOTE_CHANGED` (MSG153); the customer must review a
 fresh total and reconfirm before anything is saved. For a previous sitter
 who cannot take a visit, 409 `SITTER_AVAILABILITY_CONSENT_REQUIRED` (MSG162)
@@ -157,7 +171,7 @@ Root `/api/v1/employee-scheduling`, opt-in `EMPLOYEE_SCHEDULING_ENABLED=true`.
 | GET/PUT `/availability` | PET_SITTER, own recurring windows and shared expectedVersion; optional `areas` on PUT saves the area selection atomically with the weekly revision (area changes apply immediately). Read registrationContract includes shopHoursAllowed based on verified contract and grooming capability. |
 | GET `/calendar` | PET_SITTER, own fromLocalDate/toLocalDate, maximum 31 days |
 | GET/PUT `/work-areas` | PET_SITTER, own operational area codes, shared expectedVersion |
-| GET `/offers`, `/offers/:id`, `/assignments` | PET_SITTER, own bounded lists/detail; optional cursor and limit. Offers include `serverNow` (on list) and `pets[].previouslyCared` for pets the sitter previously completed care for. Assignments include `canWithdraw` for eligible visits. |
+| GET `/offers`, `/offers/:id`, `/assignments` | PET_SITTER, own bounded lists/detail; optional cursor and limit. Assignment lists additionally accept inclusive `fromDate`/`toDate` (`YYYY-MM-DD`, Vietnam local date), exact `areaCode`, and `state` (`ASSIGNED`, `IN_PROGRESS`, `COMPLETED`, `WITHDRAWN` or `CANCELLED`). Offers include `serverNow` (on list) and `pets[].previouslyCared` for pets the sitter previously completed care for. Assignments include `canWithdraw` for eligible visits. |
 | GET `/visits/:id/withdrawal-options` | PET_SITTER, own accepted visit before check-in. Returns server time, visit version, reason codes and `EARLY` or `LATE`. |
 | POST `/visits/:id/withdrawals` | PET_SITTER, CSRF and `Idempotency-Key`. Takes `expectedVersion`, `expectedMode`, `reasonCode` and optional `note` (up to 1,000 characters). Returns the saved version and `reviewRequired: true` for new requests. |
 | POST `/offers/:id/acceptances`, `/declines` | PET_SITTER, expectedVersion, explicit response |
@@ -187,7 +201,11 @@ UC-82 uses the 12-hour boundary to indicate urgency and rechecks it when saving.
 Every request keeps the assignment and records `VisitWithdrawalRequested`.
 Staff/Admin review it at `GET /visits/:id/withdrawal-review` and submit a reason
 and version to `POST /visits/:id/withdrawal-decisions` with CSRF and an operation key.
-Rejection keeps the assignment. Approval releases the visit for handover and
+Rejection keeps the assignment. `GET /assignments` only returns visits still linked
+to the requesting sitter. Without a state filter it includes `ASSIGNED`, `IN_PROGRESS`,
+`COMPLETED` and `CANCELLED` visits. A pending request remains visible. After approval the
+visit leaves the former sitter's list, so the UI omits the legacy `WITHDRAWN`
+filter. Approval releases the visit for handover and
 dispatch, where the former sitter is excluded. A replacement for a
 customer-directed booking follows the existing customer confirmation flow. A
 pending directed withdrawal returns `DIRECTED_WITHDRAWAL_CONSENT_REQUIRED`

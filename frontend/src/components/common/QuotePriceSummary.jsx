@@ -1,3 +1,5 @@
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
+
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
 const tiers = { MEMBER: 'Member', SILVER: 'Silver', GOLD: 'Gold' };
 const percent = bps => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(bps / 100)}%`;
@@ -42,7 +44,7 @@ export function QuotePriceSummary({ quote, services, className, pickupFeeVnd = 0
         : `${money(Math.floor(item.subtotalVnd / item.visitCount))} – ${money(Math.ceil(item.subtotalVnd / item.visitCount))}`}</dd>
     </div>)}
     <div><dt>Tạm tính</dt><dd>{money(quote.baseVnd + quote.surchargeVnd)}</dd></div>
-    <div><dt>Giảm nhiều buổi{showBreakdown && validRate(quote.comboBps) && ` (${percent(quote.comboBps)})`}</dt><dd>− {money(quote.discountVnd)}</dd></div>
+    <div><dt>{comboDiscountLabel({ visitCount: quote.items.reduce((sum, item) => sum + (item.visitCount ?? 0), 0), comboPerVisitBps: quote.comboPerVisitBps, comboMaxBps: quote.comboMaxBps })}{showBreakdown && validRate(quote.comboBps) && ` (${percent(quote.comboBps)})`}</dt><dd>− {money(quote.discountVnd)}</dd></div>
     <div><dt>Giảm giá hạng {tiers[quote.tier?.code] ?? ''}{showBreakdown && (blockedTier ? <small>Ưu đãi tạm ngừng do điều kiện thanh toán.</small> : validRate(quote.tier?.discountBps) && ` (${percent(quote.tier.discountBps)})`)}</dt><dd>− {money(quote.tierDiscountVnd ?? 0)}</dd></div>
     {pickupFeeVnd > 0 && <div><dt>Phí đón và trả tận nhà (theo khoảng cách)</dt><dd>{money(pickupFeeVnd)}</dd></div>}
     {showBreakdown && <div><dt>Tổng số tiền được giảm</dt><dd>{money(quote.discountVnd + (quote.tierDiscountVnd ?? 0))}</dd></div>}

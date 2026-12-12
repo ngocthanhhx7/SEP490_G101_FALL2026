@@ -19,6 +19,22 @@ function show(roles = ['CUSTOMER'], path = '/account/settings') {
   return api;
 }
 
+test('UC-63 applies combined filters from page one and clears them', async () => {
+  const api = show(['CUSTOMER'], '/customer/product-orders?page=2');
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '  Thức ăn  ' } });
+  fireEvent.change(screen.getByLabelText('Ngày đặt'), { target: { value: '2026-12-02' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Trạng thái' }), { target: { value: 'PICKED_UP' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm kiếm' }));
+  expect(await screen.findByText('Không tìm thấy đơn hàng phù hợp')).toBeVisible();
+  expect(api.listOrders).toHaveBeenLastCalledWith(expect.objectContaining({
+    page: 1, search: 'Thức ăn', date: '2026-12-02', status: 'PICKED_UP'
+  }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+  expect(await screen.findByText('Khám phá cửa hàng')).toBeVisible();
+  expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(api.listOrders).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: '', date: '', status: '' }));
+});
+
 test('Customer can open product history from account navigation and retain the active account menu', async () => {
   const api = show();
   const nav = await screen.findByRole('navigation', { name: 'Điều hướng khách hàng' });

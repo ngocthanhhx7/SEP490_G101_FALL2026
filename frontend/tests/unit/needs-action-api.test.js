@@ -43,4 +43,14 @@ describe('needs action API client', () => {
     expect(api).not.toHaveProperty('assign');
     expect(api).not.toHaveProperty('detail');
   });
+
+  test('assignments forwards server-side date, area, state and cursor filters', async () => {
+    const request = jest.fn().mockResolvedValue({ data: { items: [] } });
+    const signal = new AbortController().signal;
+    const filters = { cursor: 'cursor-1', fromDate: '2026-10-01', toDate: '2026-10-31', areaCode: 'DISTRICT_DONG_DA', state: 'ASSIGNED' };
+    await createEmployeeSchedulingApi(request).assignments({ ...filters, signal });
+    const query = new globalThis.URLSearchParams({ cursor: filters.cursor, state: filters.state,
+      fromDate: filters.fromDate, toDate: filters.toDate, areaCode: filters.areaCode });
+    expect(request).toHaveBeenCalledWith(`/employee-scheduling/assignments?${query}`, { signal });
+  });
 });
