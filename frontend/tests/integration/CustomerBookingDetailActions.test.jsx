@@ -426,16 +426,18 @@ describe('Customer Booking Details actions column (UC-27, UC-78)', () => {
 
     const table = await screen.findByRole('table', { name: 'Các buổi chăm sóc' });
     expect(within(table).getByText('Ngoài trời')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' })).toHaveClass('booking-details__action-link');
+    const helpLink = screen.getByRole('link', { name: 'Hỗ trợ lịch hẹn' });
+    expect(helpLink).toHaveClass('pwc-button', 'pwc-button--secondary');
+    expect(helpLink.closest('.booking-change-actions')).toBeNull();
 
     // Only one Maps link on the page, located inside Thông tin lịch đặt Địa chỉ row.
     const allMapsLinks = screen.getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
     expect(allMapsLinks).toHaveLength(1);
-    expect(allMapsLinks[0]).toHaveClass('pwc-action-link');
+    expect(allMapsLinks[0]).toHaveClass('pwc-button', 'pwc-button--secondary');
     expect(allMapsLinks[0]).toHaveAttribute('target', '_blank');
     const termsCard = screen.getByRole('heading', { name: 'Thông tin lịch đặt' }).closest('section');
     const addressCell = within(termsCard).getByText('Địa chỉ', { selector: 'dt' }).nextElementSibling;
-    expect(within(addressCell).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('booking-details__action-link');
+    expect(within(addressCell).getByRole('link', { name: 'Chỉ đường bằng Google Maps' })).toHaveClass('pwc-button', 'pwc-button--secondary');
 
     expect(screen.queryByRole('link', { name: 'Chi tiết lịch đặt' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Cập nhật trạng thái/ })).toBeNull();
