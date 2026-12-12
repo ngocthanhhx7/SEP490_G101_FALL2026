@@ -5,6 +5,7 @@ import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-with
 import { handoverPending, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { roundBreakdownToTotal } from '../../utils/score-breakdown.js';
 import { DEMO_WORK_AREAS } from '../../constants/demo-work-areas.js';
 import { createSitterOfferService } from '../sitter-offer.service.js';
 import { fail, id, digest, exact, instant } from '../../validators/pet-care.validator.js';
@@ -119,13 +120,16 @@ function buildRankedEvaluations({ ids, ranked, scoresBySitterId, snapshot, weigh
       })];
     }
     const features = featureMap.get(sitterId);
+    const shownPoints = features && validWeights
+      ? roundBreakdownToTotal(RANKING_FACTORS.map(key => features[key] * weights[key]), rawScore, RANKING_FACTORS.map(key => weights[key]))
+      : [];
     const breakdown = features && validWeights
-      ? RANKING_FACTORS.map(key => ({
+      ? RANKING_FACTORS.map((key, index) => ({
         key,
         normalized: features[key],
         weight: weights[key],
         maximum: weights[key],
-        points: Math.round(features[key] * weights[key] * 10) / 10,
+        points: shownPoints[index],
         explanation: null
       }))
       : [];
@@ -545,6 +549,11 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       }
     };
   }
+  function breakdownForScore(factors, weights, score) {
+    const shownPoints = roundBreakdownToTotal(RANKING_FACTORS.map(key => factors[key] * weights[key]), score,
+      RANKING_FACTORS.map(key => weights[key]));
+    return RANKING_FACTORS.map((key, index) => ({ key, points: shownPoints[index], maximum: weights[key] }));
+  }
   function rankingForVisit(visit, ranking, available, selected, at, minimumRequested = AUTOMATIC_BATCH_SIZE) {
     const selectedIds = new Set(selected);
     const features = new Map(ranking.featureSnapshot?.candidates.map(row => [row.sitterId, row.features]));
@@ -563,9 +572,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const factors = features.get(sitterId);
         return { sitterId, rank, score,
           invited: selectedIds.has(sitterId),
-          ...(Number.isFinite(score) && factors && ranking.weights ? { breakdown: RANKING_FACTORS.map(key => ({
-            key, points: Math.round(factors[key] * ranking.weights[key] * 10) / 10, maximum: ranking.weights[key]
-          })) } : {}) };
+          ...(Number.isFinite(score) && factors && ranking.weights ? { breakdown: breakdownForScore(factors, ranking.weights, score) } : {}) };
       }) };
   }
   async function chooseCandidates(visit, excluded, preferred) {

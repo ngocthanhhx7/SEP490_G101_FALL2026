@@ -86,8 +86,8 @@ test('UC-94 signs Sale Staff into the dashboard and shows the three order counts
   expect(screen.getByText('Việc cần làm ở cửa hàng. Bấm vào từng ô để mở danh sách.')).toBeVisible();
   const menu = screen.getByRole('navigation', { name: 'Điều hướng bán hàng' });
   expect(within(menu).getAllByRole('link').map(link => link.textContent)).toEqual([
-    'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Khiếu nại sản phẩm', 'Nhập hàng', 'Tồn kho',
-    'Đặt dịch vụ tại quầy', 'Hóa đơn & chứng từ'
+    'Tổng quan', 'Bán tại quầy', 'Đơn hàng', 'Đặt dịch vụ tại quầy', 'Nhập hàng', 'Tồn kho',
+    'Đánh giá sản phẩm', 'Khiếu nại sản phẩm', 'Hóa đơn & chứng từ'
   ]);
   for (const [label, key] of CARDS) {
     const card = await screen.findByRole('link', { name: new RegExp(label) });
@@ -124,6 +124,21 @@ test('shows actionable rows and stock availability with links to the exact recor
   expect(stockLink).toHaveClass('pwc-sales-dashboard__action-link');
   orderLink.focus();
   expect(orderLink).toHaveFocus();
+  const actionRows = within(actions).getAllByRole('row');
+  expect(actionRows).toHaveLength(3);
+  const firstActionCells = within(actionRows[1]).getAllByRole('cell');
+  expect(firstActionCells.slice(0, 3).map(cell => cell.getAttribute('data-label'))).toEqual([
+    'Mã', 'Việc cần làm', 'Thời điểm cần chú ý'
+  ]);
+  expect(firstActionCells[0]).toHaveClass('pwc-sales-dashboard__code');
+  const stockRows = within(stock).getAllByRole('row');
+  expect(stockRows).toHaveLength(2);
+  const firstStockCells = within(stockRows[1]).getAllByRole('cell');
+  expect(firstStockCells.map(cell => cell.getAttribute('data-label'))).toEqual([
+    'Mã SP', 'Sản phẩm', 'Tồn thực tế', 'Đang giữ', 'Có thể bán'
+  ]);
+  expect(firstStockCells[0]).toHaveClass('pwc-sales-dashboard__code');
+  expect(firstStockCells[4]).toHaveClass('pwc-sales-dashboard__stock-metric--available');
 });
 
 test.each(CARDS)('UC-94 opens %s in the matching Order Management tab', async (label, key, tabLabel) => {

@@ -215,34 +215,34 @@ test('UC-59 GBR-40: clicking rows opens detail, enables No-show after 30 minutes
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
 });
 
-test('UC-59 detail view shows MSG142 with recorded refund and maps GROOMING_NO_SHOW_TOO_EARLY cleanly', async () => {
+test('UC-59 shows the counter-paid no-show policy and maps GROOMING_NO_SHOW_TOO_EARLY', async () => {
   const doc = {
     id: appointmentId, code: 'GR-3001', status: 'BOOKED', displayStatus: 'NOT_ARRIVED', version: 1,
     startAt: '2026-12-03T02:00:00.000Z', hasPickup: true, pickedUpAt: null,
-    paymentRecorded: true, canShowNoShowAction: true, canMarkNoShow: true,
+    paymentRecorded: true, counterPaid: true, canShowNoShowAction: true, canMarkNoShow: true,
     pets: [{ id: petId, name: 'Milo', status: 'BOOKED', assignedSitterId: null }]
   };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
     read: jest.fn().mockResolvedValue({ ...doc, status: 'NO_SHOW', displayStatus: 'NO_SHOW', version: 2, canShowNoShowAction: false, canMarkNoShow: false }),
-    refunds: jest.fn()
-      .mockResolvedValueOnce({ items: [] })
-      .mockResolvedValue({ items: [{ id: 'ns-1', kind: 'PET', amountVnd: 150000, state: 'RECORDED' }] }),
+    refunds: jest.fn().mockResolvedValue({ items: [] }),
     markNoShow: jest.fn()
       .mockRejectedValueOnce(Object.assign(new Error('early'), { code: 'GROOMING_NO_SHOW_TOO_EARLY' }))
-      .mockResolvedValueOnce({ appointmentId, status: 'NO_SHOW', version: 2, refundRecordedVnd: 150000, messageCode: 'MSG142' })
+      .mockResolvedValueOnce({ appointmentId, status: 'NO_SHOW', version: 2, refundRecordedVnd: 0, refundIds: [], retainedVnd: 150000, messageCode: 'MSG142' })
   };
   render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-3001']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
   const button = await screen.findByRole('button', { name: 'Ghi khách không đến' });
   await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText('Lịch đã trả trước tại quầy. Khách không đến sẽ không được hoàn tiền.')).toBeVisible();
 
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ có thể ghi nhận khách không đến sau 30 phút kể từ đầu khung giờ.');
 
   fireEvent.click(button);
   expect(await screen.findByRole('status')).toHaveTextContent('Đã ghi nhận khách không đến.');
-  expect(screen.getByRole('status')).toHaveTextContent('150.000 VNĐ');
+  expect(screen.getByRole('status')).toHaveTextContent(/^Đã ghi nhận khách không đến\.$/);
   expect(await screen.findByRole('heading', { name: 'GR-3001 — Không đến' })).toBeVisible();
+  expect(screen.getByText(/lịch đã trả tại quầy không được hoàn tiền khi khách không đến/)).toBeVisible();
 });
 
 test('R3 22.2.1: renders 4 tabs with counts, date controls, check-in pet cards, and multi-day Chưa trả tab', async () => {

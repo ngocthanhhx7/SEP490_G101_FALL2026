@@ -122,6 +122,7 @@ export function ProductCheckoutPage() {
               <strong style={{ display: 'inline' }}>{PRODUCT_RECEIVE_LABELS[method]}</strong><br /><small>{receiveHints[method]}</small>
             </label>)}
           </div>
+          {!delivery && <Link className="pwc-shop-outline-button" to="/contact#storefront-directory">Xem địa chỉ cửa hàng</Link>}
           {delivery && <>
             <label className="pwc-shop-label" htmlFor="delivery-address">Địa chỉ nhận hàng</label>
             <select id="delivery-address" className="pwc-shop-field" value={chosenAddressId} disabled={!addressesReady || busy}

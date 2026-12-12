@@ -109,6 +109,11 @@ describe('OperationalRanker explainability and integrity', () => {
     expect(Math.abs(sumFromBreakdown - expectedRaw)).toBeLessThan(1e-6);
     expect(Math.abs(eval1.rawScore - expectedRaw)).toBeLessThan(1e-6);
     expect(eval1.score).toBe(Math.round(expectedRaw * 10) / 10);
+    // Shown factor points (one decimal) add up exactly to the shown total.
+    const shownTenths = eval1.breakdown.map(row => row.points * 10);
+    shownTenths.forEach(value => expect(Math.abs(value - Math.round(value))).toBeLessThan(1e-9));
+    expect(shownTenths.reduce((acc, value) => acc + Math.round(value), 0)).toBe(Math.round(eval1.score * 10));
+    eval1.breakdown.forEach(row => expect(Math.abs(row.points - row.normalized * row.weight)).toBeLessThan(0.1 + 1e-9));
 
     // No coordinates or PII leaked in DTO
     const serialized = JSON.stringify(eval1);

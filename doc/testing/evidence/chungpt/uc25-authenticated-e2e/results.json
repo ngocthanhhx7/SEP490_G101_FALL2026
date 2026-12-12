@@ -1,0 +1,54 @@
+[
+  {
+    "mode": "desktop",
+    "width": {
+      "viewport": 1440,
+      "scroll": 1425
+    },
+    "bookingId": "6b1a1883a12e429110ad1229",
+    "status": 200,
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "paymentMode": "PREPAY",
+    "visits": [
+      {
+        "location": "HOME",
+        "startAt": "2026-12-15T02:15:00.000Z"
+      },
+      {
+        "location": "HOME",
+        "startAt": "2026-12-15T04:15:00.000Z"
+      }
+    ],
+    "amount": 235200,
+    "noticeRejected": true,
+    "overlapRejected": true,
+    "careConsentRequired": true
+  },
+  {
+    "mode": "mobile",
+    "width": {
+      "viewport": 390,
+      "scroll": 390
+    },
+    "bookingId": "6b1a18c1a12e429110ad1232",
+    "status": 200,
+    "state": "AWAITING_PAYMENT",
+    "paymentState": "UNPAID",
+    "paymentMode": "PREPAY",
+    "visits": [
+      {
+        "location": "HOME",
+        "startAt": "2026-12-18T02:15:00.000Z"
+      },
+      {
+        "location": "HOME",
+        "startAt": "2026-12-18T04:15:00.000Z"
+      }
+    ],
+    "amount": 259200,
+    "noticeRejected": true,
+    "overlapRejected": true,
+    "careConsentRequired": true
+  }
+]

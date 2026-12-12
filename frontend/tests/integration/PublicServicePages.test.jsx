@@ -458,3 +458,69 @@ test('SDP-01 & SDP-02: removes redundant session tasks list and shows weight sur
   expect(screen.getByRole('heading', { name: 'Phụ phí theo cân nặng' })).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Ưu đãi đặt lịch' })).toBeVisible();
 });
+
+test('ServiceDetailsPage renders DB photos in hero gallery, care workflow phases and shop mini cards', async () => {
+  const hashA = 'a'.repeat(64);
+  const hashB = 'b'.repeat(64);
+  const hashC = 'c'.repeat(64);
+  const dbGrooming = {
+    id: 'svc-ear-1',
+    code: 'ear-eye-cleaning',
+    name: 'Vệ sinh tai/mắt',
+    description: 'Làm sạch dịu nhẹ ngoài tai và mắt.',
+    scope: 'Quan sát tai mắt\nLau ngoài bằng bông mềm',
+    species: ['DOG', 'CAT'],
+    groomingBookingEnabled: true,
+    details: {
+      category: 'Vệ sinh',
+      locations: ['FACILITY'],
+      durationMinutes: 20,
+      photos: [
+        { url: `/api/v1/services/svc-ear-1/photos/${hashA}`, alt: 'Nhân viên PawWorldCare vệ sinh tai mắt', role: 'HERO', position: '50% 30%' },
+        { url: `/api/v1/services/svc-ear-1/photos/${hashB}`, alt: 'Bộ bông mềm và dung dịch dịu nhẹ', role: 'GALLERY', position: '50% 50%' },
+        { url: `/api/v1/services/svc-ear-1/photos/${hashC}`, alt: 'Bước tiếp nhận tại quầy PawWorldCare', role: 'STEP_CHECK_IN', position: '50% 30%' }
+      ]
+    },
+    price: { amountVnd: 50000, currency: 'VND', unitLabel: 'lần' },
+    policy: { body: '' },
+    careWorkflow: {
+      version: 1,
+      steps: [
+        { phase: 'CHECK_IN', title: 'Kiểm tra an toàn', instructions: 'Xác nhận tình trạng trước buổi.', species: ['DOG'], locations: ['FACILITY'] }
+      ]
+    }
+  };
+  const shopSibling = {
+    id: 'svc-bath-2',
+    code: 'pet-bathing',
+    name: 'Tắm và vệ sinh thú cưng',
+    description: 'Tắm sạch.',
+    scope: 'Tắm và sấy.',
+    species: ['DOG', 'CAT'],
+    groomingBookingEnabled: true,
+    details: { category: 'Vệ sinh', locations: ['FACILITY'], durationMinutes: 60 },
+    price: { amountVnd: 100000, currency: 'VND', unitLabel: 'lần' },
+    policy: { body: '' }
+  };
+  renderAt('/services/svc-ear-1', { available: true, services: [dbGrooming, shopSibling] });
+  expect(await screen.findByRole('heading', { name: 'Vệ sinh tai/mắt', level: 1 })).toBeVisible();
+  expect(screen.getByRole('img', { name: 'Nhân viên PawWorldCare vệ sinh tai mắt' }))
+    .toHaveAttribute('src', `/api/v1/services/svc-ear-1/photos/${hashA}`);
+
+  const galleryGroup = screen.getByRole('group', { name: 'Thư viện ảnh Vệ sinh tai/mắt' });
+  const thumbs = within(galleryGroup).getAllByRole('button');
+  expect(thumbs[0]).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(thumbs[1]);
+  expect(thumbs[1]).toHaveAttribute('aria-pressed', 'true');
+  expect(within(document.querySelector('.pwc-hero-stage')).getByRole('img', { name: 'Bộ bông mềm và dung dịch dịu nhẹ' }))
+    .toHaveAttribute('src', `/api/v1/services/svc-ear-1/photos/${hashB}`);
+
+  const workflow = screen.getByRole('region', { name: 'Quy trình chăm sóc của dịch vụ' });
+  expect(within(workflow).getByRole('img', { name: 'Bước tiếp nhận tại quầy PawWorldCare' }))
+    .toHaveAttribute('src', `/api/v1/services/svc-ear-1/photos/${hashC}`);
+
+  const shopDir = screen.getByRole('region', { name: 'Dịch vụ tại cửa hàng' });
+  expect(within(shopDir).getByRole('link', { name: 'Vệ sinh tai/mắt' })).toHaveAttribute('aria-current', 'page');
+  expect(within(shopDir).getByText('Đang xem')).toBeVisible();
+  expect(within(shopDir).getByRole('link', { name: 'Tắm và vệ sinh thú cưng' })).toBeVisible();
+});

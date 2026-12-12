@@ -173,6 +173,12 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
           pendingInvoiceCount: 1,
           matchedCount: 95,
           truncated: true
+        },
+        pagination: {
+          page: 1,
+          limit: 20,
+          total: 95,
+          totalPages: 5
         }
       }),
       read: jest.fn().mockResolvedValue(sampleReceiptDoc),
@@ -188,21 +194,54 @@ describe('PriceBreakdown, PaymentReceiptModal, BillingDocumentsPage & CustomerGr
     expect(await screen.findByRole('heading', { name: 'Hóa đơn & chứng từ' })).toBeVisible();
     expect(await screen.findByText('GR-0901')).toBeVisible();
     expect(screen.getByText('Chờ cấu hình ĐT')).toBeVisible();
-    expect(screen.getByText(/Đang hiển thị 1 \/ 95 chứng từ mới nhất/)).toBeVisible();
+    expect(screen.getByText(/Trang 1\/5 — đang hiển thị 1 \/ 95 chứng từ mới nhất/)).toBeVisible();
     expect(screen.getByText(/Phạm vi quét lịch sử đã chạm ngưỡng tối đa/)).toBeVisible();
+    expect(screen.getByText('Hiển thị 1–20 trên 95 chứng từ')).toBeVisible();
+    expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, limit: 20 }), expect.any(Object));
 
     const table = screen.getByRole('table');
     fireEvent.click(within(table).getByRole('button', { name: 'Xem & In phiếu' }));
     const modals = await screen.findAllByRole('dialog');
     expect(within(modals[0]).getAllByText('PT-GR-0901').length).toBeGreaterThanOrEqual(1);
     expect(api.read).toHaveBeenCalledWith('GROOMING', 'g'.repeat(24), expect.any(Object));
+    fireEvent.click(within(modals[0]).getByRole('button', { name: 'Đóng' }));
+
+    api.list.mockResolvedValueOnce({
+      items: [
+        {
+          sourceType: 'BOOKING',
+          sourceId: 'b'.repeat(24),
+          receiptNumber: 'PT-BK-0902',
+          referenceCode: 'BK-0902',
+          title: 'Tắm vệ sinh',
+          customerName: 'Trần Văn Bình',
+          serviceLocation: 'HOME',
+          executionWorkflow: 'VISIT_BASED',
+          bookingChannel: 'ONLINE',
+          occurredAt: '2026-12-09T01:00:00.000Z',
+          totalServiceValueVnd: 150000,
+          collectedVnd: 150000,
+          remainingDueVnd: 0,
+          paymentStatus: 'PAID',
+          invoiceStatus: 'PENDING_PROVIDER_CONFIG'
+        }
+      ],
+      summary: { totalCollectedVnd: 240000, totalRefundedVnd: 0, netCollectedVnd: 240000, reconciliationCount: 0, pendingInvoiceCount: 1, matchedCount: 95, truncated: false },
+      pagination: { page: 2, limit: 20, total: 95, totalPages: 5 }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }));
+    expect(await screen.findByText('BK-0902')).toBeVisible();
+    expect(screen.getByText('Hiển thị 21–40 trên 95 chứng từ')).toBeVisible();
+    expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 20 }), expect.any(Object));
 
     api.list.mockResolvedValueOnce({
       items: [],
-      summary: { totalCollectedVnd: 0, totalRefundedVnd: 0, netCollectedVnd: 0, reconciliationCount: 0, pendingInvoiceCount: 0, matchedCount: 0, truncated: true }
+      summary: { totalCollectedVnd: 0, totalRefundedVnd: 0, netCollectedVnd: 0, reconciliationCount: 0, pendingInvoiceCount: 0, matchedCount: 0, truncated: true },
+      pagination: { page: 1, limit: 20, total: 0, totalPages: 1 }
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Làm mới dữ liệu' }));
+    fireEvent.change(screen.getByLabelText('Trạng thái thu tiền'), { target: { value: 'PAID' } });
     expect(await screen.findByText(/Không có chứng từ nào khớp với bộ lọc hiện tại/)).toBeVisible();
+    expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 20, paymentState: 'PAID' }), expect.any(Object));
     expect(screen.getByText(/Phạm vi quét lịch sử đã chạm ngưỡng tối đa/)).toBeVisible();
   });
 

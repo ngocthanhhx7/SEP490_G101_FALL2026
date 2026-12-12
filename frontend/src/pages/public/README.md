@@ -12,6 +12,17 @@ Directed availability uses the backend's employee eligibility checks for every
 visit, and confirmation rechecks them transactionally. Optional MATCH snapshots
 prioritize advisory invitations; they never reserve or assign an employee.
 Private draft fields stay in memory; uncertain confirmation retains its key/body.
+The selected-service flow uses `BookingScheduleReview` on sitter selection and
+confirmation: the first three chronological visits are visible by default,
+with five visits per page on expansion. End times use the existing booking
+duration and Vietnam time zone; confirmation retains per-visit location and
+pickup details. Paging only changes presentation, never the submitted schedule.
+UC25 uses private `UC25BookingDateTime`, `UC25WeekCalendar` and
+`UC25CalendarTimeline` variants so the shared calendar consumers remain untouched.
+The draft event exposes separate edit/remove buttons; removal updates the matching
+visit/location/pickup and invalidates pricing. Immediate undo restores that visit
+with a new pickup identity; subsequent draft edits clear undo. The last removal
+leaves one empty slot for validation. No payment or API behavior changes.
 Login uses role-specific workspaces and a validated authorized return path;
 Customer defaults to Home. Guests can submit a sitter application with both
 email and phone; account creation follows Admin approval. Catalogue and detail booking actions open
@@ -146,3 +157,5 @@ chosen pet. Confirmation includes the selected profile version and responsibilit
 policy, uses the original single-booking checkout endpoint, and replays the same
 key/body when uncertain. Returning from the pet/address management tab
 refreshes setup and invalidates changed selected profiles and quotes.
+
+ContactPage consumes the public storefront directory, including configured locations and directions. The directory anchor is available on a cold navigation.

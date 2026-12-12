@@ -20,7 +20,7 @@ import { assertNoUnpaidGrooming } from './grooming-unpaid.service.js';
 import { assertOnlineGroomingNoShowAllowed } from './grooming-no-show.service.js';
 import { recordCounterGroomingRefunds } from './grooming-refund.service.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
-import { calculateGroomingPayable } from './grooming-payable.service.js';
+import { calculateGroomingPayable, isCounterPaidGroomingNoShow } from './grooming-payable.service.js';
 import { GROOMING_DISPLAY_REFUND_SOURCE_TYPES } from '../../constants/grooming.js';
 
 const MAX_ATTEMPTS = 4;
@@ -35,6 +35,7 @@ const cancelTooLate = (startAt, hotline) => new AppError(409, 'GROOMING_CANCEL_T
   : 'Lịch hẹn này không còn huỷ được tại đây. Vui lòng gọi cửa hàng.', { startAt: startAt.toISOString(), hotline });
 
 function deriveCustomerGroomingPaymentStatus(doc, payable) {
+  if (isCounterPaidGroomingNoShow(doc)) return 'PAID';
   if (doc.createdChannel === 'COUNTER' && doc.counterPaymentState === 'AWAITING_PAYMENT') return 'AWAITING_PAYMENT';
   if (!payable?.valid) return doc.payment ? 'PAID' : 'UNPAID';
   if (payable.readyPetCount === 0 && ['CANCELLED', 'NO_SHOW', 'CLOSED_NO_CHARGE'].includes(doc.status)) return 'NO_CHARGE';

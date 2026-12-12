@@ -1,36 +1,41 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Button, Dialog, Notice, Pagination, Toast } from '../../components/ui/index.js';
-import { StarRatingDisplay } from '../../components/product/ProductRatingStars.jsx';
-import { useApiResource } from '../../hooks/useApiResource.js';
-import { formatOrderDateTime, productErrorText, productMessage } from '../../utils/product-format.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, Dialog, Notice, Toast } from '../../components/ui/index.js';
+import { useSession } from '../../contexts/SessionContext.jsx';
+import { createApiClient } from '../../services/api-client.js';
+import { createReviewApi } from '../../services/review-api.js';
+import { productErrorText, productMessage, formatOrderDateTime } from '../../utils/product-format.js';
+import {
+  QualityDistributionBars,
+  QualityKpiCard,
+  QualityTrendChart,
+  formatScoreValue
+} from '../../components/quality/QualityShared.jsx';
+import { ProductRatingsTablePanel, SitterReviewsTablePanel } from '../../components/quality/QualityTables.jsx';
 import '../../components/product/product-shop.css';
 import './admin-product-ratings.css';
 
-const STAR_OPTIONS = [
-  ['', 'Tất cả'],
-  ['5', '5 sao'],
-  ['4', '4 sao'],
-  ['3', '3 sao'],
-  ['2', '2 sao'],
-  ['1', '1 sao']
-];
-
-const STATUS_OPTIONS = [
-  ['ALL', 'Tất cả'],
-  ['SHOWN', 'Đang hiện'],
-  ['HIDDEN', 'Đã ẩn']
-];
-
-const SEARCH_DELAY_MS = 300;
 const HIDE_REASON_MAX = 500;
-const PAGE_LIMIT = 20;
+const PERIOD_OPTIONS = [
+  ['7', '7 ngày qua'],
+  ['30', '30 ngày qua'],
+  ['90', '90 ngày qua'],
+  ['all', 'Toàn bộ']
+];
 
-export function AdminProductRatingsPage({ api }) {
-  const [productInput, setProductInput] = useState('');
-  const [productFilter, setProductFilter] = useState('');
-  const [ratingFilter, setRatingFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [page, setPage] = useState(1);
+export function AdminProductRatingsPage({ api, qualityApi: suppliedQualityApi, defaultTab }) {
+  const { getCsrfToken } = useSession({ optional: true });
+  const qualityApi = useMemo(() => {
+    if (suppliedQualityApi) return suppliedQualityApi;
+    if (typeof getCsrfToken === 'function' || api?.listOperationsReviews) {
+      return api?.listOperationsReviews ? api : createReviewApi({ request: createApiClient({ getCsrfToken }) });
+    }
+    return null;
+  }, [suppliedQualityApi, api, getCsrfToken]);
+
+  const showUnifiedWorkspace = Boolean(qualityApi);
+  const [activeTab, setActiveTab] = useState(defaultTab ?? 'products');
+  const [days, setDays] = useState('30');
+  const [overviewState, setOverviewState] = useState({ status: 'idle', data: null });
 
   const [hidingItem, setHidingItem] = useState(null);
   const [hideReason, setHideReason] = useState('');
@@ -41,33 +46,29 @@ export function AdminProductRatingsPage({ api }) {
   const [showingId, setShowingId] = useState(null);
   const [actionError, setActionError] = useState('');
   const [toastMessage, setToastMessage] = useState('');
+  const [refreshSignal, setRefreshSignal] = useState(0);
   const dismissToast = useCallback(() => setToastMessage(''), []);
 
+  const loadOverview = useCallback((signal) => {
+    if (!qualityApi?.qualityOverview) return;
+    setOverviewState((prev) => ({ ...prev, status: prev.data ? 'success' : 'loading' }));
+    qualityApi.qualityOverview({ days, signal })
+      .then((res) => {
+        if (signal?.aborted) return;
+        setOverviewState({ status: 'success', data: res.data });
+      })
+      .catch(() => {
+        if (signal?.aborted) return;
+        setOverviewState({ status: 'error', data: null });
+      });
+  }, [qualityApi, days]);
+
   useEffect(() => {
-    const trimmed = productInput.trim();
-    if (trimmed === productFilter) return undefined;
-    const timer = setTimeout(() => {
-      setProductFilter(trimmed);
-      setPage(1);
-    }, SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [productInput, productFilter]);
-
-  const load = useCallback(
-    ({ signal }) => api.listRatings({
-      product: productFilter,
-      rating: ratingFilter,
-      status: statusFilter,
-      page,
-      limit: PAGE_LIMIT
-    }, { signal }),
-    [api, productFilter, ratingFilter, statusFilter, page]
-  );
-  const resource = useApiResource(load);
-
-  const items = resource.data?.items ?? [];
-  const total = resource.data?.total ?? 0;
-  const hasFilters = Boolean(productInput.trim() || ratingFilter || statusFilter !== 'ALL');
+    if (!showUnifiedWorkspace || activeTab !== 'overview') return undefined;
+    const controller = new AbortController();
+    loadOverview(controller.signal);
+    return () => controller.abort();
+  }, [showUnifiedWorkspace, activeTab, loadOverview, refreshSignal]);
 
   function openHideDialog(item) {
     setHidingItem(item);
@@ -101,13 +102,13 @@ export function AdminProductRatingsPage({ api }) {
       setHidingItem(null);
       setHideReason('');
       setToastMessage(productMessage('MSG187', { action: 'ẩn' }));
-      resource.retry();
+      setRefreshSignal((n) => n + 1);
     } catch (failure) {
       if (failure?.fields?.reason === 'REQUIRED') {
         setHideReasonError(productMessage('MSG01'));
       } else {
         setHideSubmitError(productErrorText(failure));
-        if (failure?.code === 'PRODUCT_RATING_STATE_CONFLICT') resource.retry();
+        if (failure?.code === 'PRODUCT_RATING_STATE_CONFLICT') setRefreshSignal((n) => n + 1);
       }
     } finally {
       setHideBusy(false);
@@ -121,176 +122,142 @@ export function AdminProductRatingsPage({ api }) {
     try {
       await api.showRating(item.id);
       setToastMessage(productMessage('MSG187', { action: 'hiện lại' }));
-      resource.retry();
+      setRefreshSignal((n) => n + 1);
     } catch (failure) {
       setActionError(productErrorText(failure));
-      if (failure?.code === 'PRODUCT_RATING_STATE_CONFLICT') resource.retry();
+      if (failure?.code === 'PRODUCT_RATING_STATE_CONFLICT') setRefreshSignal((n) => n + 1);
     } finally {
       setShowingId(null);
     }
   }
 
-  function resetFilters() {
-    setProductInput('');
-    setProductFilter('');
-    setRatingFilter('');
-    setStatusFilter('ALL');
-    setPage(1);
-  }
-
   const hideFormId = hidingItem ? `hide-rating-form-${hidingItem.id}` : 'hide-rating-form';
+  const productStats = overviewState.data?.product ?? null;
+  const sitterStats = overviewState.data?.sitter ?? null;
 
   return (
-    <section className="pwc-shop" aria-labelledby="admin-product-ratings-title">
-      <h1 id="admin-product-ratings-title">Đánh giá sản phẩm</h1>
-      <p className="pwc-shop-lead">
-        Xem đánh giá của khách hàng cho các đơn sản phẩm online. Chỉ ẩn đánh giá có lời lẽ thô tục, thông tin cá nhân hoặc quảng cáo; không ẩn chỉ vì ít sao.
-      </p>
+    <section className="pwc-shop pwc-q-workspace" aria-labelledby="admin-product-ratings-title">
+      <header className="pwc-q-header">
+        <div>
+          <h1 id="admin-product-ratings-title">
+            {showUnifiedWorkspace ? 'Đánh giá & chất lượng' : 'Đánh giá sản phẩm'}
+          </h1>
+          <p className="pwc-shop-lead">
+            Quản lý phản hồi thực tế của khách hàng tách biệt theo Sản phẩm và Pet Sitter. Không sửa số sao hay nhận xét của khách; chỉ ẩn đánh giá vi phạm quy chuẩn.
+          </p>
+        </div>
+        {showUnifiedWorkspace && activeTab === 'overview' && (
+          <label className="pwc-ar-filter-field">
+            <span>Khoảng thời gian</span>
+            <select
+              className="pwc-q-select"
+              value={days}
+              onChange={(event) => setDays(event.target.value)}
+            >
+              {PERIOD_OPTIONS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+            </select>
+          </label>
+        )}
+      </header>
+
       <Toast message={toastMessage} onClose={dismissToast} />
       {actionError && <p className="pwc-shop-alert pwc-shop-alert--error" role="alert">{actionError}</p>}
 
-      <form className="pwc-ar-filters" role="search" onSubmit={(event) => event.preventDefault()}>
-        <label className="pwc-ar-filter-field">
-          <span>Sản phẩm</span>
-          <input
-            type="search"
-            className="pwc-shop-field"
-            maxLength={100}
-            value={productInput}
-            placeholder="Tên hoặc mã sản phẩm (VD: SP-0001)"
-            onChange={(event) => setProductInput(event.target.value)}
-          />
-        </label>
-        <label className="pwc-ar-filter-field">
-          <span>Số sao</span>
-          <select
-            className="pwc-shop-field"
-            value={ratingFilter}
-            onChange={(event) => { setRatingFilter(event.target.value); setPage(1); }}
-          >
-            {STAR_OPTIONS.map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
-          </select>
-        </label>
-        <label className="pwc-ar-filter-field">
-          <span>Trạng thái</span>
-          <select
-            className="pwc-shop-field"
-            value={statusFilter}
-            onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-          >
-            {STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        {hasFilters && (
-          <Button type="button" variant="secondary" onClick={resetFilters}>
-            Xóa bộ lọc
-          </Button>
-        )}
-      </form>
-
-      {resource.status === 'loading' && <Notice state="loading" title="Đang tải đánh giá sản phẩm…" />}
-      {resource.status === 'error' && (
-        <Notice
-          state="error"
-          title="Chưa tải được danh sách đánh giá"
-          action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>}
-        >
-          Vui lòng thử lại sau ít phút.
-        </Notice>
+      {showUnifiedWorkspace && (
+        <div role="tablist" aria-label="Phân hệ đánh giá" className="pwc-q-tabs">
+          <button type="button" role="tab" aria-selected={activeTab === 'overview'}
+            className={`pwc-q-tab${activeTab === 'overview' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('overview')}>
+            Tổng quan
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'products'}
+            className={`pwc-q-tab${activeTab === 'products' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('products')}>
+            Sản phẩm
+          </button>
+          <button type="button" role="tab" aria-selected={activeTab === 'sitters'}
+            className={`pwc-q-tab${activeTab === 'sitters' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('sitters')}>
+            Pet Sitter
+          </button>
+        </div>
       )}
 
-      {(resource.status === 'success' || resource.status === 'empty') && (
-        <div className="pwc-shop-panel pwc-ar-table-panel">
-          <div className="pwc-shop-table-wrap">
-            <table className="pwc-shop-table pwc-ar-table">
-              <thead>
-                <tr>
-                  <th>Ngày giờ</th>
-                  <th>Sản phẩm</th>
-                  <th>Mã đơn</th>
-                  <th>Khách hàng</th>
-                  <th>Số sao</th>
-                  <th>Nhận xét</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="pwc-ar-empty" role="status">
-                      {productMessage('MSG186')}
-                    </td>
-                  </tr>
-                ) : items.map((item) => (
-                  <tr key={item.id}>
-                    <td data-label="Ngày giờ">{formatOrderDateTime(item.submittedAt)}</td>
-                    <td data-label="Sản phẩm">
-                      <div>
-                        <strong>{item.productName}</strong>
-                        <span className="pwc-ar-product-code">{item.productCode}</span>
-                      </div>
-                    </td>
-                    <td data-label="Mã đơn"><strong>{item.orderCode}</strong></td>
-                    <td data-label="Khách hàng">{item.customerName}{item.simulatedDemo ? <span className="pwc-ar-product-code">Dữ liệu mô phỏng đồ án</span> : null}</td>
-                    <td data-label="Số sao">
-                      <span className="pwc-ar-stars-cell">
-                        <StarRatingDisplay rating={item.rating} size={15} />
-                        <strong>{item.rating}/5</strong>
-                      </span>
-                    </td>
-                    <td data-label="Nhận xét">
-                      <p className="pwc-ar-comment">{item.comment || '—'}</p>
-                    </td>
-                    <td data-label="Trạng thái">
-                      {item.status === 'SHOWN' ? (
-                        <span className="pwc-shop-status pwc-shop-status--done">Đang hiện</span>
-                      ) : (
-                        <div>
-                          <span className="pwc-shop-status pwc-shop-status--muted">Đã ẩn</span>
-                          <div className="pwc-ar-hidden-meta">
-                            <p><strong>Lý do:</strong> {item.hiddenReason}</p>
-                            <p><strong>Admin đã ẩn:</strong> {item.hiddenByName || 'Admin'}</p>
-                            <p><strong>Lúc ẩn:</strong> {formatOrderDateTime(item.hiddenAt)}</p>
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                    <td data-label="Thao tác" className="pwc-ar-actions-cell">
-                      {item.status === 'SHOWN' ? (
-                        <Button type="button" variant="secondary" className="pwc-ar-action-btn" onClick={() => openHideDialog(item)}>
-                          Ẩn
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="pwc-ar-action-btn"
-                          loading={showingId === item.id}
-                          disabled={Boolean(showingId)}
-                          onClick={() => handleShow(item)}
-                        >
-                          Hiện lại
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="pwc-ar-footer">
-            {total > 0 && resource.meta?.page ? (
-              <Pagination
-                {...resource.meta.page}
-                itemLabel="đánh giá"
-                onPageChange={setPage}
-              />
-            ) : (
-              <p className="pwc-shop-hint" role="status">Tổng: 0 đánh giá</p>
-            )}
-          </div>
+      {showUnifiedWorkspace && activeTab === 'overview' && (
+        <div className="pwc-q-workspace">
+          {overviewState.status === 'loading' && <Notice state="loading" title="Đang tổng hợp số liệu chất lượng…" />}
+          {overviewState.status === 'error' && (
+            <Notice state="error" title="Chưa tải được tổng quan chất lượng"
+              action={<Button variant="secondary" onClick={() => loadOverview()}>Thử lại</Button>}>
+              Vui lòng thử lại sau ít phút.
+            </Notice>
+          )}
+          {overviewState.data && (
+            <>
+              <div className="pwc-q-kpis">
+                <QualityKpiCard
+                  label="Điểm sản phẩm (đang hiện)"
+                  value={formatScoreValue(productStats?.average)}
+                  detail={`${productStats?.shownCount ?? 0} đánh giá hiển thị · ${productStats?.hiddenCount ?? 0} đã ẩn`}
+                />
+                <QualityKpiCard
+                  label="Điểm Pet Sitter"
+                  value={formatScoreValue(sitterStats?.average)}
+                  detail={`${sitterStats?.count ?? 0} đánh giá hợp lệ theo booking`}
+                />
+                <QualityKpiCard
+                  label="Tỷ lệ gửi đánh giá"
+                  value={productStats?.responseRate !== null && productStats?.responseRate !== undefined
+                    ? `${productStats.responseRate}% (SP)` : 'N/A'}
+                  detail={`SP: ${productStats?.cohortSubmittedCount ?? 0}/${productStats?.eligibleCount ?? 0}`}
+                />
+                <QualityKpiCard
+                  label="Phản hồi 1–2 sao cần lưu ý"
+                  value={(productStats?.negativeCount ?? 0) + (sitterStats?.negativeCount ?? 0)}
+                  detail={`SP: ${productStats?.negativeCount ?? 0} · Sitter: ${sitterStats?.negativeCount ?? 0} (không tự động ẩn)`}
+                  tone={(productStats?.negativeCount ?? 0) + (sitterStats?.negativeCount ?? 0) > 0 ? 'warning' : 'success'}
+                />
+              </div>
+
+              <div className="pwc-q-grid-2">
+                <QualityDistributionBars
+                  title="Phân bố đánh giá Sản phẩm"
+                  distribution={productStats?.distribution}
+                  total={productStats?.count ?? 0}
+                />
+                <QualityDistributionBars
+                  title="Phân bố đánh giá Pet Sitter"
+                  distribution={sitterStats?.distribution}
+                  total={sitterStats?.count ?? 0}
+                />
+              </div>
+
+              <div className="pwc-q-grid-2">
+                <QualityTrendChart title="Xu hướng Sản phẩm theo ngày" trend={productStats?.trend ?? []} />
+                <QualityTrendChart title="Xu hướng Pet Sitter theo ngày" trend={sitterStats?.trend ?? []} />
+              </div>
+
+              <p className="pwc-q-muted">
+                Cập nhật đến {formatOrderDateTime(overviewState.data.asOf)}. Sản phẩm và Pet Sitter được thống kê tách biệt để tránh gộp sai đối tượng đánh giá.
+              </p>
+            </>
+          )}
         </div>
+      )}
+
+      {(!showUnifiedWorkspace || activeTab === 'products') && (
+        <ProductRatingsTablePanel
+          fetchRatings={api.listRatings}
+          canModerate
+          onOpenHide={openHideDialog}
+          onShowRating={handleShow}
+          showingId={showingId}
+          refreshSignal={refreshSignal}
+        />
+      )}
+
+      {showUnifiedWorkspace && activeTab === 'sitters' && (
+        <SitterReviewsTablePanel fetchSitterReviews={qualityApi.listOperationsReviews} />
       )}
 
       {hidingItem && (

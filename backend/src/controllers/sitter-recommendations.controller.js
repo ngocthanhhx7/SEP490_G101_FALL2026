@@ -32,6 +32,11 @@ export function createAiController({ service, management }) {
     ),
     block: invoke(201, (req) => management.block(req.auth, req.body)),
     outcome: invoke(201, (req) => management.outcome(req.auth, req.body)),
-    status: invoke(200, req => management.rankingStatus(req.auth))
+    status: invoke(200, req => management.rankingStatus(req.auth)),
+    listRankingPolicies: invoke(200, req => management.listRankingPolicies(req.auth)),
+    approveRankingPolicy: invoke(200, req => management.approveRankingPolicy(req.auth, req.params.version, req.body)),
+    rollbackRankingPolicy: invoke(201, req => management.rollbackRankingPolicy(req.auth, req.params.version, req.body)),
+    simulateRanking: invoke(200, req => management.simulateRanking(req.auth, req.body)),
+    rankingAnalytics: invoke(200, req => management.rankingAnalytics(req.auth, req.query))
   };
 }

@@ -15,7 +15,7 @@ import {
   parseSubmitProductRating
 } from '../../validators/product-rating.validator.js';
 import { roundRatingAverage, shortenCustomerName } from '../../utils/product-rating-name.js';
-import { productSalesErrors, requireCustomer, requireRatingModerator } from './product-sales-errors.js';
+import { productSalesErrors, requireCustomer, requireRatingModerator, requireRatingViewer } from './product-sales-errors.js';
 import { isFixtureKey, loadFixtureUserIds } from '../fixture-isolation.service.js';
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -110,7 +110,7 @@ function toCustomerSubmittedView(doc) {
   };
 }
 
-function toAdminRatingView(doc, fixtureUserIds = new Set()) {
+function toAdminRatingView(doc, fixtureUserIds = new Set(), { maskCustomer = false } = {}) {
   const hidden = doc.status === 'HIDDEN';
   const simulatedDemo = isFixtureKey(doc.fixtureKey) || fixtureUserIds.has(String(doc.customerId));
   return {
@@ -121,17 +121,79 @@ function toAdminRatingView(doc, fixtureUserIds = new Set()) {
     productName: doc.productName,
     orderId: String(doc.orderId),
     orderCode: doc.orderCode,
-    customerId: String(doc.customerId),
-    customerName: doc.customerName,
+    ...(maskCustomer ? {} : { customerId: String(doc.customerId) }),
+    customerName: maskCustomer ? shortenCustomerName(doc.customerName) : doc.customerName,
     rating: doc.rating,
     comment: doc.comment ?? '',
     status: doc.status,
     hiddenReason: hidden ? (doc.hiddenReason ?? '') : null,
-    hiddenBy: hidden && doc.hiddenBy ? String(doc.hiddenBy) : null,
+    hiddenBy: !maskCustomer && hidden && doc.hiddenBy ? String(doc.hiddenBy) : null,
     hiddenByName: hidden ? (doc.hiddenByName ?? null) : null,
     hiddenAt: hidden ? (doc.hiddenAt ?? null) : null,
     version: doc.version ?? 0,
     ...(simulatedDemo ? { simulatedDemo: true } : {})
+  };
+}
+
+function buildAdminRatingFilter({ product, rating, status, from, to }) {
+  const filter = {};
+  if (status && status !== 'ALL') filter.status = status;
+  if (rating !== undefined) filter.rating = rating;
+  if (from || to) {
+    filter.submittedAt = {
+      ...(from ? { $gte: new Date(`${from}T00:00:00+07:00`) } : {}),
+      ...(to ? { $lte: new Date(new Date(`${to}T00:00:00+07:00`).getTime() + 86_400_000 - 1) } : {})
+    };
+  }
+  if (product) {
+    const pattern = escapeRegex(product);
+    filter.$or = [
+      { productName: { $regex: pattern, $options: 'i' } },
+      { productCode: { $regex: pattern, $options: 'i' } },
+      { orderCode: { $regex: pattern, $options: 'i' } }
+    ];
+  }
+  return filter;
+}
+
+async function aggregateAdminSummary(ProductRating, filter) {
+  if (typeof ProductRating.aggregate !== 'function') {
+    return { average: null, count: 0, shownCount: 0, hiddenCount: 0, negativeCount: 0, distribution: emptyDistribution() };
+  }
+  const [agg] = await ProductRating.aggregate([
+    { $match: filter },
+    {
+      $group: {
+        _id: null,
+        count: { $sum: 1 },
+        sum: { $sum: '$rating' },
+        shownCount: { $sum: { $cond: [{ $eq: ['$status', 'SHOWN'] }, 1, 0] } },
+        hiddenCount: { $sum: { $cond: [{ $eq: ['$status', 'HIDDEN'] }, 1, 0] } },
+        negativeCount: { $sum: { $cond: [{ $lte: ['$rating', 2] }, 1, 0] } },
+        s1: { $sum: { $cond: [{ $eq: ['$rating', 1] }, 1, 0] } },
+        s2: { $sum: { $cond: [{ $eq: ['$rating', 2] }, 1, 0] } },
+        s3: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+        s4: { $sum: { $cond: [{ $eq: ['$rating', 4] }, 1, 0] } },
+        s5: { $sum: { $cond: [{ $eq: ['$rating', 5] }, 1, 0] } }
+      }
+    }
+  ]);
+  if (!agg || !agg.count) {
+    return { average: null, count: 0, shownCount: 0, hiddenCount: 0, negativeCount: 0, distribution: emptyDistribution() };
+  }
+  return {
+    average: roundRatingAverage(agg.sum, agg.count),
+    count: agg.count,
+    shownCount: agg.shownCount ?? 0,
+    hiddenCount: agg.hiddenCount ?? 0,
+    negativeCount: agg.negativeCount ?? 0,
+    distribution: {
+      1: agg.s1 ?? 0,
+      2: agg.s2 ?? 0,
+      3: agg.s3 ?? 0,
+      4: agg.s4 ?? 0,
+      5: agg.s5 ?? 0
+    }
   };
 }
 
@@ -237,31 +299,51 @@ export function createProductRatingService({ connection, clock = Date.now }) {
       };
     },
 
-    // UC-98: Admin list of all ratings (shown and hidden), filtered by product/stars/status, newest first, 20 per page.
+    // UC-98: Admin list of all ratings (shown and hidden), filtered by product/orderCode/stars/status/date, newest first, 20 per page.
     async listAdmin(actor, query) {
       requireRatingModerator(actor);
-      const { product, rating, status, page, limit } = parseAdminRatingListQuery(query);
-      const filter = {};
-      if (status && status !== 'ALL') filter.status = status;
-      if (rating !== undefined) filter.rating = rating;
-      if (product) {
-        const pattern = escapeRegex(product);
-        filter.$or = [
-          { productName: { $regex: pattern, $options: 'i' } },
-          { productCode: { $regex: pattern, $options: 'i' } }
-        ];
-      }
-      const [docs, total] = await Promise.all([
+      const parsed = parseAdminRatingListQuery(query);
+      const { page, limit } = parsed;
+      const filter = buildAdminRatingFilter(parsed);
+      const [docs, total, summary] = await Promise.all([
         ProductRating.find(filter)
           .sort({ submittedAt: -1, _id: -1 })
           .skip((page - 1) * limit)
           .limit(limit)
           .lean(),
-        ProductRating.countDocuments(filter)
+        ProductRating.countDocuments(filter),
+        aggregateAdminSummary(ProductRating, filter)
       ]);
       const fixtureUserIds = await loadFixtureUserIds(connection, docs.map((doc) => doc.customerId));
       return {
         items: docs.map((doc) => toAdminRatingView(doc, fixtureUserIds)),
+        summary,
+        page,
+        limit,
+        total
+      };
+    },
+
+    // Read-only list for Sale Staff & Admin (Sale Staff sees shortened customer names and no customerId).
+    async listForSaleStaff(actor, query) {
+      requireRatingViewer(actor);
+      const isAdmin = actor.roles.includes('ADMIN');
+      const parsed = parseAdminRatingListQuery(query);
+      const { page, limit } = parsed;
+      const filter = buildAdminRatingFilter(parsed);
+      const [docs, total, summary] = await Promise.all([
+        ProductRating.find(filter)
+          .sort({ submittedAt: -1, _id: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+        ProductRating.countDocuments(filter),
+        aggregateAdminSummary(ProductRating, filter)
+      ]);
+      const fixtureUserIds = await loadFixtureUserIds(connection, docs.map((doc) => doc.customerId));
+      return {
+        items: docs.map((doc) => toAdminRatingView(doc, fixtureUserIds, { maskCustomer: !isAdmin })),
+        summary,
         page,
         limit,
         total

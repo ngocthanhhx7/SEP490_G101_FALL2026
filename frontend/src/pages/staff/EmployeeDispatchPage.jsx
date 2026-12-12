@@ -3,15 +3,15 @@ import {
   OperationsTable,
   OperationsBadge,
 } from '../../components/common/OperationsWorkspace.jsx';
-import { useCallback, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
 import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { DispatchDetailWorkspace } from './dispatch-detail/DispatchDetailWorkspace.jsx';
 import { StaffTravelMonitor } from './StaffTravelMonitor.jsx';
-import { VisitBoard } from './visit-board/VisitBoard.jsx';
+import { VisitBoard, VisitPaginationBar } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
 import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
 import { formatClosureDateTime, formatClosureLocalDate } from '../../utils/visit-closure-format.js';
@@ -30,10 +30,41 @@ const reviewLabel = (code) =>
     PAYMENT_REQUIRED: 'Chưa xác nhận được khoản thanh toán của lịch đặt nên chưa gửi được lời mời.',
     VISIT_UNAVAILABLE: 'Lịch đặt chưa ở trạng thái gửi được lời mời.',
   })[code] ?? 'Cần kiểm tra và sắp xếp người nhận ca.';
+
+function DispatchUrlSync({ tab, filterState }) {
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (!filterState) return;
+    const next = new globalThis.URLSearchParams(params);
+    if (tab && tab !== 'needs') next.set('tab', tab);
+    else next.delete('tab');
+    if (filterState.text?.trim()) next.set('q', filterState.text.trim());
+    else next.delete('q');
+    if (filterState.areaCode) next.set('area', filterState.areaCode);
+    else next.delete('area');
+    if (filterState.reason) next.set('reason', filterState.reason);
+    else next.delete('reason');
+    if (filterState.fromDate) next.set('from', filterState.fromDate);
+    else next.delete('from');
+    if (filterState.toDate) next.set('to', filterState.toDate);
+    else next.delete('to');
+    if (filterState.limit && Number(filterState.limit) !== 20) next.set('limit', String(filterState.limit));
+    else next.delete('limit');
+    if (next.toString() !== params.toString()) {
+      setParams(next, { replace: true });
+    }
+  }, [tab, filterState, params, setParams]);
+  return null;
+}
+
 export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCloseVisit, initialWorkflowId, initialWithdrawalId, initialClosureId, initialHandoverVisitId, initialTab, initialFilters, reassignedNotice, onReassign, canVerifyClosure = false }) {
+  const inRouter = useInRouterContext();
   const validSelection = !selectedSitter || /^[a-f0-9]{24}$/i.test(selectedSitter);
   const [visitTravelEnabled, setVisitTravelEnabled] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [syncedFilters, setSyncedFilters] = useState(initialFilters ?? null);
+  const [todayPage, setTodayPage] = useState(1);
+  const [todayLimit, setTodayLimit] = useState(20);
   const load = useCallback(async ({ signal }) => {
     const result = await api.queue({ signal });
     if (!signal.aborted && !result.pending) {
@@ -85,9 +116,14 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
   const rows = queue.data?.items ?? [],
     active = selectedDetails.data?.id === selected ? selectedDetails.data : rows.find((row) => row.id === selected),
     today = queue.data?.today;
+  const todayItems = today?.items ?? [];
+  const todayTotalPages = Math.max(1, Math.ceil(todayItems.length / todayLimit));
+  const safeTodayPage = Math.min(todayPage, todayTotalPages);
+  const pagedTodayItems = todayItems.slice((safeTodayPage - 1) * todayLimit, safeTodayPage * todayLimit);
   const area = (code) => queue.data?.workAreas?.find((a) => a.code === code)?.label ?? 'Chưa rõ khu vực';
   return (
     <section className="ops-workspace employee-scheduling">
+      {inRouter && <DispatchUrlSync tab={tab} filterState={syncedFilters} />}
       <header>
         <div>
           <h1>Điều phối ca chăm sóc</h1>
@@ -142,6 +178,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
       {queue.status === 'loading' && <p role="status">Đang tải ca…</p>}
       <VisitBoard initialFilters={initialFilters} onReassign={onReassign} initialHandoverVisitId={initialHandoverVisitId} initialWorkflowId={initialWorkflowId} api={api} tab={tab} onTab={setTab} todayTotal={today?.summary?.total} workAreas={queue.data?.workAreas}
         openableIds={queue.data && new Set(rows.map((row) => row.id))} onOpenDispatch={openVisit} onChanged={queue.retry}
+        onFilterStateChange={setSyncedFilters}
         initialWithdrawalId={initialWithdrawalId} initialClosureId={initialClosureId} canVerifyClosure={canVerifyClosure} refreshKey={refreshTick} />
       {['error', 'forbidden', 'pending'].includes(queue.status) && (
         <p role="alert">
@@ -159,7 +196,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
         </header>
         <div className="visit-board"><OperationsTable
           label="Buổi chăm sóc hôm nay"
-          rows={today?.items ?? []}
+          rows={pagedTodayItems}
           rowClassName={(r) => (r.late ? 'visit-board__row--late' : undefined)}
           empty={today ? 'Chưa có buổi chăm sóc hôm nay.' : 'Chưa có số liệu hôm nay.'}
           columns={[
@@ -173,11 +210,24 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
               render: (r) => r.late ? <OperationsBadge tone="danger">Chưa check-in, cần kiểm tra</OperationsBadge> : <VisitBoardStatus row={r} />,
             },
           ]}
-        /></div>
+        />
+        {todayItems.length > 0 && (
+          <VisitPaginationBar
+            page={safeTodayPage}
+            totalPages={todayTotalPages}
+            hasPrev={safeTodayPage > 1}
+            hasNext={safeTodayPage < todayTotalPages}
+            onPrev={() => setTodayPage(p => Math.max(1, p - 1))}
+            onNext={() => setTodayPage(p => Math.min(todayTotalPages, p + 1))}
+            loading={false}
+            limit={todayLimit}
+            onLimitChange={(nextLimit) => { setTodayLimit(nextLimit); setTodayPage(1); }}
+          />
+        )}
+        </div>
         {today?.hasMore && (
           <p className="ops-muted">
-            Đang hiển thị 50 buổi đầu tiên trên tổng {today.summary.total} buổi. Báo cáo phía trên tính toàn
-            bộ ngày.
+            Đang hiển thị 50 buổi đầu tiên trên tổng {today.summary.total} buổi. Dùng tab Tất cả buổi để xem toàn bộ theo trang.
           </p>
         )}
       </section>}

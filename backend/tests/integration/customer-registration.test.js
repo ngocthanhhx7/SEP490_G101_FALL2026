@@ -27,9 +27,9 @@ let models;
 let contactCrypto;
 let clockNow;
 
-function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, smsRegistrationEnabled = false } = {}) {
+function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, smsRegistrationEnabled = false, phoneOtp } = {}) {
   const sent = [];
-  const contactDelivery = { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
+  const contactDelivery = { phoneOtp, send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
   const sessionService = createSessionService({ connection, User, models,
     tokenSecret: `${secret}-token-secret`, csrfSecret: `${secret}-csrf-secret`, clock: () => clockNow });
   const registrationPolicyService = { validateAndBuildReceipt: jest.fn(async ({ policyVersions: accepted, now }) => {
@@ -295,11 +295,16 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     });
   });
 
-  test('IT-FE01-UC01-02: registers a Customer by PHONE with mock SMS delivery when SMS_ENABLED is true', async () => {
-    const { app, sessionService, sent } = fixture({ smsRegistrationEnabled: true });
+  test('IT-FE01-UC01-02: registers a Customer by PHONE after eOTP verifies the code', async () => {
+    const requestId = 'c1'.repeat(16);
+    const phoneOtp = {
+      send: jest.fn(async () => ({ status: 'ACCEPTED', requestId, expiresInSeconds: 180 })),
+      verify: jest.fn(async () => 'VERIFIED'),
+    };
+    const { app, sessionService, sent } = fixture({ smsRegistrationEnabled: true, phoneOtp });
     const challenge = await startChallenge(app, { channel: 'PHONE', contact: '+84912345678' });
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ kind: 'OTP', purpose: 'REGISTER', channel: 'PHONE', to: '+84912345678', code });
+    expect(sent).toHaveLength(0);
+    expect(phoneOtp.send).toHaveBeenCalledWith({ phone: '+84912345678' });
 
     const response = await request(app).post('/api/v1/otp-verifications')
       .send(verificationBody(challenge, { familyAndMiddleName: 'Trần Thị', givenName: 'Bình', displayName: 'Trần Thị Bình' }))
@@ -313,6 +318,7 @@ describe('P07 Customer registration over P06 OTP with isolated MongoDB', () => {
     });
     const users = await User.find({}).lean();
     expect(users).toHaveLength(1);
+    expect(phoneOtp.verify).toHaveBeenCalledWith({ phone: '+84912345678', requestId, code });
     expect(await models.Contact.countDocuments({ userId: users[0]._id, channel: 'PHONE', state: 'VERIFIED' })).toBe(1);
     const sessionToken = response.headers['set-cookie'][0].match(/pwc_session=([^;]+)/)[1];
     await expect(sessionService.authenticate({ headers: { cookie: `pwc_session=${sessionToken}` } }))

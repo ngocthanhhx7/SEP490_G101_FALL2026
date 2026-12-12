@@ -1,5 +1,7 @@
 # P12 — eSMS OTP adapter runbook
 
+Lưu trữ lịch sử tích hợp eSMS. Xem [runbook OTP](account-policy-otp.md) cho cấu hình đang phát triển.
+
 Ngày kiểm tra nguồn: 14/10/2026. WBS-066 / UC-01, UC-02, UC-04, UC-05. Adapter gửi OTP do P06 tạo; P06 vẫn sở hữu sinh mã, purpose binding, xác minh, quota, khóa và session. P12 không thêm route hoặc tự xác minh mã.
 
 ## Chọn nhà cung cấp và giá

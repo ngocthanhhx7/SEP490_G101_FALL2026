@@ -1,0 +1,110 @@
+{
+  "type": "Chrome real BookingFlow with fixture API; no real transactions; mobile viewport emulation",
+  "results": [
+    {
+      "width": 1440,
+      "geometry": {
+        "overflow": false,
+        "events": [
+          {
+            "text": "08:30–08:45",
+            "height": 24,
+            "editWidth": 65.6875,
+            "textWidth": 56.4375,
+            "textHeight": 14,
+            "removeWidth": 24,
+            "removeHeight": 24,
+            "textFits": true,
+            "independent": true
+          },
+          {
+            "text": "09:30–09:45",
+            "height": 24,
+            "editWidth": 65.6875,
+            "textWidth": 56.4375,
+            "textHeight": 14,
+            "removeWidth": 24,
+            "removeHeight": 24,
+            "textFits": true,
+            "independent": true
+          }
+        ]
+      },
+      "delete": true,
+      "undo": true,
+      "editDoesNotDelete": true,
+      "lastDelete": true,
+      "lastUndo": true
+    },
+    {
+      "width": 390,
+      "geometry": {
+        "overflow": false,
+        "events": [
+          {
+            "text": "08:30–08:45",
+            "height": 44,
+            "editWidth": 220.21875,
+            "textWidth": 72.25,
+            "textHeight": 17,
+            "removeWidth": 44,
+            "removeHeight": 44,
+            "textFits": true,
+            "independent": true
+          },
+          {
+            "text": "09:30–09:45",
+            "height": 44,
+            "editWidth": 220.21875,
+            "textWidth": 72.25,
+            "textHeight": 17,
+            "removeWidth": 44,
+            "removeHeight": 44,
+            "textFits": true,
+            "independent": true
+          }
+        ]
+      },
+      "delete": true,
+      "undo": true,
+      "editDoesNotDelete": true,
+      "lastDelete": true,
+      "lastUndo": true
+    },
+    {
+      "width": 320,
+      "geometry": {
+        "overflow": false,
+        "events": [
+          {
+            "text": "08:30–08:45",
+            "height": 44,
+            "editWidth": 150.21875,
+            "textWidth": 72.25,
+            "textHeight": 17,
+            "removeWidth": 44,
+            "removeHeight": 44,
+            "textFits": true,
+            "independent": true
+          },
+          {
+            "text": "09:30–09:45",
+            "height": 44,
+            "editWidth": 150.21875,
+            "textWidth": 72.25,
+            "textHeight": 17,
+            "removeWidth": 44,
+            "removeHeight": 44,
+            "textFits": true,
+            "independent": true
+          }
+        ]
+      },
+      "delete": true,
+      "undo": true,
+      "editDoesNotDelete": true,
+      "lastDelete": true,
+      "lastUndo": true
+    }
+  ]
+}

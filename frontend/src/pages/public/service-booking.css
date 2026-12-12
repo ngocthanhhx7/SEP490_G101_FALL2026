@@ -86,6 +86,36 @@
 .booking-schedule-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; font-size: .85rem; }
 .booking-schedule-review { display: grid; gap: .25rem; margin-bottom: 1rem; color: var(--pwc-ink); padding: .75rem 1rem; background: var(--pwc-lavender-soft); border-radius: var(--pwc-radius-control); }
 .booking-schedule-review span { font-size: .85rem; color: var(--pwc-ink-muted); }
+.booking-schedule-review--paged { gap: .85rem; padding: 1rem; }
+.booking-schedule-review__header { display: flex; align-items: center; gap: .75rem; }
+.booking-schedule-review__header svg { flex: none; color: var(--pwc-ink); }
+.booking-schedule-review__header > div { display: grid; gap: .2rem; min-width: 0; }
+.booking-schedule-review__header strong { font-size: 1.1rem; }
+.booking-schedule-review__period { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: 0; }
+.booking-schedule-review__period > div { background: var(--pwc-surface); border-radius: 8px; padding: .65rem .75rem; min-width: 0; }
+.booking-schedule-review__period dt { font-size: .8rem; color: var(--pwc-ink-muted); }
+.booking-schedule-review__period dd { margin: .2rem 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.booking-schedule-review__list { display: grid; gap: .5rem; padding: 0; margin: 0; list-style: none; }
+.booking-schedule-review__visit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; background: var(--pwc-surface); border: 1px solid var(--pwc-border); border-radius: 10px; padding: .75rem; }
+.booking-schedule-review__date, .booking-schedule-review__time { display: grid; align-content: start; gap: .15rem; min-width: 0; }
+.booking-schedule-review__date span { color: var(--pwc-ink); font-weight: 700; }
+.booking-schedule-review__date strong, .booking-schedule-review__time strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.booking-schedule-review__time { text-align: right; }
+.booking-schedule-review__details { grid-column: 1 / -1; padding-top: .5rem; border-top: 1px solid var(--pwc-border); color: var(--pwc-ink-muted); font-size: .85rem; overflow-wrap: anywhere; }
+.booking-schedule-review__pagination { display: grid; gap: .35rem; text-align: center; }
+.booking-schedule-review__controls { display: flex; align-items: center; justify-content: space-between; gap: .25rem; }
+.booking-schedule-review--paged .pwc-button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; padding: .5rem .65rem; border: 1px solid var(--pwc-ink); background: var(--pwc-surface); color: var(--pwc-ink); }
+.booking-schedule-review--paged .pwc-button:hover:not(:disabled) { background: var(--pwc-lavender-soft); }
+.booking-schedule-review--paged .pwc-button:disabled { border-color: var(--pwc-border); color: var(--pwc-disabled-ink); background: var(--pwc-disabled-surface); }
+.booking-schedule-review__toggle { width: 100%; }
+.booking-schedule-review__total { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-top: 1px solid var(--pwc-border); padding-top: .65rem; }
+.booking-schedule-review__total strong { text-align: right; }
+@media (max-width: 390px) {
+  .booking-schedule-review--paged { padding: .65rem; }
+  .booking-schedule-review__visit { padding: .65rem; font-size: .875rem; }
+  .booking-schedule-review__period > div { padding: .5rem; }
+  .booking-schedule-review--paged .pwc-button { font-size: .875rem; }
+}
 @media (max-width: 720px) {
   .booking-flow .booking-compose { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .booking-flow fieldset.booking-compose__schedule { padding-inline: .65rem; }
@@ -289,6 +319,83 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-flow--single-pet .pwc-week-calendar__toolbar > strong { color: var(--booking-purple); }
 .booking-flow--single-pet .pwc-calendar-timeline { max-height: 18rem; }
 .booking-flow--single-pet .pwc-calendar-timeline__event { white-space: normal; line-height: 1.2; }
+/* Give short visits room for one text line without stretching individual time blocks. */
+@media (min-width: 721px) {
+  .booking-flow--single-pet[data-short-visits] .pwc-calendar-timeline { --calendar-hour: 64px; }
+}
+.booking-flow--single-pet[data-short-visits] .pwc-week-calendar .pwc-calendar-timeline__event {
+  padding-block: 0; padding-inline: 2px; white-space: nowrap;
+  font-size: 11px; line-height: 1; align-content: center;
+}
+.booking-flow--single-pet[data-short-visits] .pwc-calendar-timeline__event small { display: none; }
+/* UC25 only: keep the time-scaled event with two sibling actions, not nested buttons. */
+.booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-timeline {
+  --calendar-hour: var(--uc25-desktop-hour, 50px);
+}
+.booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar .uc25-calendar-event {
+  display: grid; grid-template-columns: minmax(0, 1fr) 24px; grid-template-rows: minmax(0, 1fr); align-items: stretch; align-content: stretch;
+  padding: 0; pointer-events: auto; overflow: hidden;
+}
+.booking-flow--single-pet .uc25-booking-calendar .uc25-calendar-event > button {
+  min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: inherit; font: inherit; line-height: 1; margin: 0;
+}
+.booking-flow--single-pet .uc25-booking-calendar button.uc25-calendar-event__edit {
+  text-align: left; align-content: center; padding-inline: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.booking-flow--single-pet .uc25-booking-calendar button.uc25-calendar-event__remove {
+  display: grid; place-items: center; align-self: stretch;
+  border-inline-start: 1px solid currentColor; font-size: 18px; font-weight: 700;
+}
+.booking-flow--single-pet .uc25-booking-calendar .uc25-calendar-event > button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 22%);
+}
+.booking-flow--single-pet .uc25-booking-calendar .uc25-calendar-event > button:focus-visible {
+  outline: 2px solid currentColor; outline-offset: -2px;
+}
+/* Keep the week view readable when the available width is reduced by the sidebar. */
+.booking-flow--single-pet .uc25-booking-calendar { container-type: inline-size; }
+@media (min-width: 1280px) {
+  .service-booking:has(.booking-flow--single-pet) { max-width: 1280px; }
+}
+@media (min-width: 1100px) {
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-month {
+    max-width: 10.5rem;
+  }
+}
+@container (min-width: 850px) {
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar__layout {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+  }
+}
+@media (max-width: 1100px) {
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-timeline__grid {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-timeline__column[data-active="false"] { display: none; }
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar[data-timeline] .pwc-week-calendar__days { margin-inline-start: 0; padding-inline-end: 0; }
+}
+@media (max-width: 760px) {
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-timeline {
+    --calendar-hour: var(--uc25-mobile-hour, 88px);
+  }
+  .booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar .uc25-calendar-event { grid-template-columns: minmax(0, 1fr) 44px; }
+  .booking-flow--single-pet .uc25-booking-calendar button.uc25-calendar-event__edit { font-size: .8rem; padding-inline: .35rem; }
+}
+.booking-flow--single-pet .uc25-calendar-summary { margin-top: .75rem; display: grid; gap: .55rem; }
+.booking-flow--single-pet .uc25-calendar-summary__count { display: flex; align-items: center; gap: .65rem; background: #eaf5f0; color: #106b5c; border-radius: 10px; padding: .75rem; }
+.booking-flow--single-pet .uc25-calendar-summary__count svg { flex: none; }
+.booking-flow--single-pet .uc25-calendar-summary__count > div { display: grid; gap: .2rem; min-width: 0; }
+.booking-flow--single-pet .uc25-calendar-summary__count span { font-size: .8rem; overflow-wrap: anywhere; }
+.booking-flow--single-pet .uc25-calendar-summary .booking-calendar-mode { margin: 0; }
+.booking-flow--single-pet .uc25-calendar-summary__undo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .6rem .75rem; border: 1px solid var(--booking-line); border-radius: 10px; }
+.booking-flow--single-pet .uc25-calendar-summary__undo span { flex: 1; min-width: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.booking-flow--single-pet .uc25-calendar-summary__undo button { min-height: 44px; }
 .booking-flow--single-pet .pwc-booking-daytime__direct { border-top: 1px solid #eeeaf1; margin-top: .7rem; }
 .booking-direct-entry > p, .booking-flow .booking-calendar-mode { font-size: .82rem; color: var(--pwc-ink-muted); line-height: 1.5; margin: 0 0 .7rem; }
 .booking-flow .booking-calendar-mode { margin: .75rem 0 0; }
@@ -317,6 +424,9 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-single-price__total dd { font-size: 1.35rem; line-height: 1.3; }
 .booking-flow .booking-single-price__note { margin: .65rem 0 0; font-size: .78rem; color: #706975; }
 .booking-flow--single-pet .booking-next-hint { margin-top: 1rem; }
+.booking-flow--single-pet :is([data-uc25-error], .booking-pet-dropdown__trigger) { scroll-margin-block: 4rem; }
+.booking-flow--single-pet :is([data-uc25-error], .booking-pet-dropdown__trigger):focus { outline: 2px solid #8056b3; outline-offset: 3px; }
+.booking-flow--single-pet .uc25-calendar-validation { margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .booking-flow--single-pet .booking-actions--draft { justify-content: flex-end; }
 .booking-flow--single-pet .booking-actions--draft .pwc-button-primary { background: #f9c83e; color: var(--booking-purple); border-color: #f9c83e; border-radius: 999px; }
 .booking-flow--single-pet .booking-actions--draft .pwc-button-primary:hover:not(:disabled) { background: #f1bc27; }

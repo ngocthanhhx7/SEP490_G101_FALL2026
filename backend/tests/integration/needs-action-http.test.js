@@ -106,6 +106,43 @@ describe('visit board routes', () => {
     });
     expect(res.text).not.toMatch(new RegExp(`${SITTER_PHONE}|${CUSTOMER_PHONE}|phone`, 'iu'));
   });
+
+  test('supports server-side limit (10..50), fromDate/toDate filtering, and cursor binding', async () => {
+    await call(app, 'get', '/visit-board?limit=9', 'staff').expect(422);
+    await call(app, 'get', '/visit-board?limit=51', 'staff').expect(422);
+    await call(app, 'get', '/visit-board?fromDate=2026-02-30', 'staff').expect(422);
+    await call(app, 'get', '/visit-board?fromDate=2026-12-10&toDate=2026-12-09', 'staff').expect(422);
+
+    const createdIds = [];
+    const baseDay = Date.parse('2026-12-20T01:00:00Z');
+    for (let i = 0; i < 12; i++) {
+      const vid = oid();
+      const bid = oid();
+      await col('bookings').insertOne({ _id: bid, customerId: users.customer._id, state: 'ASSIGNED', carePlanState: 'APPROVED', paymentMode: 'POSTPAY', visitIds: [vid] });
+      await col('visits').insertOne({
+        _id: vid, bookingId: bid, customerId: users.customer._id, sitterId: users.sitter._id, state: 'ASSIGNED', version: 1,
+        areaCode: 'DISTRICT_TAY_HO', startAt: new Date(baseDay + i * 3600000), endAt: new Date(baseDay + i * 3600000 + 1800000),
+        snapshots: { serviceName: 'Chăm sóc tại nhà' }
+      });
+      createdIds.push(String(vid));
+    }
+
+    const p1 = await call(app, 'get', '/visit-board?tab=all&areaCode=DISTRICT_TAY_HO&fromDate=2026-12-20&toDate=2026-12-21&limit=10', 'staff').expect(200);
+    expect(p1.body.data.items).toHaveLength(10);
+    expect(p1.body.data.hasMore).toBe(true);
+    expect(p1.body.data.nextCursor).toBeTruthy();
+
+    const p2 = await call(app, 'get', `/visit-board?tab=all&areaCode=DISTRICT_TAY_HO&fromDate=2026-12-20&toDate=2026-12-21&limit=10&cursor=${encodeURIComponent(p1.body.data.nextCursor)}`, 'staff').expect(200);
+    expect(p2.body.data.items).toHaveLength(2);
+    expect(p2.body.data.hasMore).toBe(false);
+    expect(p2.body.data.nextCursor).toBeNull();
+    const allIds = [...p1.body.data.items.map(i => i.id), ...p2.body.data.items.map(i => i.id)];
+    expect(allIds).toEqual(createdIds);
+
+    // Changing limit or fromDate invalidates cursor
+    await call(app, 'get', `/visit-board?tab=all&areaCode=DISTRICT_TAY_HO&fromDate=2026-12-20&toDate=2026-12-21&limit=20&cursor=${encodeURIComponent(p1.body.data.nextCursor)}`, 'staff').expect(422);
+    await call(app, 'get', `/visit-board?tab=all&areaCode=DISTRICT_TAY_HO&fromDate=2026-12-19&toDate=2026-12-21&limit=10&cursor=${encodeURIComponent(p1.body.data.nextCursor)}`, 'staff').expect(422);
+  });
 });
 
 describe('Call: phone number of one visit', () => {

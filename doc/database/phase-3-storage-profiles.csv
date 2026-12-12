@@ -89,6 +89,7 @@ salaryadvances,,RCP,RCP,RCP,RCP
 serviceareacommands,,RCP,RCP,RCP,RCP
 serviceareas,,RCP,RCP,RCP,RCP
 serviceaudits,,,,,
+servicephotos,RCP,RCP,RCP,RCP,RCP
 servicepolicyversions,RCP,RCP,RCP,RCP,RCP
 servicepresentations,,,,,
 servicepriceaudits,,,,,
@@ -114,6 +115,7 @@ sitterrankmodelreviews,,RCP,RCP,RCP,RCP
 sitterstatuses,,RCP,RCP,RCP,RCP
 stockadjustments,,RCP,RCP,RCP,RCP
 suppliers,,RCP,RCP,RCP,RCP
+storefrontdirectories,RCP,RCP,RCP,RCP,RCP
 systemsettingaudits,,,,,
 systemsettingversions,RCP,RCP,RCP,RCP,RCP
 taxassessments,,CP,CP,CP,CP

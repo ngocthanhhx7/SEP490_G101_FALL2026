@@ -11,6 +11,7 @@ import { createContactCrypto } from '../../src/services/contact-crypto.service.j
 import { createCounterCustomerService } from '../../src/services/counter-booking/counter-customer.service.js';
 import { createCustomerPhoneDirectory } from '../../src/services/product-sales/customer-phone-directory.service.js';
 import { createContactDelivery } from '../../src/services/contact-delivery.service.js';
+import { createEotpPhoneOtp } from '../../src/services/eotp-phone-otp.service.js';
 import { createOtpService } from '../../src/services/otp-verification.service.js';
 import { createSessionService, lockUserAndRevokeSessions } from '../../src/services/session.service.js';
 import { createAccountSettingsService } from '../../src/services/account-settings.service.js';
@@ -20,9 +21,9 @@ import { errorHandler, requestId } from '../../src/middlewares/http.js';
 const key = 'synthetic-auth-test-secret-at-least-32-bytes';
 let replica, connection, User, models, contactCrypto, clockNow;
 
-function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {}, verificationHandlers } = {}) {
+function fixture({ deliveryResult = { status: 'ACCEPTED', code: 'SYNTHETIC_ACCEPTED' }, logger = () => {}, verificationHandlers, phoneOtp } = {}) {
   const sent = [];
-  const contactDelivery = { send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
+  const contactDelivery = { phoneOtp, send: jest.fn(async command => { sent.push(command); return deliveryResult; }) };
   const sessionService = createSessionService({ connection, User, models,
     tokenSecret: `${key}-token`, csrfSecret: `${key}-csrf`, clock: () => clockNow });
   const otpService = createOtpService({ connection, User, models, contactDelivery, sessionService, contactCrypto,
@@ -64,6 +65,145 @@ beforeEach(async () => {
 });
 
 afterAll(async () => { await connection?.close(); await replica?.stop(); }, 30000);
+
+
+describe('eOTP phone challenges using an isolated MongoDB replica set', () => {
+  const contact = '+84901888484';
+  const command = { channel: 'PHONE', contact, purpose: 'LOGIN' };
+  const requestId = 'b1'.repeat(16);
+
+  function provider({ sendStatus = 'sent', onVerify } = {}) {
+    let verified = false;
+    const fetchImpl = jest.fn(async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url.endsWith('/otp/send')) {
+        expect(body).toEqual({ phone: contact, channel: 'sms', sandbox: true });
+        return globalThis.Response.json({ ok: true, sandbox: true, cost: 0, status: sendStatus,
+          phone_e164: contact, request_id: requestId, sandbox_code: '456789', expires_in: 120 });
+      }
+      expect(url).toBe('https://eotp.com.vn/api/v1/otp/verify');
+      expect(body).toMatchObject({ request_id: requestId, phone: contact });
+      if (onVerify) await onVerify();
+      if (verified) return globalThis.Response.json({ ok: false, error: 'expired' }, { status: 410 });
+      if (body.code !== '456789') return globalThis.Response.json({ ok: false, error: 'wrong_code' }, { status: 400 });
+      verified = true;
+      return globalThis.Response.json({ ok: true, verified: true });
+    });
+    const phoneOtp = createEotpPhoneOtp({ fetchImpl, env: {
+      EOTP_ENABLED: 'true', EOTP_SANDBOX: 'true', EASYOTP_API_KEY: 'eo_live_' + '1'.repeat(16),
+      EASYOTP_API_SECRET: 'eo_sec_' + '2'.repeat(32)
+    } });
+    return { phoneOtp, fetchImpl };
+  }
+
+  test('binds the hidden request ID to the phone challenge and issues one session under concurrent verification', async () => {
+    await createActiveUser(command);
+    const { phoneOtp, fetchImpl } = provider();
+    const { otpService, contactDelivery } = fixture({ phoneOtp });
+    const challenge = await otpService.begin(command);
+    expect(challenge).toEqual({ status: 'PENDING', challengeId: expect.any(String),
+      expiresInSeconds: 120, resendAfterSeconds: 60, maskedContact: expect.any(String) });
+    expect(contactDelivery.send).not.toHaveBeenCalled();
+    const stored = await models.OtpChallenge.findOne({ challengeId: challenge.challengeId })
+      .select('+eotpRequestId').lean();
+    expect(stored.eotpRequestId).toBe(requestId);
+    await expect(otpService.verify({ ...command, ...challenge, contact: '+84912345678', code: '456789' }))
+      .rejects.toMatchObject({ code: 'OTP_INVALID_OR_EXPIRED' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await expect(otpService.verify({ ...command, ...challenge, code: '000000' }))
+      .rejects.toMatchObject({ code: 'OTP_INCORRECT' });
+    const attempts = await Promise.allSettled(Array.from({ length: 2 }, () =>
+      otpService.verify({ ...command, ...challenge, code: '456789' })));
+    expect(attempts.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await models.AuthSession.countDocuments()).toBe(1);
+    await expect(otpService.verify({ ...command, ...challenge, code: '456789' }))
+      .rejects.toMatchObject({ code: 'OTP_ALREADY_USED' });
+  });
+
+  test('rechecks challenge after a resend during the provider call', async () => {
+    await createActiveUser(command);
+    let release, started;
+    const pending = new Promise(resolve => { release = resolve; });
+    const verifying = new Promise(resolve => { started = resolve; });
+    const { phoneOtp } = provider({ onVerify: () => { started(); return pending; } });
+    const { otpService } = fixture({ phoneOtp });
+    const first = await otpService.begin(command);
+    const result = otpService.verify({ ...command, ...first, code: '456789' }).catch(error => error);
+    await verifying;
+    clockNow += 61000;
+    try { await otpService.begin(command); } finally { release(); }
+    await expect(result).resolves.toMatchObject({ code: 'OTP_REPLACED' });
+    expect(await models.AuthSession.countDocuments()).toBe(0);
+  });
+
+
+
+
+
+  test('keeps an email tracking code usable when SMTP delivery is uncertain', async () => {
+    const tracking = { channel: 'EMAIL', contact: 'applicant@example.test', purpose: 'APPLICATION_STATUS',
+      applicationId: 'c'.repeat(24) };
+    const uncertain = fixture({ deliveryResult: { status: 'FAILED', code: 'TIMEOUT', uncertain: true } });
+    const challenge = await uncertain.otpService.begin(tracking);
+    await expect(uncertain.otpService.verify({ ...tracking, ...challenge, code: '004201' }))
+      .resolves.toMatchObject({ verified: true });
+    const rejected = fixture({ deliveryResult: { status: 'FAILED', code: 'INVALID_ADDRESS', uncertain: false } });
+    const other = { ...tracking, applicationId: 'd'.repeat(24) };
+    const otherChallenge = await rejected.otpService.begin(other);
+    await expect(rejected.otpService.verify({ ...other, ...otherChallenge, code: '004201' }))
+      .rejects.toMatchObject({ code: 'OTP_INCORRECT' });
+  });
+
+  test('verifies a tracking challenge through eOTP while retaining the public lifetime', async () => {
+    const { phoneOtp, fetchImpl } = provider();
+    const { otpService, sent } = fixture({ phoneOtp });
+    const tracking = { channel: 'PHONE', contact, purpose: 'APPLICATION_STATUS', applicationId: 'a'.repeat(24) };
+    const challenge = await otpService.begin(tracking);
+    expect(challenge).toMatchObject({ expiresInSeconds: 300, resendAfterSeconds: 60 });
+    expect(sent).toHaveLength(0);
+    await expect(otpService.verify({ ...tracking, ...challenge, code: '456789' }))
+      .resolves.toMatchObject({ verified: true, applicationId: tracking.applicationId });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  test.each(['expired', 'unavailable', 'failed send', 'provider lock'])(
+    'keeps the local tracking attempt budget for %s and synthetic unknown applications', async upstream => {
+      const phoneOtp = {
+        send: jest.fn(async () => upstream === 'failed send' ? { status: 'FAILED' }
+          : { status: 'ACCEPTED', requestId, expiresInSeconds: 60 }),
+        verify: jest.fn(async () => ({ expired: 'EXPIRED', unavailable: 'UNAVAILABLE', 'provider lock': 'LOCKED' })[upstream]),
+      };
+      const { otpService } = fixture({ phoneOtp });
+      const purpose = 'APPLICATION_STATUS';
+      const real = { channel: 'PHONE', contact, purpose, applicationId: 'a'.repeat(24) };
+      const unknown = { channel: 'EMAIL', contact: 'unknown@tracking.invalid', purpose, applicationId: 'b'.repeat(24) };
+      const realChallenge = await otpService.begin(real);
+      const unknownChallenge = await otpService.begin(unknown);
+      expect(realChallenge).toMatchObject({ expiresInSeconds: unknownChallenge.expiresInSeconds, resendAfterSeconds: 60 });
+      clockNow += 61000;
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        for (const [scope, challenge] of [[real, realChallenge], [unknown, unknownChallenge]]) {
+          await expect(otpService.verify({ ...scope, ...challenge, code: '999999' }))
+            .rejects.toMatchObject({ code: attempt === 5 ? 'OTP_RATE_LIMITED' : 'OTP_INCORRECT' });
+        }
+      }
+    }
+  );
+
+  test('keeps legacy challenges verifiable and rejects failed upstream issuance without falling back', async () => {
+    await createActiveUser(command);
+    const previous = await fixture().otpService.begin(command);
+    const { phoneOtp, fetchImpl } = provider({ sendStatus: 'failed' });
+    const { otpService, contactDelivery } = fixture({ phoneOtp });
+    await expect(otpService.verify({ ...command, ...previous, code: '004201' }))
+      .resolves.toMatchObject({ authenticated: true });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    clockNow += 61000;
+    await expect(otpService.begin(command)).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect(contactDelivery.send).not.toHaveBeenCalled();
+    expect(await models.OtpChallenge.countDocuments({ invalidationReason: 'DELIVERY_FAILED' })).toBe(1);
+  });
+});
 
 describe('P06 OTP policy using an isolated MongoDB replica set', () => {
   test.each([

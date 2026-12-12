@@ -15,12 +15,14 @@ import { ServiceBackLink } from '../../components/ui/ServiceBackLink.jsx';
 import { serviceVisual } from './service-visuals.js';
 import { RecurringSchedule } from '../../components/calendar/RecurringSchedule.jsx';
 import { BookingDateTime } from '../../components/calendar/BookingDateTime.jsx';
+import { UC25BookingDateTime } from './UC25BookingDateTime.jsx';
 import { formatBookingDateTime, vietnamDate, vietnamDateTime } from '../../utils/calendar-date.js';
 import { BookingConfirmation, markBookingSavedToast } from './BookingCheckout.jsx';
 import { QuotePriceSummary } from '../../components/common/QuotePriceSummary.jsx';
 import { BookingPetDropdown, bookingPetLabel } from './BookingPetDropdown.jsx';
 import { BookingDirectVisitEntry } from './BookingDirectVisitEntry.jsx';
 import { BookingSinglePriceSummary } from './BookingSinglePriceSummary.jsx';
+import { BookingScheduleReview } from './BookingScheduleReview.jsx';
 import { PickupSelectionField, pickupInput, pickupPrice, pickupReady } from '../../components/common/PickupSelectionField.jsx';
 import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import {
@@ -205,6 +207,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
   const [addressId, setAddressId] = useState(''), [units, setUnits] = useState('1'), [count, setCount] = useState('1');
   const [starts, setStarts] = useState(['']), [activeVisit, setActiveVisit] = useState(0), [editingRepeat, setEditingRepeat] = useState(false);
   const [editingCalendarVisit, setEditingCalendarVisit] = useState(false);
+  const [removedVisit, setRemovedVisit] = useState(null);
   const visitSelector = useRef(null);
   const focusVisitAfterCalendarPick = useRef(false);
   useEffect(() => {
@@ -228,7 +231,34 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
   const [debtReported, setDebtReported] = useState(false);
   const [bookingConflict, setBookingConflict] = useState('');
   const bookingConflictAlert = useRef(null);
+  const draftForm = useRef(null);
+  const [draftFocus, setDraftFocus] = useState(null);
+  const [draftCountError, setDraftCountError] = useState('');
   const countTooHigh = Number(count) > BOOKING_VISIT_LIMIT;
+  // UC25 only: wait for React to render the failing visit and its error
+  // before focusing and scrolling. Background quote previews never request focus.
+  useEffect(() => {
+    if (!singlePetLayout || !draftFocus || step !== 0 || busy || setup.status !== 'success') return;
+    const form = draftForm.current;
+    if (!form) return;
+    const target = draftFocus.element?.isConnected ? draftFocus.element
+      : (draftFocus.selector ? form.querySelector(draftFocus.selector) : null) ?? form.querySelector('[data-uc25-error="general"]');
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    }
+    setDraftFocus(null);
+  }, [singlePetLayout, draftFocus, step, busy, setup.status]);
+  function focusDraft(selector) {
+    if (singlePetLayout) setDraftFocus({ selector });
+  }
+  function focusInvalidNative(event) {
+    // Keep native constraint validation and its message; only adjust the first
+    // invalid field's scroll position, not every invalid event in the form.
+    if (!singlePetLayout || Array.from(event.currentTarget.elements).find(field => field.willValidate && !field.validity.valid) !== event.target) return;
+    if (event.target.dataset.uc25Error === 'count') setDraftCountError('Vui lòng nhập số buổi hợp lệ.');
+    setDraftFocus({ element: event.target });
+  }
   useEffect(() => {
     if (bookingConflict) bookingConflictAlert.current?.focus();
   }, [bookingConflict]);
@@ -249,6 +279,9 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
 
   const invalidate = useCallback(() => {
     generation.current++;
+    setDraftFocus(null);
+    setDraftCountError('');
+    setRemovedVisit(null);
     setQuote(null);
     setAvailable(null);
     setSelected('');
@@ -391,6 +424,47 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     setError('');
     setScheduleError(null);
   }
+  function removeUC25Visit(index) {
+    if (!singlePetLayout || locked.current || editingRepeat || !starts[index]) return;
+    const snapshot = {
+      index, start: starts[index], starts, activeVisit,
+      locations: starts.map((_, i) => visitLocation(i)), slots: pickupSlots
+    };
+    invalidate();
+    setRemovedVisit(snapshot);
+    setEditingCalendarVisit(false);
+    if (starts.length === 1) {
+      setStarts(['']);
+      setPickupSlots([{ id: nextPickupId.current++, value: null }]);
+      setVisitLocations([]);
+      setCount('1');
+      setActiveVisit(0);
+      return;
+    }
+    setStarts(starts.filter((_, i) => i !== index));
+    setPickupSlots(current => current.filter((_, i) => i !== index));
+    setVisitLocations(snapshot.locations.filter((_, i) => i !== index));
+    setCount(String(starts.length - 1));
+    setActiveVisit(Math.min(activeVisit > index ? activeVisit - 1 : activeVisit, starts.length - 2));
+  }
+  function undoUC25Visit() {
+    if (!removedVisit || locked.current || editingRepeat) return;
+    const issue = scheduleIssue(removedVisit.starts);
+    if (issue) { setScheduleError({ index: activeVisit, message: issue }); return; }
+    const restored = removedVisit;
+    invalidate();
+    setStarts(restored.starts);
+    setCount(String(restored.starts.length));
+    setVisitLocations(restored.locations);
+    // A removed visit receives a fresh identity; an old asynchronous pickup
+    // response must never update the restored visit or a different visit.
+    setPickupSlots(restored.slots.map((slot, i) => i === restored.index
+      ? { id: nextPickupId.current++, value: slot.value?.status === 'loading'
+        ? { addressId: slot.value.addressId, status: 'error' } : slot.value } : slot));
+    setActiveVisit(restored.activeVisit);
+    setEditingCalendarVisit(false);
+  }
+  const BookingCalendar = singlePetLayout ? UC25BookingDateTime : BookingDateTime;
   const validForPreview = step === 0 && !busy && !editingRepeat && profile && pickupsValid && !setup.data?.options.groomingPaymentOutstanding && !debtReported
     && Number.isSafeInteger(quoteSelection.visitCount) && quoteSelection.visitCount > 0 && !countTooHigh
     && starts.length === quoteSelection.visitCount
@@ -489,6 +563,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         setActiveVisit(visitIndex);
         setStep(0);
         setScheduleError({ index: visitIndex, message: noticeMessage(failure.noticeHours ?? noticeHours, failure.noticeMinutes ?? noticeMinutes) });
+        focusDraft('[data-uc25-error="schedule"]');
         if (failure.noticeMinutes && failure.noticeMinutes !== noticeMinutes) setup.retry();
       } else if (failure.code === 'VISIT_SCHEDULE_OVERLAP') {
         returnToDraft(failure, values.length);
@@ -496,6 +571,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       } else if (['CHECKOUT_QUOTE_EXPIRED', 'QUOTE_CHANGED', 'RESOURCE_NOT_FOUND',
         'CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code)) {
         returnToDraft(failure, values.length);
+        focusDraft(['CHECKOUT_ADDRESS_UNAVAILABLE', 'ADDRESS_OUT_OF_SERVICE_AREA'].includes(failure.code) ? '[data-uc25-error="address"]' : '[data-uc25-error="general"]');
       } else {
         setAvailable({ sitters: [] });
         setError('Chưa tra được người chăm sóc từng chăm bé. Bạn có thể tiếp tục để Paw World sắp xếp.');
@@ -508,23 +584,40 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
 
   async function price(event) {
     event.preventDefault();
-    if (locked.current || editingRepeat || countTooHigh) return;
+    if (locked.current || editingRepeat) return;
+    if (countTooHigh) { focusDraft('[data-uc25-error="count"]'); return; }
     const missingLocation = starts.findIndex((_, index) => !visitLocation(index));
-    if (missingLocation !== -1) { setActiveVisit(missingLocation); setLocationError(MSG01); setError(''); return; }
+    if (missingLocation !== -1) { setActiveVisit(missingLocation); setLocationError(MSG01); setError(''); focusDraft('[data-uc25-error="location"]'); return; }
     setLocationError('');
-    if (!profile) { setPetError(MSG01); setError(''); return; }
+    if (!profile) { setPetError(MSG01); setError(''); focusDraft('.booking-pet-dropdown__trigger:not(:disabled), .booking-pet-empty a'); return; }
     if (setup.data.options.groomingPaymentOutstanding || debtReported) return;
     setPetError('');
     const validAddress = addresses.some(address => (address.id || address._id) === addressId && address.served !== false);
     const missingAddress = starts.findIndex((_, index) => visitLocation(index) !== 'FACILITY' && !validAddress);
-    if (missingAddress !== -1) { setActiveVisit(missingAddress); setAddressError(MSG01); setError(''); return; }
+    if (missingAddress !== -1) {
+      setActiveVisit(missingAddress);
+      setAddressError(singlePetLayout && !addresses.some(address => address.served !== false)
+        ? 'Bạn chưa có địa chỉ đã xác nhận thuộc khu vực phục vụ. Hãy thêm hoặc sửa địa chỉ trên bản đồ.'
+        : singlePetLayout && addresses.some(address => (address.id || address._id) === addressId && address.served === false) ? ADDRESS_NOT_SERVED : MSG01);
+      setError('');
+      focusDraft('[data-uc25-error="address"]');
+      return;
+    }
     if (singlePetLayout && starts.some((_, index) => visitLocation(index) === 'FACILITY') && !setup.data.options.facilityAddress) {
-      setError('Địa chỉ cơ sở chưa được cấu hình.'); return;
+      setActiveVisit(starts.findIndex((_, index) => visitLocation(index) === 'FACILITY'));
+      setError('Địa chỉ cơ sở chưa được cấu hình.'); focusDraft('[data-uc25-error="general"]'); return;
     }
     setAddressError('');
-    if (!pickupsValid) { setError('Vui lòng chọn địa chỉ đón hợp lệ và chờ báo phí đón.'); return; }
+    if (!pickupsValid) {
+      if (singlePetLayout) setActiveVisit(pickups.findIndex((item, index) => visitLocation(index) === 'FACILITY' && !pickupReady(item)));
+      setError('Vui lòng chọn địa chỉ đón hợp lệ và chờ báo phí đón.');
+      focusDraft('.booking-visit-fields fieldset select:not(:disabled)');
+      return;
+    }
     if (!Number.isInteger(Number(count)) || Number(count) < 1 || starts.length !== Number(count)) {
-      setScheduleError({ index: activeVisit, message: 'Vui lòng nhập số buổi hợp lệ.' });
+      if (singlePetLayout) setDraftCountError('Vui lòng nhập số buổi hợp lệ.');
+      else setScheduleError({ index: activeVisit, message: 'Vui lòng nhập số buổi hợp lệ.' });
+      focusDraft('[data-uc25-error="count"]');
       return;
     }
     const now = Date.now();
@@ -533,6 +626,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
       || Date.parse(start + '+07:00') < now + bookingNoticeMs);
     if (invalid !== -1) {
       setActiveVisit(invalid);
+      focusDraft('[data-uc25-error="schedule"]');
       if (!starts[invalid]) {
         setScheduleError({ index: invalid, message: `Buổi ${invalid + 1}. Chọn ngày và giờ bắt đầu.` });
         setError('');
@@ -545,12 +639,13 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
     setScheduleError(null);
     const ordered = starts.map((value, index) => ({ at: Date.parse(value + '+07:00'), index })).sort((a, b) => a.at - b.at);
     const overlap = ordered.find((slot, i) => i > 0 && slot.at < ordered[i - 1].at + (boarding ? Number(units) * 1440 : durationMinutes) * 60000);
-    if (overlap) { setActiveVisit(overlap.index); setScheduleError({ index: overlap.index, message: BOOKING_VISITS_OVERLAP(overlap.index + 1) }); return; }
+    if (overlap) { setActiveVisit(overlap.index); setScheduleError({ index: overlap.index, message: BOOKING_VISITS_OVERLAP(overlap.index + 1) }); focusDraft('[data-uc25-error="schedule"]'); return; }
     const first = ordered[0].at, last = ordered[ordered.length - 1].at + (boarding ? Number(units) * 1440 : durationMinutes) * 60000 - 1;
     const vietnamDay = at => Math.floor((at + 7 * 3600000) / 86400000);
     if (vietnamDay(last) - vietnamDay(first) > maxSpanDays) {
       setScheduleError({ index: ordered[ordered.length - 1].index, message: spanMessage(maxSpanDays) });
       setActiveVisit(ordered[ordered.length - 1].index);
+      focusDraft('[data-uc25-error="schedule"]');
       return;
     }
     const chronologicalStarts = ordered.map(slot => starts[slot.index]);
@@ -580,7 +675,16 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         return;
       }
     } catch (failure) {
-      if (ticket === generation.current) setError(errorText(failure, failure.bookingPetName ?? selectedPet?.name));
+      if (ticket === generation.current) {
+        const message = errorText(failure, failure.bookingPetName ?? selectedPet?.name);
+        if (singlePetLayout && ['PRICING_REVIEW_REQUIRED', 'SURCHARGE_REVIEW_REQUIRED'].includes(failure.code)) {
+          setPetError(message);
+          focusDraft('.booking-pet-dropdown__trigger:not(:disabled), .booking-pet-empty a');
+        } else {
+          setError(message);
+          focusDraft('[data-uc25-error="general"]');
+        }
+      }
     }
     locked.current = false;
     setBusy(false);
@@ -787,10 +891,11 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
           : !pickupsValid ? 'Vui lòng hoàn tất lựa chọn đón trả hoặc bỏ tùy chọn đón trả.'
             : missingFacility ? 'Địa chỉ cơ sở chưa được cấu hình.' : '';
 
-  return <div className={['booking-flow', mobile && 'booking-flow--mobile', singlePetLayout && 'booking-flow--single-pet'].filter(Boolean).join(' ')}>
+  return <div className={['booking-flow', mobile && 'booking-flow--mobile', singlePetLayout && 'booking-flow--single-pet'].filter(Boolean).join(' ')}
+    data-short-visits={singlePetLayout && durationMinutes > 0 && durationMinutes <= 20 || undefined}>
     {groomingDebt && <p role="alert" className="booking-error">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
     <ol className="booking-steps" aria-label="Tiến trình đặt dịch vụ">{['Thú cưng và lịch', 'Người chăm sóc', 'Xác nhận'].map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}><span>{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
-    {step === 0 && <form onSubmit={price}>
+    {step === 0 && <form onSubmit={price} ref={singlePetLayout ? draftForm : undefined} onInvalidCapture={singlePetLayout ? focusInvalidNative : undefined}>
       {bookingConflict && <p ref={bookingConflictAlert} tabIndex={-1} role="alert" className="booking-error">{bookingConflict}</p>}
       <h2>Thú cưng và lịch chăm sóc</h2>
       {!singlePetLayout && <p>Dịch vụ: <strong>{service.name}</strong>{fixedVisitDuration && ` · ${durationMinutes} phút mỗi buổi`}</p>}
@@ -813,7 +918,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
               </option>)}
             </select>
           </label>}
-          <BookingDateTime key={activeVisit} label={`Buổi ${activeVisit + 1} (giờ Việt Nam)`}
+          <BookingCalendar key={activeVisit} label={`Buổi ${activeVisit + 1} (giờ Việt Nam)`}
             value={starts[activeVisit]} minimum={minimum} today={vietnamDate()} visits={starts} activeVisit={activeVisit}
             durationMinutes={boarding || !Number.isFinite(durationMinutes) ? undefined : durationMinutes}
             markedDays={new Set(starts.filter(Boolean).map(value => value.slice(0, 10)))}
@@ -831,12 +936,24 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
                 if (issue) setScheduleError({ index: activeVisit, message: issue });
               },
               onEditVisit: editCalendarVisit,
+              onRemoveVisit: removeUC25Visit,
               directEntry: <BookingDirectVisitEntry notice={noticeLabel(noticeMinutes)} maxSpanDays={maxSpanDays}
                 disabled={busy || editingRepeat} onAdd={value => applyCalendarVisit(value, newVisitIndex())} />
             })}
           />
-          {singlePetLayout && starts.some(Boolean) && <p className="booking-calendar-mode">{editingCalendarVisit ? 'Đang chỉnh buổi đã chọn. Chọn ô giờ khác để di chuyển buổi.' : 'Chọn ô giờ trống để thêm buổi; bấm vào buổi đã đặt trên lịch để chỉnh.'}</p>}
-          {(starts.length > 1 || (singlePetLayout && starts[0])) && <div className="booking-schedule-footer">
+          {singlePetLayout && <div className="uc25-calendar-summary">
+            <div className="uc25-calendar-summary__count">
+              <CalendarCheck size={20} aria-hidden="true" />
+              <div><strong>Đã chọn {starts.filter(Boolean).length} buổi chăm sóc</strong>
+                <span>{starts.filter(Boolean).length}/{starts.length} buổi đã chọn giờ · Tổng thời gian: {starts.filter(Boolean).length * visitLength / 60000} phút</span></div>
+            </div>
+            <p className="booking-calendar-mode">{editingCalendarVisit ? 'Chọn giờ khác để di chuyển buổi; bấm × để xóa.' : 'Bấm ô trống để thêm, bấm vào buổi để chỉnh hoặc × để xóa.'}</p>
+            {removedVisit && <div className="uc25-calendar-summary__undo">
+              <span role="status">Đã xóa buổi {scheduleLabel(removedVisit.start)}</span>
+              <button type="button" className="booking-schedule-next" onClick={undoUC25Visit}>Hoàn tác</button>
+            </div>}
+          </div>}
+          {!singlePetLayout && starts.length > 1 && <div className="booking-schedule-footer">
             <span>{starts.filter(Boolean).length}/{starts.length} buổi đã chọn giờ</span>
             <button type="button" className="booking-schedule-next" onClick={() => {
               invalidate();
@@ -853,7 +970,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
             {activeVisit < starts.length - 1 && <button type="button" className="booking-schedule-next"
               onClick={() => editCalendarVisit(activeVisit + 1)}>Chỉnh buổi tiếp theo</button>}
           </div>}
-          {countTooHigh && <p id="booking-visit-limit-error" role="alert" className="booking-error">{BOOKING_VISIT_LIMIT_MESSAGE}</p>}
+          {!singlePetLayout && countTooHigh && <p id="booking-visit-limit-error" role="alert" className="booking-error">{BOOKING_VISIT_LIMIT_MESSAGE}</p>}
         </fieldset>
         <div className="booking-compose__details">
           <fieldset className="booking-pet-fields" disabled={busy}>{!singlePetLayout && <legend>Thú cưng của bạn</legend>}
@@ -888,7 +1005,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
           </fieldset>
           <fieldset className="booking-fields booking-visit-fields" disabled={busy || editingRepeat}>
             {(!fixedVisitDuration || ['ngày', 'km'].includes(unit)) && hasVisitUnits && <label>{visitUnitsLabel}<input type="number" required min={unit === 'km' ? .001 : 1} max={boarding ? 60 : unit === 'km' ? 1000 : unit === 'tiếng' ? 24 : 48} step={unit === 'km' ? .001 : 1} value={units} onChange={event => { invalidate(); setUnits(event.target.value); }} /></label>}
-            {places.length > 1 && <label>Địa điểm {starts.length > 1 ? `buổi ${activeVisit + 1}` : ''}<select value={activeLocation} aria-invalid={Boolean(locationError)} onChange={event => {
+            {places.length > 1 && <label>Địa điểm {starts.length > 1 ? `buổi ${activeVisit + 1}` : ''}<select data-uc25-error={singlePetLayout ? 'location' : undefined} value={activeLocation} aria-invalid={Boolean(locationError)} onChange={event => {
               invalidate(); setVisitLocations(current => starts.map((_, index) => index === activeVisit ? event.target.value : (current[index] ?? location)));
               if (singlePetLayout && event.target.value !== 'FACILITY')
                 setPickupSlots(current => current.map((slot, index) => index === activeVisit ? { id: nextPickupId.current++, value: null } : slot));
@@ -897,7 +1014,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
               {places.map(value => <option key={value} value={value}>{locations[value]}</option>)}
             </select>{locationError && <span role="alert" className="booking-error">{locationError}</span>}</label>}
             <div className="booking-visit-fields__row">
-              <label>Số buổi<input type="number" min="1" required value={count} aria-invalid={countTooHigh} aria-describedby={countTooHigh ? 'booking-visit-limit-error' : undefined} onChange={event => {
+              <label>Số buổi<input data-uc25-error={singlePetLayout ? 'count' : undefined} type="number" min="1" required value={count} aria-invalid={countTooHigh || Boolean(draftCountError)} aria-describedby={countTooHigh || draftCountError ? 'booking-visit-limit-error' : undefined} onChange={event => {
                 invalidate();
                 const value = Number(event.target.value);
                 setCount(event.target.value);
@@ -908,8 +1025,8 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
                   setActiveVisit(current => Math.min(current, value - 1));
                   setEditingCalendarVisit(false);
                 }
-              }} /></label>
-              {needsAddress ? <label>Địa chỉ đã xác nhận<select value={addressId} aria-label="Địa chỉ đã xác nhận" aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'booking-address-error' : undefined} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.areaLabel && ` — ${address.areaLabel}`}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
+              }} />{singlePetLayout && (countTooHigh || draftCountError) && <span id="booking-visit-limit-error" role="alert" className="booking-error">{countTooHigh ? BOOKING_VISIT_LIMIT_MESSAGE : draftCountError}</span>}</label>
+              {needsAddress ? <label>Địa chỉ đã xác nhận<select data-uc25-error={singlePetLayout ? 'address' : undefined} value={addressId} aria-label="Địa chỉ đã xác nhận" aria-invalid={Boolean(addressError)} aria-describedby={addressError ? 'booking-address-error' : undefined} onChange={event => { invalidate(); setAddressId(event.target.value); }}><option value="">Chọn địa chỉ</option>{addresses.map(address => <option key={address.id || address._id} value={address.id || address._id} disabled={address.served === false}>{address.label}{address.areaLabel && ` — ${address.areaLabel}`}{address.served === false ? address.pointConfirmedAt ? ' — Chưa phục vụ' : ' — Chưa xác nhận vị trí' : ''}</option>)}</select>
                 {addressError && <span id="booking-address-error" role="alert" className="booking-error">{addressError}</span>}</label> : <p>{setup.data.options.facilityAddress ?? 'Địa chỉ cơ sở chưa được cấu hình.'}</p>}
             </div>
             {activeLocation === 'FACILITY' && api.pickupQuote && <PickupSelectionField key={pickupSlots[activeVisit].id}
@@ -921,7 +1038,7 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
               }} />}
             {needsAddress && outOfArea.map(address => <p key={address.id || address._id} className="booking-error">{address.label}: {ADDRESS_NOT_SERVED}</p>)}
           </fieldset>
-          {(error || visiblePreview?.status === 'error') && <p role="alert" className="booking-error">
+          {(error || visiblePreview?.status === 'error') && <p data-uc25-error={singlePetLayout ? 'general' : undefined} tabIndex={singlePetLayout ? -1 : undefined} role="alert" className="booking-error">
             {error || errorText(visiblePreview.failure, visiblePreview.failure.bookingPetName ?? selectedPet?.name)}
           </p>}
           {(needsAddress || (singlePetLayout && activeLocation === 'FACILITY' && api.pickupQuote)) && <div className="booking-detail-actions">
@@ -974,13 +1091,13 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         </>}
       </section>
       {nextBlockedReason && <div className="booking-next-hint" id="booking-next-hint">{nextBlockedReason}</div>}
-      <div className="booking-actions booking-actions--draft"><button className="pwc-button pwc-button-primary" aria-describedby={nextBlockedReason ? 'booking-next-hint' : undefined} disabled={busy || editingRepeat || Boolean(nextBlockedReason)}>{busy ? 'Đang lấy báo giá…' : 'Xem báo giá'}<ArrowRight size={17} /></button></div>
+      <div className="booking-actions booking-actions--draft"><button className="pwc-button pwc-button-primary" aria-describedby={nextBlockedReason ? 'booking-next-hint' : undefined} disabled={busy || editingRepeat || (singlePetLayout ? groomingDebt : Boolean(nextBlockedReason))}>{busy ? 'Đang lấy báo giá…' : 'Xem báo giá'}<ArrowRight size={17} /></button></div>
     </form>}
     {step === 1 && <section><h2>Sắp xếp người chăm sóc</h2>
-      <section className="booking-schedule-review" aria-label="Lịch đã chọn">
+      {singlePetLayout ? <BookingScheduleReview starts={starts} visitLength={visitLength} /> : <section className="booking-schedule-review" aria-label="Lịch đã chọn">
         <span>{starts.length} buổi · Giờ Việt Nam</span>
         <strong>{scheduleLabel(starts[0])}{starts.length > 1 ? ` · thêm ${starts.length - 1} buổi` : ''}</strong>
-      </section>
+      </section>}
       {boarding ? (
         <p>Paw World sẽ chia ca và sắp xếp người chăm sóc phù hợp cho lịch lưu trú của bạn.</p>
       ) : busy && !available ? (
@@ -1060,10 +1177,12 @@ export function BookingFlow({ service, api, onBooked, requireResponsibilityPolic
         <div><dt>Địa điểm</dt><dd>{starts.length} buổi (xem từng buổi bên dưới)</dd></div>
         <div><dt>{requireCareConfirmation ? 'Yêu cầu chăm sóc bổ sung' : 'Hướng dẫn chăm sóc'}</dt><dd>{careRequirements || (requireCareConfirmation ? 'Không có' : 'Theo hồ sơ chăm sóc của bé')}</dd></div>
       </dl>
-      <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}
-        {singlePetLayout && visitLocation(index) === 'FACILITY' && pickups[index]?.status === 'ready' && <div>
+      {singlePetLayout ? <BookingScheduleReview starts={starts} visitLength={visitLength} renderDetails={index => <>
+        <div>{locations[visitLocation(index)]} · {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}</div>
+        {visitLocation(index) === 'FACILITY' && pickups[index]?.status === 'ready' && <div>
           Đón và trả tận nhà: {addresses.find(address => (address.id || address._id) === pickups[index].addressId)?.label} · {pickups[index].quote.distanceKm.toLocaleString('vi-VN')} km · {bookingMoney(pickupPrice(pickups[index]))} (cả hai chiều)
-        </div>}</li>)}</ul>
+        </div>}
+      </>} /> : <ul>{starts.map((value, index) => <li key={index}>Buổi {index + 1}: {scheduleLabel(value)} · {locations[visitLocation(index)]} {visitLocation(index) === 'FACILITY' ? setup.data.options.facilityAddress : selectedAddress?.label}</li>)}</ul>}
       {singlePetLayout && previousPrice !== null && <p role="alert" className="booking-error">
         Tổng trước đó: {bookingMoney(previousPrice)}. Tổng mới: {bookingMoney(quote.totalVnd + pickupFee)}. Vui lòng kiểm tra và xác nhận lại lịch đặt.
       </p>}

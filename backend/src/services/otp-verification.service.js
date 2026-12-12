@@ -7,11 +7,13 @@ import { userModel as createUserModel } from '../models/user.model.js';
 import { createContactChangeAuditService } from './contact-change-audit.service.js';
 import { canonicalizeContact } from './contact-crypto.service.js';
 import { createApplicationOnboardingService } from './applications/application-onboarding.service.js';
-import { isFixtureAccount } from './fixture-isolation.service.js';
+import { isFixtureAccount, isFixtureContactPhone } from './fixture-isolation.service.js';
 import { OWNING_CONTACT_STATES, SECONDARY_UNVERIFIED } from '../constants/contact-states.js';
 import { CONTACT_FIELDS } from '../validators/customer-registration.validator.js';
 import { releaseOwnSecondaryClaim, releaseSecondaryClaims as releaseClaims } from './secondary-contact-claims.service.js';
 
+// A non-hex marker cannot match a local HMAC, including on an older backend.
+const EOTP_DIGEST_MARKER = 'EOTP';
 const CODE_LIFETIME_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const HOURLY_WINDOW_MS = 60 * 60 * 1000;
@@ -51,6 +53,7 @@ export function createOtpService({ connection, User, models = identityModels(con
   sessionService, contactCrypto, otpSecret, clock = Date.now, createId = randomUUID,
   createCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0'),
   verificationHandlers = {}, logger = () => {} }) {
+  const { phoneOtp } = contactDelivery ?? {};
   const hmacKey = secret(otpSecret);
   const userStore = User ?? createUserModel(connection);
   const onboarding = createApplicationOnboardingService({ connection });
@@ -86,7 +89,7 @@ export function createOtpService({ connection, User, models = identityModels(con
     return customer ? { claim, state: customer.state } : null;
   }
 
-  async function begin({ channel, contact, purpose, actor, applicationId, secondaryContact } = {}) {
+  async function begin({ channel, contact, purpose, actor, applicationId, secondaryContact, deadline } = {}) {
     if (!PURPOSES.has(purpose)) throw new AppError(422, 'VALIDATION_FAILED', 'OTP request is invalid');
     if (purpose === 'CONTACT_CHANGE' && (!actor?.sessionId || !Types.ObjectId.isValid(actor?.userId))) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
@@ -179,11 +182,38 @@ export function createOtpService({ connection, User, models = identityModels(con
       }
       if (linked) throw new AppError(409, 'CONTACT_UNAVAILABLE', 'Contact verification could not be started');
     }
+    const tracking = purpose === 'APPLICATION_STATUS';
+    const usePhoneProvider = channel === 'PHONE' && phoneOtp;
+    let isFixtureTarget = false;
+    try {
+      let targetUserId = actor?.userId ?? null;
+      if (!targetUserId && typeof models?.Contact?.findOne === 'function') {
+        const existingContact = await models.Contact.findOne({
+          channel,
+          lookupKey: identity.contactLookup,
+          state: { $in: ['VERIFIED', 'UNVERIFIED'] }
+        }).select('userId').lean();
+        targetUserId = existingContact?.userId ?? null;
+      }
+      if (targetUserId && typeof connection?.db?.collection === 'function') {
+        isFixtureTarget = await isFixtureAccount(connection, targetUserId);
+      } else if (targetUserId && typeof userStore?.exists === 'function') {
+        isFixtureTarget = Boolean(await userStore.exists({
+          _id: targetUserId,
+          $or: [{ synthetic: true }, { fixtureKey: { $type: 'string', $ne: '' } }]
+        }));
+      }
+    } catch {
+      if (usePhoneProvider && !tracking) throw new AppError(503, 'PROVIDER_UNAVAILABLE', 'Verification code could not be delivered');
+      isFixtureTarget = Boolean(usePhoneProvider);
+    }
+
+    const useEotp = usePhoneProvider && !isFixtureTarget && !isFixtureContactPhone(canonicalValue);
     const now = clock();
     const challengeId = createId();
-    const code = createCode({ purpose, channel, contact: canonicalValue });
+    const code = useEotp ? null : createCode({ purpose, channel, contact: canonicalValue });
     if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)
-      || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new Error('Secure OTP generation failed');
+      || (!useEotp && (typeof code !== 'string' || !/^\d{6}$/.test(code)))) throw new Error('Secure OTP generation failed');
     const expiresAt = new Date(now + CODE_LIFETIME_MS);
 
     async function reserveChallenge() {
@@ -202,7 +232,7 @@ export function createOtpService({ connection, User, models = identityModels(con
         }, { $set: { usedAt: new Date(now), invalidationReason: 'RESENT' } }, { session: mongoSession });
         await models.OtpChallenge.create([{
           challengeId, contactLookup, channel, purpose,
-          codeDigest: codeDigest({ challengeId, contactLookup, purpose, code }),
+          codeDigest: useEotp ? EOTP_DIGEST_MARKER : codeDigest({ challengeId, contactLookup, purpose, code }),
           expiresAt, resendAt: new Date(now + RESEND_COOLDOWN_MS),
           failedCount: 0, requesterSessionId: purpose === 'CONTACT_CHANGE' ? actor.sessionId : null,
           requesterUserId: purpose === 'CONTACT_CHANGE' ? actor.userId : null,
@@ -223,51 +253,39 @@ export function createOtpService({ connection, User, models = identityModels(con
       await reserveChallenge();
     }
 
-    let isFixtureTarget = false;
-    try {
-      let targetUserId = actor?.userId ?? null;
-      if (!targetUserId && typeof models?.Contact?.findOne === 'function') {
-        const existingContact = await models.Contact.findOne({
-          channel,
-          lookupKey: contactLookup,
-          state: { $in: ['VERIFIED', 'UNVERIFIED'] }
-        }).select('userId').lean();
-        targetUserId = existingContact?.userId ?? null;
-      }
-      if (targetUserId && typeof connection?.db?.collection === 'function') {
-        isFixtureTarget = await isFixtureAccount(connection, targetUserId);
-      } else if (targetUserId && typeof userStore?.exists === 'function') {
-        isFixtureTarget = Boolean(await userStore.exists({
-          _id: targetUserId,
-          $or: [{ synthetic: true }, { fixtureKey: { $type: 'string', $ne: '' } }]
-        }));
-      }
-    } catch {
-      isFixtureTarget = false;
-    }
-
     let delivery;
     try {
-      delivery = await contactDelivery.send({
+      delivery = useEotp ? await phoneOtp.send({ phone: canonicalValue, ...(deadline ? { deadline } : {}) }) : await contactDelivery.send({
         kind: 'OTP', channel, to: canonicalValue, purpose, operationId: challengeId,
         code, expiresAt: expiresAt.toISOString(),
+        ...(deadline ? { deadline } : {}),
         ...(isFixtureTarget ? { isFixture: true } : {})
       });
     } catch {
       delivery = { status: 'FAILED', code: 'PROVIDER_UNAVAILABLE' };
     }
+    let expiresInSeconds = CODE_LIFETIME_MS / 1000;
+    if (useEotp && delivery?.status === 'ACCEPTED') {
+      const deliveredAt = clock();
+      const effectiveExpiry = Math.min(expiresAt.getTime(), deliveredAt + delivery.expiresInSeconds * 1000);
+      const attached = await models.OtpChallenge.updateOne({ challengeId, usedAt: null, expiresAt: { $gt: new Date(deliveredAt) } }, {
+        $set: { eotpRequestId: delivery.requestId, ...(tracking ? {} : { expiresAt: new Date(effectiveExpiry) }) }
+      }, { runValidators: true, writeConcern: { w: 'majority' } });
+      if (attached.modifiedCount !== 1) delivery = { status: 'FAILED', code: 'EOTP_CHALLENGE_INACTIVE' };
+      if (!tracking) expiresInSeconds = Math.ceil((effectiveExpiry - deliveredAt) / 1000);
+    }
     try { logger({ event: 'OTP_DELIVERY', status: delivery?.status ?? 'FAILED', code: delivery?.code ?? 'PROVIDER_ERROR' }); } catch { /* never let logging affect authentication */ }
-    if (delivery?.status !== 'ACCEPTED') {
+    // SMTP can deliver after a network deadline. A tracking code already in transit must stay usable.
+    const uncertainTrackingEmail = tracking && channel === 'EMAIL' && delivery?.uncertain === true;
+    if (delivery?.status !== 'ACCEPTED' && !uncertainTrackingEmail) {
       await models.OtpChallenge.updateOne({ challengeId, usedAt: null }, {
-        $set: { usedAt: new Date(clock()), invalidationReason: 'DELIVERY_FAILED' }
+        $set: { invalidationReason: 'DELIVERY_FAILED', ...(tracking ? {} : { usedAt: new Date(clock()) }) }
       });
-      if (purpose !== 'APPLICATION_STATUS') {
-        throw new AppError(503, 'PROVIDER_UNAVAILABLE',
-          purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
-      }
+      if (!tracking) throw new AppError(503, 'PROVIDER_UNAVAILABLE',
+        purpose === 'CONTACT_CHANGE' ? 'Contact verification could not be started' : 'Verification code could not be delivered');
     }
     return Object.freeze({
-      status: 'PENDING', challengeId, expiresInSeconds: 300, resendAfterSeconds: 60,
+      status: 'PENDING', challengeId, expiresInSeconds, resendAfterSeconds: 60,
       maskedContact: maskContact(channel, canonicalValue)
     });
   }
@@ -287,7 +305,8 @@ export function createOtpService({ connection, User, models = identityModels(con
     policyVersions,
     actor,
     applicationId,
-    rememberDevice = false
+    rememberDevice = false,
+    deadline
   } = {}) {
     if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)
       || !PURPOSES.has(purpose) || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
@@ -310,6 +329,27 @@ export function createOtpService({ connection, User, models = identityModels(con
     const secondary = purpose === 'REGISTER' && secondaryContact
       ? { channel: secondaryContact.channel, ...lookup(secondaryContact.channel, secondaryContact.contact) }
       : null;
+    const challengeFilter = { challengeId, contactLookup, channel, purpose };
+    let providerResult;
+    let providerRequestId;
+    const tracking = purpose === 'APPLICATION_STATUS';
+    if (channel === 'PHONE' && phoneOtp) {
+      const candidate = await models.OtpChallenge.findOne({
+        ...challengeFilter, codeDigest: EOTP_DIGEST_MARKER, usedAt: null,
+        expiresAt: { $gt: new Date(clock()) },
+        ...(purpose === 'CONTACT_CHANGE' ? { requesterSessionId: actor.sessionId, requesterUserId: actor.userId } : {})
+      }).select('+eotpRequestId').lean();
+      if (candidate?.eotpRequestId) {
+        const throttle = await models.OtpThrottle.findOne({ contactLookup }).select('lockedUntil').lean();
+        const checkedAt = clock();
+        const lockedUntil = throttle?.lockedUntil?.getTime() ?? 0;
+        if (lockedUntil > checkedAt) limitedOtp(lockedUntil - checkedAt, 'TOO_MANY_WRONG_CODES', checkedAt);
+        // Mongo can rerun the transaction, while a successful upstream verification is single-use.
+        providerRequestId = candidate.eotpRequestId;
+        providerResult = await phoneOtp.verify({ phone: canonicalValue, requestId: providerRequestId, code,
+          ...(deadline ? { deadline } : {}) });
+      }
+    }
     const now = clock();
 
     let outcome;
@@ -318,9 +358,8 @@ export function createOtpService({ connection, User, models = identityModels(con
       const throttle = await models.OtpThrottle.findOne({ contactLookup }).select('+contactLookup').session(mongoSession).lean();
       const lockedUntil = throttle?.lockedUntil?.getTime?.() ?? 0;
       if (lockedUntil > now) return { failure: 'RATE_LIMITED', reason: 'TOO_MANY_WRONG_CODES', retryAfterMs: lockedUntil - now };
-      const challenge = await models.OtpChallenge.findOne({
-        challengeId, contactLookup, purpose
-      }).select('+contactLookup +codeDigest +requesterSessionId +requesterUserId').session(mongoSession).lean();
+      const challenge = await models.OtpChallenge.findOne(challengeFilter)
+        .select('+codeDigest +eotpRequestId +requesterSessionId +requesterUserId').session(mongoSession).lean();
       if (!challenge) return { failure: 'INVALID' };
       if (challenge.requesterSessionId && (challenge.requesterSessionId !== actor?.sessionId
         || challenge.requesterUserId !== actor?.userId)) return { failure: 'INVALID' };
@@ -334,11 +373,19 @@ export function createOtpService({ connection, User, models = identityModels(con
         }, { session: mongoSession });
         return { failure: 'EXPIRED' };
       }
-      const expected = codeDigest({ challengeId, contactLookup, purpose, code });
-      if (!safeEqual(challenge.codeDigest, expected)) {
+      const external = challenge.codeDigest === EOTP_DIGEST_MARKER;
+      const providerBound = Boolean(providerRequestId) && challenge.eotpRequestId === providerRequestId;
+      // Tracking keeps the same public attempt budget even when the upstream code expires or delivery fails.
+      if (external && !tracking && (!providerBound || !providerResult || providerResult === 'UNAVAILABLE')) {
+        return { failure: 'DELIVERY_FAILED' };
+      }
+      if (external && !tracking && ['EXPIRED', 'INVALID'].includes(providerResult)) return { failure: providerResult };
+      const verified = external ? providerBound && providerResult === 'VERIFIED'
+        : safeEqual(challenge.codeDigest, codeDigest({ challengeId, contactLookup, purpose, code }));
+      if (!verified || challenge.invalidationReason === 'DELIVERY_FAILED') {
         const priorFailedCount = lockedUntil && lockedUntil <= now ? 0 : (throttle?.failedCount ?? 0);
         const failedCount = priorFailedCount + 1;
-        const locked = failedCount >= MAX_FAILED_ATTEMPTS;
+        const locked = failedCount >= MAX_FAILED_ATTEMPTS || (external && !tracking && providerResult === 'LOCKED');
         const lockedUntilAt = locked ? new Date(now + CONTACT_LOCK_MS) : null;
         await models.OtpChallenge.updateOne({ _id: challenge._id, usedAt: null }, {
           $set: { failedCount, ...(locked ? { usedAt: new Date(now), invalidationReason: 'LOCKED' } : {}) }

@@ -114,3 +114,51 @@ test('ST3-35: catalog adapter accepts legacy service with empty locations withou
   });
   expect(result.services[0].details.locations).toEqual([]);
 });
+
+test('catalog adapter preserves valid details.photos and rejects malformed photo payloads', () => {
+  const validPhotos = [
+    { url: `/api/v1/services/${'a'.repeat(24)}/photos/${'b'.repeat(64)}`, role: 'HERO', alt: 'Ảnh chính', position: '50% 30%' },
+    { url: '/assets/services/brand-media/step-check-in.webp', role: 'STEP_CHECK_IN', alt: 'Tiếp nhận', position: '50% 25%' }
+  ];
+  const result = normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        category: 'Grooming',
+        locations: ['FACILITY'],
+        preparation: [],
+        exclusions: [],
+        faq: [],
+        photos: validPhotos
+      }
+    }]
+  });
+  expect(result.services[0].details.photos).toEqual(validPhotos);
+
+  expect(() => normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        preparation: [],
+        exclusions: [],
+        faq: [],
+        photos: [{ url: 'https://evil.example/a.png', role: 'HERO' }]
+      }
+    }]
+  })).toThrow('INVALID_RESPONSE');
+
+  expect(() => normalizePublicCatalog({
+    available: true,
+    services: [{
+      ...validService,
+      details: {
+        preparation: [],
+        exclusions: [],
+        faq: [],
+        photos: Array.from({ length: 7 }, () => validPhotos[0])
+      }
+    }]
+  })).toThrow('INVALID_RESPONSE');
+});

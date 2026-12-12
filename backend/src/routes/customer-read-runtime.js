@@ -62,7 +62,7 @@ export function customerReadRuntime({ config, connection, sessionService, env, c
   const webPush = createWebPushService({ connection, config: config.webPush, sessionPort: sessionService, clock });
   router.use('/notifications', createNotificationRouter({ service: notifications, sessionPort: sessionService, webPush, clock }));
   if (env.FINANCE_SOURCES_ENABLED === 'true' && env.EMPLOYEE_SCHEDULING_ENABLED === 'true') {
-    const reviews = createReviewService({ repository: createMongoCustomerReviewRepository({ connection }), clock });
+    const reviews = createReviewService({ repository: createMongoCustomerReviewRepository({ connection, clock }), clock });
     router.use('/reviews', createReviewRouter({ service: reviews, sessionService, clock }));
   }
   return { router, webPush: config.webPush ? webPush : null };

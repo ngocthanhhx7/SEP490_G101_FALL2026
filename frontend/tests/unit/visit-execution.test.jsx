@@ -349,7 +349,7 @@ test('ST3-31 keeps check-out disabled until customer note is written and shows M
   }, expect.any(String)));
 });
 
-test('staged execution isolates check-in photo from EXECUTION and early Bàn giao lists missing steps with jump buttons', async () => {
+test('staged execution isolates check-in photo from EXECUTION and early Check-out lists missing steps with jump buttons', async () => {
   const petId = 'c'.repeat(24);
   const versionedRow = {
     visitId: 'visit',
@@ -413,7 +413,7 @@ test('staged execution isolates check-in photo from EXECUTION and early Bàn gia
   expect(screen.queryByRole('button', { name: 'Xem trước Ảnh check-in đã lưu' })).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText('Ghi chú (khách có thể xem)'), { target: { value: 'Bản nháp giữa ca' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Check-out' }));
   const missingBox = screen.getByText('Chưa thể hoàn tất check-out — còn thiếu các bước sau:').closest('.visit-execution__missing-box');
   expect(missingBox).toBeVisible();
   expect(missingBox).toHaveTextContent('Quan sát móng · Bơ');
@@ -485,8 +485,8 @@ test('workflow command pending state and idempotency key survive switching stage
   await screen.findByText('Chưa xác định kết quả');
   const firstKey = api.saveWorkflowTask.mock.calls[0][2];
 
-  // Switch to Bàn giao and back to Chăm sóc while command is pending
-  fireEvent.click(screen.getByRole('tab', { name: 'Bàn giao' }));
+  // Switch to Check-out and back to Chăm sóc while command is pending
+  fireEvent.click(screen.getByRole('tab', { name: 'Check-out' }));
   fireEvent.click(screen.getByRole('tab', { name: 'Chăm sóc' }));
 
   const retryButton = await screen.findByRole('button', { name: 'Kiểm tra lại cùng thao tác' });

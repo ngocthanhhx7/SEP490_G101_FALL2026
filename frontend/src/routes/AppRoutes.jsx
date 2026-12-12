@@ -119,6 +119,10 @@ import { StaffBookingsPage } from '../pages/staff/StaffBookingsPage.jsx';
 import { createFaultyProductClaimApi } from '../services/faulty-product-claim-api.js';
 import { AdminProductRatingsPage } from '../pages/admin/AdminProductRatingsPage.jsx';
 import { createProductRatingAdminApi } from '../services/product-rating-admin-api.js';
+import { CustomerReviewsPage } from '../pages/customer/CustomerReviewsPage.jsx';
+import { SitterReviewsPage } from '../pages/sitter/SitterReviewsPage.jsx';
+import { StaffQualityReviewsPage } from '../pages/staff/StaffQualityReviewsPage.jsx';
+import { SaleStaffProductRatingsPage } from '../pages/sale-staff/SaleStaffProductRatingsPage.jsx';
 
 function AdminProductRatingsRoute() {
   const { getCsrfToken, user } = useSession();
@@ -253,7 +257,7 @@ function EmployeeScheduleRoute({ view }) {
     ? <SitterVisitPage key={user?.id + ':' + visitId} api={api} visitId={visitId} />
     : <p role="alert">Mã buổi chăm sóc không hợp lệ.</p>;
   if (view === 'areas') return <SitterWorkAreasPanel key={user?.id} api={api} />;
-  if (view === 'dispatch') return <EmployeeDispatchPage key={user?.id + ':' + params.toString()} api={api}
+  if (view === 'dispatch') return <EmployeeDispatchPage key={user?.id + ':' + (params.get('visitId') ?? '') + ':' + (params.get('handoverVisitId') ?? '')} api={api}
     onCloseVisit={() => {
       if (!params.has('visitId')) return;
       const query = new globalThis.URLSearchParams(params);
@@ -265,7 +269,14 @@ function EmployeeScheduleRoute({ view }) {
     reassignedNotice={location.state?.reassigned}
     onReassign={(id, returnTo) => navigate(`/staff/visits/${id}/reassign`, { state: { returnTo } })}
     initialTab={['needs', 'today', 'all'].includes(params.get('tab')) ? params.get('tab') : undefined}
-    initialFilters={{ text: params.get('q') ?? '', areaCode: params.get('area') ?? '', reason: params.get('reason') ?? '' }}
+    initialFilters={{
+      text: params.get('q') ?? '',
+      areaCode: params.get('area') ?? '',
+      reason: params.get('reason') ?? '',
+      fromDate: params.get('from') ?? '',
+      toDate: params.get('to') ?? '',
+      limit: params.get('limit') ?? ''
+    }}
     initialWorkflowId={params.get('workflowId') || undefined} initialWithdrawalId={params.get('withdrawalId') || undefined} initialClosureId={params.get('closureId') || undefined} canVerifyClosure={user?.roles?.includes('ADMIN')} />;
   if (view === 'invitations' && /^[a-f\d]{24}$/i.test(params.get('visitId') ?? ''))
     return <Navigate replace to={'/sitter/visits/' + params.get('visitId')} />;
@@ -324,7 +335,7 @@ const ADMIN_NAVIGATION = [
   {
     label: 'Dịch vụ và giá',
     to: '/admin/services',
-    group: 'Dịch vụ',
+    group: 'Đặt lịch & dịch vụ',
     groupId: 'services',
     groupIcon: 'services',
     keywords: ['bang gia', 'goi dich vu', 'spa', 'cham soc', 'quy trinh']
@@ -332,7 +343,7 @@ const ADMIN_NAVIGATION = [
   {
     label: 'Phạm vi phục vụ',
     to: '/admin/service-areas',
-    group: 'Dịch vụ',
+    group: 'Đặt lịch & dịch vụ',
     groupId: 'services',
     groupIcon: 'services',
     keywords: ['khu vuc', 'ban do', 'quan huyen', 'vung phuc vu']
@@ -340,173 +351,173 @@ const ADMIN_NAVIGATION = [
   {
     label: 'Chính sách đặt lịch',
     to: '/admin/booking-policies',
-    group: 'Dịch vụ',
+    group: 'Đặt lịch & dịch vụ',
     groupId: 'services',
     groupIcon: 'services',
     keywords: ['huy lich', 'doi lich', 'quy dinh', 'dat lich']
   },
   {
-    label: 'Trọng số gợi ý sitter',
-    to: '/admin/sitter-ranking',
-    group: 'Dịch vụ',
-    groupId: 'services',
-    groupIcon: 'services',
-    keywords: ['xep hang', 'goi y', 'diem sitter', 'matching']
-  },
-  {
     label: 'Đặt dịch vụ tại quầy',
     to: '/sale-staff/counter-booking',
-    group: 'Vận hành dịch vụ',
-    groupId: 'operations',
-    groupIcon: 'operations',
+    group: 'Đặt lịch & dịch vụ',
+    groupId: 'services',
+    groupIcon: 'services',
     keywords: ['dich vu', 'dat lich tai quay', 'pos dich vu', 'dat dich vu']
   },
   {
     label: 'Tất cả lịch đặt',
     to: '/staff/bookings',
-    group: 'Vận hành dịch vụ',
-    groupId: 'operations',
-    groupIcon: 'operations',
+    group: 'Đặt lịch & dịch vụ',
+    groupId: 'services',
+    groupIcon: 'services',
     keywords: ['booking', 'lich dat', 'don cham soc']
   },
   {
     label: 'Lịch tại cửa hàng',
     to: '/staff/grooming',
-    group: 'Vận hành dịch vụ',
-    groupId: 'operations',
-    groupIcon: 'operations',
-    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa', 'lich tai cua hang']
+    group: 'Đặt lịch & dịch vụ',
+    groupId: 'services',
+    groupIcon: 'services',
+    keywords: ['grooming', 'tam cat', 'spa', 'tai cua hang', 'lich spa']
   },
   {
-    label: 'Điều phối ca',
+    label: 'Điều phối buổi chăm sóc',
     to: '/staff/dispatch',
-    group: 'Vận hành dịch vụ',
+    group: 'Điều phối & vận hành',
     groupId: 'operations',
     groupIcon: 'operations',
-    keywords: ['lich cham soc', 'phan cong', 'ca lam', 'dispatch']
+    keywords: ['dieu phoi ca', 'lich cham soc', 'phan cong', 'ca lam', 'dispatch']
+  },
+  {
+    label: 'Phân tích & xếp hạng Sitter',
+    to: '/admin/sitter-ranking',
+    group: 'Điều phối & vận hành',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['trong so', 'xep hang', 'goi y', 'diem sitter', 'mo phong', 'matching']
+  },
+  {
+    label: 'Lịch ca',
+    to: '/staff/shift-schedule',
+    group: 'Điều phối & vận hành',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['lich ca', 'ca lam', 'gio lam', 'shift schedule']
+  },
+  {
+    label: 'Duyệt đơn nghỉ',
+    to: '/staff/day-off-requests',
+    group: 'Điều phối & vận hành',
+    groupId: 'operations',
+    groupIcon: 'operations',
+    keywords: ['nghi phep', 'xin nghi', 'don nghi']
   },
   {
     label: 'Sự cố',
     to: '/incidents',
-    group: 'Vận hành dịch vụ',
+    group: 'Điều phối & vận hành',
     groupId: 'operations',
     groupIcon: 'operations',
     keywords: ['bao cao su co', 'khan cap', 'incident'],
     end: false
   },
   {
-    label: 'Khiếu nại',
+    label: 'Đánh giá & chất lượng',
+    to: '/admin/product-ratings',
+    group: 'Chất lượng & phản hồi',
+    groupId: 'quality',
+    groupIcon: 'quality',
+    keywords: ['danh gia', 'rating', 'sao', 'nhan xet', 'san pham', 'pet sitter', 'chat luong']
+  },
+  {
+    label: 'Khiếu nại dịch vụ',
     to: '/admin/complaints',
-    group: 'Vận hành dịch vụ',
-    groupId: 'operations',
-    groupIcon: 'operations',
-    keywords: ['phan hoi', 'tranh chap', 'xu ly khieu nai']
+    group: 'Chất lượng & phản hồi',
+    groupId: 'quality',
+    groupIcon: 'quality',
+    keywords: ['phan hoi', 'tranh chap', 'xu ly khieu nai', 'khieu nai']
+  },
+  {
+    label: 'Khiếu nại sản phẩm',
+    to: '/admin/faulty-product-claims',
+    group: 'Chất lượng & phản hồi',
+    groupId: 'quality',
+    groupIcon: 'quality',
+    keywords: ['hang loi', 'doi tra', 'bao san pham loi']
   },
   {
     label: 'Người chăm sóc',
     to: '/admin/sitters',
-    group: 'Nhân sự & người dùng',
+    group: 'Nhân sự & khách hàng',
     groupId: 'people',
     groupIcon: 'people',
     keywords: ['sitter', 'nhan vien cham soc', 'hop dong'],
     end: false
   },
   {
-    label: 'Người dùng',
-    to: '/admin/users',
-    group: 'Nhân sự & người dùng',
-    groupId: 'people',
-    groupIcon: 'people',
-    keywords: ['tai khoan', 'khach hang', 'phan quyen', 'khoa tai khoan']
-  },
-  {
     label: 'Hồ sơ ứng tuyển',
     to: '/admin/sitter-applications',
-    group: 'Nhân sự & người dùng',
+    group: 'Nhân sự & khách hàng',
     groupId: 'people',
     groupIcon: 'people',
     keywords: ['tuyen dung', 'ung vien', 'duyet ho so'],
     end: false
   },
   {
-    label: 'Duyệt đơn nghỉ',
-    to: '/staff/day-off-requests',
-    group: 'Nhân sự & người dùng',
+    label: 'Người dùng',
+    to: '/admin/users',
+    group: 'Nhân sự & khách hàng',
     groupId: 'people',
     groupIcon: 'people',
-    keywords: ['nghi phep', 'xin nghi', 'don nghi']
-  },
-  {
-    label: 'Lịch ca',
-    to: '/staff/shift-schedule',
-    group: 'Nhân sự & người dùng',
-    groupId: 'people',
-    groupIcon: 'people',
-    keywords: ['lich ca', 'ca lam', 'gio lam', 'shift schedule']
-  },
-  {
-    label: 'Đơn hàng sản phẩm',
-    to: '/admin/product-orders',
-    group: 'Bán hàng',
-    groupId: 'sales',
-    groupIcon: 'sales',
-    keywords: ['don hang', 'giao hang', 'shop', 'mua sam']
-  },
-  {
-    label: 'Khiếu nại sản phẩm',
-    to: '/admin/faulty-product-claims',
-    group: 'Bán hàng',
-    groupId: 'sales',
-    groupIcon: 'sales',
-    keywords: ['hang loi', 'doi tra', 'bao san pham loi']
-  },
-  {
-    label: 'Đánh giá sản phẩm',
-    to: '/admin/product-ratings',
-    group: 'Bán hàng',
-    groupId: 'sales',
-    groupIcon: 'sales',
-    keywords: ['danh gia', 'rating', 'sao', 'nhan xet', 'san pham', 'an danh gia']
+    keywords: ['tai khoan', 'khach hang', 'phan quyen', 'khoa tai khoan']
   },
   {
     label: 'Bán tại quầy',
     to: '/admin/counter-sale',
-    group: 'Bán hàng',
+    group: 'Bán hàng & kho',
     groupId: 'sales',
     groupIcon: 'sales',
     keywords: ['pos', 'thu ngan', 'hoa don', 'ban hang tai quay']
   },
   {
+    label: 'Đơn hàng sản phẩm',
+    to: '/admin/product-orders',
+    group: 'Bán hàng & kho',
+    groupId: 'sales',
+    groupIcon: 'sales',
+    keywords: ['don hang', 'giao hang', 'shop', 'mua sam']
+  },
+  {
     label: 'Sản phẩm',
     to: '/admin/products',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
+    group: 'Bán hàng & kho',
+    groupId: 'sales',
+    groupIcon: 'sales',
     keywords: ['danh muc san pham', 'hang hoa', 'sku']
   },
   {
     label: 'Nhà cung cấp',
     to: '/admin/suppliers',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
+    group: 'Bán hàng & kho',
+    groupId: 'sales',
+    groupIcon: 'sales',
     keywords: ['doi tac', 'nha phan phoi']
   },
   {
     label: 'Nhập hàng',
     to: '/admin/goods-receipts',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
+    group: 'Bán hàng & kho',
+    groupId: 'sales',
+    groupIcon: 'sales',
     keywords: ['phieu nhap', 'nhap kho']
   },
   {
     label: 'Quản lý tồn kho',
     to: '/admin/stock',
-    group: 'Sản phẩm & kho',
-    groupId: 'inventory',
-    groupIcon: 'inventory',
-    keywords: ['kho hang', 'ton kho', 'so luong ton', 'dieu chinh ton kho', 'kiem ke', 'bu tru kho', 'lich su giao dich']
+    group: 'Bán hàng & kho',
+    groupId: 'sales',
+    groupIcon: 'sales',
+    keywords: ['kho hang', 'ton kho', 'so luong ton', 'dieu chinh ton kho', 'kiem ke']
   },
   {
     label: 'Quản lý lương',
@@ -543,7 +554,7 @@ const ADMIN_NAVIGATION = [
   {
     label: 'Cấu hình hệ thống',
     to: '/admin/system-settings',
-    group: 'Hệ thống',
+    group: 'Cấu hình hệ thống',
     groupId: 'system',
     groupIcon: 'system',
     keywords: ['cai dat', 'phi don thu', 'hien thi dich vu', 'bao loi', 'thiet lap']
@@ -551,11 +562,40 @@ const ADMIN_NAVIGATION = [
   {
     label: 'Nhật ký thao tác',
     to: '/admin/audit-log',
-    group: 'Hệ thống',
+    group: 'Cấu hình hệ thống',
     groupId: 'system',
     groupIcon: 'system',
     keywords: ['audit', 'truy cap', 'thao tac', 'nhat ky', 'lich su he thong', 'kiem toan', 'log']
   }
+];
+
+const SALE_STAFF_NAVIGATION = [
+  { label: 'Tổng quan', to: '/sale-staff/dashboard', standalone: true, icon: 'dashboard', keywords: ['dashboard', 'ban hang', 'tong quan'], end: true },
+  { label: 'Bán tại quầy', to: '/admin/counter-sale', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['pos', 'ban tai quay'] },
+  { label: 'Đơn hàng', to: '/admin/product-orders', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['don hang', 'order'] },
+  { label: 'Đặt dịch vụ tại quầy', to: '/sale-staff/counter-booking', group: 'Bán hàng', groupId: 'sales', groupIcon: 'sales', keywords: ['dat dich vu', 'tai quay'] },
+  { label: 'Nhập hàng', to: '/admin/goods-receipts', group: 'Kho hàng', groupId: 'inventory', groupIcon: 'inventory', keywords: ['nhap hang', 'nhap kho'] },
+  { label: 'Tồn kho', to: '/admin/stock', group: 'Kho hàng', groupId: 'inventory', groupIcon: 'inventory', keywords: ['ton kho', 'stock'] },
+  { label: 'Đánh giá sản phẩm', to: '/sale-staff/product-ratings', group: 'Chất lượng & phản hồi', groupId: 'quality', groupIcon: 'quality', keywords: ['danh gia', 'sao', 'phan hoi'] },
+  { label: 'Khiếu nại sản phẩm', to: '/admin/faulty-product-claims', group: 'Chất lượng & phản hồi', groupId: 'quality', groupIcon: 'quality', keywords: ['khieu nai', 'hang loi'] },
+  { label: 'Hóa đơn & chứng từ', to: '/admin/billing-documents', group: 'Tài chính', groupId: 'finance', groupIcon: 'finance', keywords: ['hoa don', 'chung tu'] }
+];
+
+const STAFF_NAVIGATION = [
+  { label: 'Tổng quan', to: '/staff', standalone: true, icon: 'dashboard', keywords: ['dashboard', 'tong quan'], end: true },
+  { label: 'Điều phối buổi chăm sóc', to: '/staff/dispatch', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['dieu phoi ca', 'buoi cham soc', 'dispatch'] },
+  { label: 'Tất cả lịch đặt', to: '/staff/bookings', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['lich dat', 'booking'] },
+  { label: 'Lịch tại cửa hàng', to: '/staff/grooming', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['grooming', 'cua hang', 'spa'] },
+  { label: 'Lịch ca', to: '/staff/shift-schedule', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['lich ca', 'ca lam'] },
+  { label: 'Duyệt đơn nghỉ', to: '/staff/day-off-requests', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['nghi phep', 'don nghi'] },
+  { label: 'Sự cố', to: '/incidents', group: 'Điều phối & vận hành', groupId: 'operations', groupIcon: 'operations', keywords: ['su co', 'incident'], end: false },
+  { label: 'Đánh giá dịch vụ & Sitter', to: '/staff/reviews', group: 'Chất lượng & phản hồi', groupId: 'quality', groupIcon: 'quality', keywords: ['danh gia', 'chat luong', 'sitter'] },
+  { label: 'Khiếu nại', to: '/staff/complaints', group: 'Chất lượng & phản hồi', groupId: 'quality', groupIcon: 'quality', keywords: ['khieu nai', 'phan hoi'] },
+  { label: 'Người chăm sóc', to: '/staff/sitters', group: 'Nhân sự & hồ sơ', groupId: 'people', groupIcon: 'people', keywords: ['sitter', 'nguoi cham soc'], end: false },
+  { label: 'Hóa đơn & chứng từ', to: '/admin/billing-documents', group: 'Tài chính', groupId: 'finance', groupIcon: 'finance', keywords: ['hoa don', 'chung tu'] },
+  { label: 'Tài khoản của tôi', to: '/account', group: 'Cá nhân', groupId: 'system', groupIcon: 'system', keywords: ['tai khoan'] },
+  { label: 'Liên hệ & bảo mật', to: '/account/settings', group: 'Cá nhân', groupId: 'system', groupIcon: 'system', keywords: ['bao mat', 'settings'] },
+  { label: 'Thông báo', to: '/account/notifications', group: 'Cá nhân', groupId: 'system', groupIcon: 'system', keywords: ['thong bao'] }
 ];
 
 const navigationByRole = {
@@ -565,6 +605,7 @@ const navigationByRole = {
     ['Địa chỉ', '/account/addresses', 'Tài khoản của tôi'],
     ['Thú cưng của tôi', '/account/pets', 'Tài khoản của tôi'],
     ['Đơn chăm sóc', '/account/bookings', 'Dịch vụ của tôi'],
+    ['Đánh giá của tôi', '/account/reviews', 'Dịch vụ của tôi'],
     ['Thông báo', '/account/notifications', 'Dịch vụ của tôi'],
     ['Đơn mua sản phẩm', '/customer/product-orders', 'Mua sắm'],
     ['Người chăm sóc', '/sitters', 'Khám phá']
@@ -577,36 +618,15 @@ const navigationByRole = {
     ['Giờ nhận việc', '/sitter/availability', 'Công việc'],
     ['Xin nghỉ', '/sitter/day-off', 'Công việc'],
     ['Khu vực làm việc', '/sitter/work-areas', 'Công việc'],
+    ['Đánh giá & hiệu suất', '/sitter/reviews', 'Công việc'],
     ['Lương và tạm ứng', '/sitter/payroll', 'Tài chính'],
     ['Hồ sơ người chăm sóc', '/sitter/profile', 'Hồ sơ của tôi'],
     ['Tài khoản của tôi', '/account', 'Cá nhân'],
     ['Thông tin cá nhân', '/account/profile', 'Cá nhân'],
     ['Thông báo', '/account/notifications', 'Cá nhân']
   ],
-  SALE_STAFF: [
-    ['Tổng quan', '/sale-staff/dashboard', 'Bán hàng'],
-    ['Đặt dịch vụ tại quầy', '/sale-staff/counter-booking', 'Vận hành dịch vụ'],
-    ['Hóa đơn & chứng từ', '/admin/billing-documents', 'Tài chính'],
-    ['Bán tại quầy', '/admin/counter-sale', 'Bán hàng'],
-    ['Đơn hàng', '/admin/product-orders', 'Bán hàng'],
-    ['Khiếu nại sản phẩm', '/admin/faulty-product-claims', 'Bán hàng'],
-    ['Nhập hàng', '/admin/goods-receipts', 'Bán hàng'],
-    ['Tồn kho', '/admin/stock', 'Bán hàng']
-  ],
-  STAFF: [
-    ['Tổng quan', '/staff', 'Công việc'],
-    ['Điều phối ca', '/staff/dispatch', 'Công việc'],
-    ['Tất cả lịch đặt', '/staff/bookings', 'Công việc'],
-    ['Lịch tại cửa hàng', '/staff/grooming', 'Công việc'],
-    ['Hóa đơn & chứng từ', '/admin/billing-documents', 'Tài chính'],
-    ['Lịch ca', '/staff/shift-schedule', 'Công việc'],
-    ['Duyệt đơn nghỉ', '/staff/day-off-requests', 'Công việc'],
-    ['Sự cố', '/incidents', 'Công việc'],
-    ['Khiếu nại', '/staff/complaints', 'Công việc'],
-    ['Người chăm sóc', '/staff/sitters', 'Nhân sự & hồ sơ'],
-    ['Tài khoản của tôi', '/account', 'Cá nhân'],
-    ['Thông báo', '/account/notifications', 'Cá nhân']
-  ]
+  SALE_STAFF: SALE_STAFF_NAVIGATION,
+  STAFF: STAFF_NAVIGATION
 };
 function Workspace({ role }) {
   const { user } = useSession();
@@ -734,6 +754,7 @@ export function AppRoutes({
           <Route path="sale-staff/counter-booking" element={<CounterBookingRoute />} />
           <Route path="admin/goods-receipts" element={<GoodsReceiptRoute />} />
           <Route path="admin/stock" element={<StockListRoute />} />
+          <Route path="sale-staff/product-ratings" element={<SaleStaffProductRatingsPage />} />
         </Route>
       </Route>
       <Route element={<RequireSession />}>
@@ -759,6 +780,7 @@ export function AppRoutes({
             element={<CustomerFeaturePage page="pet" />}
           />
           <Route path="account/bookings" element={<CustomerBookingsPage />} />
+          <Route path="account/reviews" element={<CustomerReviewsPage />} />
           <Route path="customer/product-orders" element={<MyProductOrdersPage />} />
           <Route path="account/bookings/:bookingId" element={<CustomerBookingDetailPage />} />
           <Route path="account/bookings/:bookingId/care-instructions" element={<BookingCareInstructionsPage />} />
@@ -789,6 +811,7 @@ export function AppRoutes({
           <Route path="sitter/visits/:visitId" element={<EmployeeScheduleRoute view="visit" />} />
           <Route path="sitter/visits/:visitId/handover" element={<EmployeeScheduleRoute view="handover" />} />
           <Route path="sitter/invitations" element={<EmployeeScheduleRoute view="invitations" />} />
+          <Route path="sitter/reviews" element={<SitterReviewsPage />} />
         </Route>
       </Route>
       <Route element={<RequireSession roles={['STAFF']} />}>
@@ -803,6 +826,7 @@ export function AppRoutes({
         <Route element={<AccountWorkspace />}>
           <Route path="staff/sitter-profiles" element={<PublicProfileRoute review />} />
           <Route path="staff/dispatch" element={<EmployeeScheduleRoute view="dispatch" />} />
+          <Route path="staff/reviews" element={<StaffQualityReviewsPage />} />
           <Route path="staff/bookings" element={<StaffBookingsPage />} />
           <Route path="staff/day-off-requests" element={<DayOffRoute staff />} />
           <Route path="staff/shift-schedule" element={<ShiftScheduleRoute />} />

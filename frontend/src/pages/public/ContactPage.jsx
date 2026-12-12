@@ -7,6 +7,7 @@ import { Button, Dialog } from '../../components/ui/index.js';
 import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { sendContactMessage } from '../../services/contact-api.js';
 import { ContactMessageForm, useContactMessageForm } from './ContactMessageForm.jsx';
+import { StorefrontLocations } from '../../components/support/StorefrontLocations.jsx';
 import './contact.css';
 
 function HelpPrivacyLink() {
@@ -100,6 +101,9 @@ export function ContactPage({ send = sendContactMessage }) {
           searchInput.current?.focus();
         }}><X aria-hidden="true" size={18} /></button>}
       </div>
+      {!sitter && <a className="pwc-contact-directory-jump" href="#storefront-directory">
+        <MapPin size={18} aria-hidden="true" /> Xem cửa hàng và chi nhánh
+      </a>}
       {compact && <div className="pwc-contact-entry">
         <Link to={sitter ? '/sitter/schedule' : '/account/bookings'}>{sitter ? 'Xem ca làm' : 'Về lịch hẹn'}</Link>
         {!sitter && <Link to="/customer/product-orders">Về đơn mua hàng</Link>}
@@ -137,6 +141,9 @@ export function ContactPage({ send = sendContactMessage }) {
           : <a href="#send-message" onClick={() => contactSection.current?.focus({ preventScroll: true })}>Gửi lời nhắn</a>)}
       </section>
     </section>
+    {!sitter && <div id="storefront-directory" tabIndex={-1}>
+      <StorefrontLocations onMessage={compact ? () => setOpen(true) : undefined} />
+    </div>}
     <section ref={contactSection} className="pwc-contact-message" id="send-message" aria-label="Gửi lời nhắn" tabIndex={compact ? undefined : -1}>
       {compact ? <Dialog open={open} onClose={() => setOpen(false)} title="Gửi lời nhắn"
         className="mobile-flow-dialog" dismissible={!form.busy}>{messageForm}</Dialog>
