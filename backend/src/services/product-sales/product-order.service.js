@@ -10,7 +10,7 @@ import {
   DEFAULT_PRODUCT_PAYMENT_DEADLINE_HOURS, PRODUCT_DELIVERY_AUTO_CONFIRM_MS
 } from '../../constants/product-fields.js';
 import { createProductOrderCodeService } from './product-order-code.service.js';
-import { parsePlaceOrder, parseIdempotencyKey, parseOrderListQuery, parseCancelOrder, parseObjectId } from '../../validators/product-order.validator.js';
+import { parsePlaceOrder, parseIdempotencyKey, parseCustomerOrderQuery, parseCancelOrder, parseObjectId } from '../../validators/product-order.validator.js';
 import { parseNoBody } from '../../validators/product-order-management.validator.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { createDeliveryCompletion, createOrderTransition, productOrderRefundChanges } from './product-order-transition.js';
@@ -234,8 +234,18 @@ export function createProductOrderService({
     },
     async list(actor, query) {
       const customerId = requireCustomer(actor);
-      const { page, limit } = parseOrderListQuery(query);
-      const result = await paginate(ProductOrder, { filter: { customerId, channel: { $ne: COUNTER_CHANNEL } }, sort: { createdAt: -1, _id: -1 }, page, limit });
+      const { page, limit, search, date, status } = parseCustomerOrderQuery(query);
+      const filter = { customerId, channel: { $ne: COUNTER_CHANNEL } };
+      if (search) {
+        const pattern = new RegExp(RegExp.escape(search), 'i');
+        filter.$or = [{ code: pattern }, { 'lines.productName': pattern }];
+      }
+      if (status) filter.status = status;
+      if (date) {
+        const start = new Date(date + 'T00:00:00+07:00');
+        filter.createdAt = { $gte: start, $lt: new Date(start.getTime() + 24 * HOUR_MS) };
+      }
+      const result = await paginate(ProductOrder, { filter, sort: { createdAt: -1, _id: -1 }, page, limit });
       return { ...result, items: await hydrateCustomerOrders(result.items) };
     },
     // Customers see only their own orders (GBR-02); another customer's id is indistinguishable from a missing one.

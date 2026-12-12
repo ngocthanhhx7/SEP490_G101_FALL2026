@@ -41,19 +41,23 @@ function parseNonNegativePrice(value, field) {
   return amount;
 }
 
+export function parseProductSearch(value) {
+  if (value === undefined) return '';
+  if (typeof value !== 'string') throw invalid('search is invalid');
+  const search = value.normalize('NFC').replace(/\s+/gu, ' ').trim();
+  if (search.length > PRODUCT_LIMITS.maxSearchLength || /[\u0000-\u001f\u007f]/u.test(search)) {
+    throw invalid('search is invalid');
+  }
+  return search;
+}
+
 // Query strings arrive as strings; anything else (arrays, objects) is rejected.
 export function parseProductQuery(query = {}) {
   const allowed = ['search', 'category', 'petType', 'minPrice', 'maxPrice', 'inStock', 'minRating', 'sort', 'limit', 'page'];
   if (Object.keys(query).some((key) => !allowed.includes(key))) throw invalid('Query is invalid');
   const out = parsePageQuery(query);
-  if (query.search !== undefined) {
-    if (typeof query.search !== 'string') throw invalid('search is invalid');
-    const search = query.search.normalize('NFC').replace(/\s+/gu, ' ').trim();
-    if (search.length > PRODUCT_LIMITS.maxSearchLength || /[\u0000-\u001f\u007f]/u.test(search)) {
-      throw invalid('search is invalid');
-    }
-    if (search) out.search = search;
-  }
+  const search = parseProductSearch(query.search);
+  if (search) out.search = search;
   if (query.category !== undefined) {
     if (!PRODUCT_CATEGORIES.includes(query.category)) throw invalid('category is invalid');
     out.category = query.category;

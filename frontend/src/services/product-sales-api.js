@@ -182,8 +182,12 @@ export function createProductSalesApi(options) {
     async getOrder(orderId, { signal } = {}) {
       return { data: checkOrder((await request(`/product-orders/${encodeURIComponent(orderId)}`, { signal })).data) };
     },
-    async listOrders({ signal, page = 1, limit = 20 } = {}) {
-      const response = await request(`/product-orders?page=${page}&limit=${limit}`, { signal });
+    async listOrders({ signal, page = 1, limit = 20, search, date, status } = {}) {
+      const params = new globalThis.URLSearchParams({ page, limit });
+      if (search) params.set('search', search);
+      if (date) params.set('date', date);
+      if (status) params.set('status', status);
+      const response = await request(`/product-orders?${params}`, { signal });
       if (!Array.isArray(response.data?.items)) invalid();
       return { ...response, data: response.data.items.map(checkOrder), meta: { ...response.meta, page: readPagination(response.data) } };
     },
