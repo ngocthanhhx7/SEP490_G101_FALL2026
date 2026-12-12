@@ -937,11 +937,6 @@ describe('cancelling', () => {
   });
 });
 
-test.todo('IT-FE23-UC93-03 records an approved faulty-product refund for processing');
-test.todo('IT-FE23-UC93-04 keeps a returned defective item out of sellable stock');
-test.todo('IT-FE23-UC63-02 lets a Customer cancel an owned Placed order and releases its hold (customer cancellation and hold release not verified here)');
-
-
 describe('stock safety', () => {
   test('refuses to change an order whose held stock no longer matches, and changes nothing', async () => {
     const order = await placeDelivery('a', 'SP-0012', 2);

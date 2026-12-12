@@ -143,7 +143,7 @@ test('reads only the exact invitation owned by the signed-in sitter', async () =
   await request(app).get(url).set('x-test-actor', customer.userId).expect(403);
 });
 
-test('customer confirmation to sitter acceptance, private evidence, checklist and customer progress persists over HTTP', async () => {
+test('IT-FE14-UC46-04 customer confirmation to sitter acceptance, private evidence, checklist and customer progress persists over HTTP', async () => {
   const otherCustomer = actor('CUSTOMER');
   await connection.collection('users').insertOne({ _id: new mongoose.Types.ObjectId(otherCustomer.userId), ...otherCustomer });
   const sitter = await employee(), row = await visit({ start: '2026-10-30T02:00:00Z', requestedSitterId: sitter.userId });
@@ -478,6 +478,30 @@ async function visit({ start = '2026-11-02T02:00:00Z', minutes = 60, prepay = fa
     checkoutSnapshot: { policyVersion: CHECKOUT_POLICY_VERSION, customerVisits: [row] } });
   await connection.collection('visits').insertOne(row); return row;
 }
+
+test('IT-FE14-UC46-02 Customer gets the latest Dog Walk position even after a delayed sample', async () => {
+  const sitter = await employee({ configure: false });
+  const row = await visit({ start: '2026-10-30T02:30:00Z' });
+  const walkService = oid();
+  await connection.collection('services').insertOne({ _id: walkService, code: 'dog-walking' });
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    serviceId: walkService, state: 'IN_PROGRESS', sitterId: new mongoose.Types.ObjectId(sitter.userId), checkInAt: row.startAt
+  } });
+  const walk = createVisitTravelService({ repository: module.repository, clock, dogWalk: true });
+  const visitId = String(row._id);
+  const { sessionId } = await walk.command(sitter, visitId, { action: 'START', expectedVersion: 0 });
+  const first = { sessionId, coordinates: [105.85, 21.01], accuracyMeters: 10, observedAt: new Date(clock()).toISOString() };
+  const latest = { ...first, coordinates: [105.86, 21.03], observedAt: new Date(clock() + 1000).toISOString() };
+  await walk.locate(sitter, visitId, first);
+  await walk.locate(sitter, visitId, latest);
+  await expect(walk.locate(sitter, visitId, first)).rejects.toMatchObject({ status: 409 });
+  const response = await request(app).get(`/api/v1/employee-scheduling/visits/${visitId}/dog-walk`)
+    .set('x-test-actor', customer.userId).expect(200);
+  expect(response.body.data).toMatchObject({ fresh: true, location: {
+    coordinates: latest.coordinates, observedAt: latest.observedAt
+  } });
+  expect(response.body.data).not.toHaveProperty('sessionId');
+});
 
 test('travel access is scoped, location is ordered, stop invalidates in-flight updates, and arrival never completes care', async () => {
   const sitter = await employee(), other = await employee(), row = await visit({ start: '2026-10-30T03:30:00Z' });

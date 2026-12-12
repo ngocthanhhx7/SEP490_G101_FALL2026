@@ -126,7 +126,7 @@ async function placeOrder(who, { receiveMethod = 'DELIVERY', paymentMethod = 'CO
 }
 
 describe('ST-ORD-10 customer cancels order while PLACED', () => {
-  test('cancels PLACED COD order: releases hold only, keeps stockOnHand, no refund mark, no refusal', async () => {
+  test('IT-FE23-UC63-02 cancels PLACED COD order: releases hold only, keeps stockOnHand, no refund mark, no refusal', async () => {
     const order = await placeOrder('a', { receiveMethod: 'DELIVERY', paymentMethod: 'COD', quantity: 3 });
     let prod = await models.Product.findOne({ code: 'SP-CAN-01' }).lean();
     expect(prod.stockOnHand).toBe(10);
