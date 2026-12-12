@@ -1,0 +1,84 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M070-BE-earnings
+Individual result below is independent of the aggregate CI job conclusion.
+
+DASH-EARN-01-UTCID01 | Part A | M070-BE-earnings!A13 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:9 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Valid owner-scoped reconciled row returns one item, PAGE scope, VND metrics and accrued=100. Remaining five balance values and projected item are not asserted; referenced legacy E9 sheet is absent from the supplied workbook.
+
+DASH-EARN-01-UTCID02 | Part A | M070-BE-earnings!A14 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:14 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L14
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Cancelled row is absent from items, but no zero-total metrics assertion establishes exclusion from totals; original D is also internally contradictory.
+
+DASH-EARN-01-UTCID03 | Part A | M070-BE-earnings!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 8 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:19 | PASSED | 8 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Foreign sitter ID rejects with 503 INVALID_PROJECTION; owner restriction is directly exercised.
+
+DASH-EARN-01-UTCID04 | Part A | M070-BE-earnings!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:19 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Available=21 instead of 20 breaks five-bucket reconciliation; rejects with 503 INVALID_PROJECTION.
+
+DASH-EARN-01-UTCID05 | Part A | M070-BE-earnings!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:20 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L20
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Legacy projection has reconciled balances (available=19, paid=1, accrued=100). Missing transfer evidence alone rejects with 503 INVALID_PROJECTION; adding valid transfer evidence accepts the same row. Does not assert current monthly payroll DTO.
+
+DASH-EARN-01-UTCID06 | Part A | M070-BE-earnings!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:19 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Empty explanation on an otherwise valid row rejects with 503 INVALID_PROJECTION.
+
+DASH-EARN-01-UTCID07 | Part A | M070-BE-earnings!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:19 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: ASSIGNED state on otherwise valid row rejects with 503 INVALID_PROJECTION.
+
+DASH-EARN-01-UTCID08 | Part A | M070-BE-earnings!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:26 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L26
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Two rows have identical booking ID and distinct earning IDs; rejects with 503 INVALID_PROJECTION.
+
+DASH-EARN-01-UTCID09 | Part A | M070-BE-earnings!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:27 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L27
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Paid=1 and available=19 preserve reconciliation; missing transferRecordedAt alone rejects with 503 INVALID_PROJECTION.
+
+DASH-EARN-01-UTCID10 | Part A | M070-BE-earnings!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:28 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L28
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Paid=1 and available=19 with valid transfer instant returns normalized UTC timestamp 2026-11-18T01:00:00.000Z.
+
+DASH-EARN-01-UTCID11 | Part A | M070-BE-earnings!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:35 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L35
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Legacy reader forwards start_01, returns next_02 and PAGE scope without total; payroll validator retains advance, statement and adjustment cursors.
+
+DASH-EARN-01-UTCID12 | Part A | M070-BE-earnings!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-20; GBR-02/31/44; legacy projection contract, not current monthly payroll DTO; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dashboards/earnings.service.js
+Assertion: backend/tests/unit/r51-chungpt-earnings.test.js:44 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-earnings.test.js#L44
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Payroll limit defaults to 20; accepts 1/50 and rejects 51 with 422 VALIDATION_FAILED. Legacy reader accepts 50, rejects 51 before repository read.

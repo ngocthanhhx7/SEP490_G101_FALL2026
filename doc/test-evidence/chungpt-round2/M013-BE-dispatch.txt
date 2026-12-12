@@ -1,0 +1,84 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M013-BE-dispatch
+Individual result below is independent of the aggregate CI job conclusion.
+
+DISPATCH-01-UTCID01 | Part A | M013-BE-dispatch!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-normalize-request.test.js:14 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-normalize-request.test.js#L14
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-01-UTCID02 | Part A | M013-BE-dispatch!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-normalize-request.test.js:25 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-normalize-request.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-01-UTCID03 | Part A | M013-BE-dispatch!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-normalize-request.test.js:35 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-normalize-request.test.js#L35
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-01-UTCID04 | Part A | M013-BE-dispatch!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-normalize-request.test.js:45 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-normalize-request.test.js#L45
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-01-UTCID05 | Part A | M013-BE-dispatch!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-normalize-request.test.js:55 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-normalize-request.test.js#L55
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID01 | Part A | M013-BE-dispatch!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 3 ms
+Requirement: Original B/C/D; R3 applicability not separately indexed | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:24 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L24
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID02 | Part A | M013-BE-dispatch!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: Original B/C/D; R3 applicability not separately indexed | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:38 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L38
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID03 | Part A | M013-BE-dispatch!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: Original B/C/D; R3 applicability not separately indexed | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:53 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L53
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID04 | Part A | M013-BE-dispatch!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:64 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L64
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID05 | Part A | M013-BE-dispatch!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:73 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L73
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID06 | Part A | M013-BE-dispatch!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/14/17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:82 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L82
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+DISPATCH-03-UTCID07 | Part A | M013-BE-dispatch!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: Original B/C/D; R3 applicability not separately indexed | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/dispatch.service.js
+Assertion: backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js:93 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/dispatch-rank-eligible-candidates.test.js#L93
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.

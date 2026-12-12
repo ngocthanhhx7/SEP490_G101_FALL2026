@@ -1,0 +1,48 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M031-BE-pet-care-management
+Individual result below is independent of the aggregate CI job conclusion.
+
+PET-02-UTCID01 | Part A | M031-BE-pet-care-management!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 4 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-list.test.js:48 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-list.test.js#L48
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PET-02-UTCID02 | Part A | M031-BE-pet-care-management!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-list.test.js:57 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-list.test.js#L57
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PET-04-UTCID01 | Part A | M031-BE-pet-care-management!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 4 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-archive.test.js:49 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-archive.test.js#L49
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PET-04-UTCID02 | Part A | M031-BE-pet-care-management!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-archive.test.js:57 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-archive.test.js#L57
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PET-04-UTCID03 | Part A | M031-BE-pet-care-management!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-archive.test.js:64 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-archive.test.js#L64
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PET-04-UTCID04 | Part A | M031-BE-pet-care-management!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-13/14/15; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pet-care-management.service.js
+Assertion: backend/tests/unit/report5-functions/pet-archive.test.js:71 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/pet-archive.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.

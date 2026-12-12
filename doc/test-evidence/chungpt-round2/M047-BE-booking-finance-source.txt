@@ -1,0 +1,126 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M047-BE-booking-finance-source
+Individual result below is independent of the aggregate CI job conclusion.
+
+EXEC-VISIT-03-UTCID01 | Part A | M047-BE-booking-finance-source!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 5 ms
+Requirement: UC-44; GBR-16; III Visit Checklist; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:93 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L93
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: In-progress visit saves two DONE items; version=1 and persisted checklist exactly match input.
+
+EXEC-VISIT-03-UTCID02 | Part A | M047-BE-booking-finance-source!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-44; GBR-16; III Visit Checklist; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:100 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L100
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: In-progress visit saves SKIPPED feed with reason and DONE water; persisted checklist exactly matches input.
+
+EXEC-VISIT-03-UTCID03 | Part A | M047-BE-booking-finance-source!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-44; GBR-16; III Visit Checklist; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:108 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L108
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Required skipped task with whitespace reason rejects with AppError 422 CHECKLIST_INVALID and exact message CHECKLIST_INVALID; no writes.
+
+EXEC-VISIT-03-UTCID04 | Part A | M047-BE-booking-finance-source!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-44; GBR-16; III Visit Checklist; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:115 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L115
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Assigned visit without check-in rejects with AppError 409 INVALID_STATE and exact message INVALID_STATE; no writes.
+
+EXEC-VISIT-03-UTCID05 | Part A | M047-BE-booking-finance-source!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-44; GBR-16; III Visit Checklist; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:122 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L122
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: With two required tasks, submitting only feed DONE rejects with 422 CHECKLIST_INVALID; checklist remains empty, version stays 0, no writes.
+
+EXEC-VISIT-03-UTCID06 | Part A | M047-BE-booking-finance-source!A33 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-16; UC-44; UC-45; UC-43/44 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-update-checklist.test.js:131 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-update-checklist.test.js#L131
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Obsolete: GBR-16 requires customer note at checkout, not checklist submission.
+
+EXEC-VISIT-04-UTCID01 | Part A | M047-BE-booking-finance-source!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 6 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:101 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L101
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Complete DONE checklist and ready photo with existing customer note return COMPLETED; exact checkout time and persisted photo are asserted. Legacy fixture tests the positive checkout contract, not separate checklist photo requirement.
+
+EXEC-VISIT-04-UTCID02 | Part A | M047-BE-booking-finance-source!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:111 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L111
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Saved checklist includes SKIPPED feed with reason and DONE water; checkout with required customer note succeeds and persisted checklist, reason, completion and checkout time are asserted.
+
+EXEC-VISIT-04-UTCID03 | Part A | M047-BE-booking-finance-source!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:121 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L121
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Missing required water with otherwise valid photo and note rejects with AppError 409 CHECKLIST_REQUIRED and exact message; state and writes unchanged.
+
+EXEC-VISIT-04-UTCID04 | Part A | M047-BE-booking-finance-source!A38 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:132 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L132
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Required skipped feed has empty reason; valid photo and customer note isolate the checklist failure. AppError 409 CHECKLIST_REQUIRED and exact message; state and writes unchanged.
+
+EXEC-VISIT-04-UTCID05 | Part A | M047-BE-booking-finance-source!A39 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:143 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L143
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Complete checklist and valid customer note with only checkout media missing reject with AppError 422 VALIDATION_FAILED and exact message; state and writes unchanged.
+
+EXEC-VISIT-04-UTCID06 | Part A | M047-BE-booking-finance-source!A40 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 11 ms
+Requirement: UC-43; GBR-16; check-out photo and customer note; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:154 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L154
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Assigned visit without prior check-in rejects despite ready media and valid customer note: AppError 409 INVALID_STATE and exact message; state and writes unchanged.
+
+EXEC-VISIT-04-UTCID07 | Part A | M047-BE-booking-finance-source!A41 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-36/43/44/45; GBR-16 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:165 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L165
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Current visit fixture has saved required checklist and check-in evidence without legacy checklistPhotoIds field. Checkout photo and customer note complete visit; legacy correction test retained.
+
+EXEC-VISIT-05-UTCID01 | Part A | M047-BE-booking-finance-source!A43 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 4 ms
+Requirement: UC-36; GBR-02; restricted assigned visit data; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/r51-chungpt-assigned-summary.test.js:93 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-assigned-summary.test.js#L93
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Assigned sitter reads exact synthetic visit ID, home service name and confirmed service address.
+
+EXEC-VISIT-05-UTCID02 | Part A | M047-BE-booking-finance-source!A44 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-36; GBR-02; restricted assigned visit data; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/r51-chungpt-assigned-summary.test.js:97 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-assigned-summary.test.js#L97
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Different sitter is denied with 404; no summary or address returned.
+
+EXEC-VISIT-05-UTCID03 | Part A | M047-BE-booking-finance-source!A45 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-36; GBR-02; restricted assigned visit data; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/r51-chungpt-assigned-summary.test.js:101 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-assigned-summary.test.js#L101
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Completed assigned visit returns serviceAddress=null; verifies workbook privacy expectation; R3 restricts address view to offered or accepted visit details.
+
+EXEC-VISIT-04-SRS2243-NOTE-0 | Part A | M047-BE-booking-finance-source!A47 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:286 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L286
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Required note or idempotent replay verified with complete checklist, checkout image and transactional mock; no writes for missing note.
+
+EXEC-VISIT-04-SRS2243-NOTE-1 | Part A | M047-BE-booking-finance-source!A48 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:286 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L286
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Required note or idempotent replay verified with complete checklist, checkout image and transactional mock; no writes for missing note.
+
+EXEC-VISIT-04-SRS2243-DOUBLE | Part A | M047-BE-booking-finance-source!A49 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-43; GBR-16 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/settlements/booking-finance-source.service.js
+Assertion: backend/tests/unit/report5-functions/execution-check-out.test.js:297 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/execution-check-out.test.js#L297
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Required note or idempotent replay verified with complete checklist, checkout image and transactional mock; no writes for missing note.

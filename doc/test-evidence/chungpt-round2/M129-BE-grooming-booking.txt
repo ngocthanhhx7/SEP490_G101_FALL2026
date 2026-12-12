@@ -1,0 +1,48 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M129-BE-grooming-booking
+Individual result below is independent of the aggregate CI job conclusion.
+
+GRM-IN-02-UTCID01 | Part A | M129-BE-grooming-booking!A16 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; GBR-40 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/grooming-services-validators.test.js:134 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/grooming-services-validators.test.js#L134
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: C is Normal validation of a valid answer fixture; D says only failure. Valid online selection is permitted by GBR-40. Clarify contradictory generic D.
+
+GRM-IN-02-UTCID02 | Part A | M129-BE-grooming-booking!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-58; GBR-40 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/be-nab-completion.test.js:158 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/be-nab-completion.test.js#L158
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: B/C/D and specific mocked assertion reviewed; business-level SRS alignment, technical helper/transport boundary only.
+
+GRM-IN-03-UTCID01 | Part A | M129-BE-grooming-booking!A19 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-58; GBR-40/51 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/grooming-services-validators.test.js:144 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/grooming-services-validators.test.js#L144
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: C describes valid Normal input; D says only rejection. GBR-40 permits on-hour booking; current R3 supports normal valid branch. Clarify D.
+
+GRM-IN-03-UTCID02 | Part A | M129-BE-grooming-booking!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; GBR-40/51; technical integer validation | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/be-nab-completion.test.js:164 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/be-nab-completion.test.js#L164
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: C explicitly specifies two boundary inputs. D generic rejection applies to negative branch; both assertions verified.
+
+GRM-IN-05-UTCID01 | Part A | M129-BE-grooming-booking!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; GBR-02; technical query validation | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/grooming-services-validators.test.js:163 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/grooming-services-validators.test.js#L163
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: C explicitly includes valid query and unknown-field rejection; D generic rejection applies to invalid branch, both verified.
+
+GRM-IN-05-UTCID02 | Part A | M129-BE-grooming-booking!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; technical query validation | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/grooming-booking.validator.js
+Assertion: backend/tests/unit/r51-complete/be-nab-completion.test.js:181 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/be-nab-completion.test.js#L181
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: B/C/D and specific mocked assertion reviewed; business-level SRS alignment, technical helper/transport boundary only.

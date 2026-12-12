@@ -1,0 +1,150 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M008-BE-pricing-calculation
+Individual result below is independent of the aggregate CI job conclusion.
+
+PRICE-CALC-01-UTCID01 | Part A | M008-BE-pricing-calculation!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:49 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L49
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID02 | Part A | M008-BE-pricing-calculation!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:59 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L59
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID03 | Part A | M008-BE-pricing-calculation!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:69 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L69
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID04 | Part A | M008-BE-pricing-calculation!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:79 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L79
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID05 | Part A | M008-BE-pricing-calculation!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:91 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L91
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID06 | Part A | M008-BE-pricing-calculation!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:103 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L103
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID07 | Part A | M008-BE-pricing-calculation!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:113 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L113
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-01-UTCID08 | Part A | M008-BE-pricing-calculation!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-23; GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/validate-pricing-policy.test.js:125 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-pricing-policy.test.js#L125
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID01 | Part A | M008-BE-pricing-calculation!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:68 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L68
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID02 | Part A | M008-BE-pricing-calculation!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:78 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L78
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID03 | Part A | M008-BE-pricing-calculation!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:89 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L89
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID04 | Part A | M008-BE-pricing-calculation!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:104 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L104
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID05 | Part A | M008-BE-pricing-calculation!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:117 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L117
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID06 | Part A | M008-BE-pricing-calculation!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:132 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L132
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID07 | Part A | M008-BE-pricing-calculation!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:147 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L147
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID08 | Part A | M008-BE-pricing-calculation!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 2 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:160 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L160
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID09 | Part A | M008-BE-pricing-calculation!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:164 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L164
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID10 | Part A | M008-BE-pricing-calculation!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:168 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L168
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID11 | Part A | M008-BE-pricing-calculation!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:172 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L172
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID12 | Part A | M008-BE-pricing-calculation!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:177 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L177
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID13 | Part A | M008-BE-pricing-calculation!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:184 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L184
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID14 | Part A | M008-BE-pricing-calculation!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:193 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L193
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+PRICE-CALC-02-UTCID15 | Part A | M008-BE-pricing-calculation!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/pricing/pricing-calculation.service.js
+Assertion: backend/tests/unit/report5-functions/calculate-quote.test.js:202 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/calculate-quote.test.js#L202
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.

@@ -1,0 +1,36 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M050-BE-visit-travel
+Individual result below is independent of the aggregate CI job conclusion.
+
+TRAVEL-01-UTCID01 | Part A | M050-BE-visit-travel!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: R3 GBR-41; Track Visit Status | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/visit-travel.service.js
+Assertion: backend/tests/unit/report5-functions/travel-command.test.js:25 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/travel-command.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Assigned sitter, outdoor visit at T+10 minutes, no check-in: START returns sharing=true and EN_ROUTE.
+
+TRAVEL-01-UTCID02 | Part A | M050-BE-visit-travel!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 GBR-41; Track Visit Status | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/visit-travel.service.js
+Assertion: backend/tests/unit/report5-functions/travel-command.test.js:31 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/travel-command.test.js#L31
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Assigned sitter, no check-in at T+10 minutes: STOP returns sharing=false and location=null.
+
+TRAVEL-01-UTCID03 | Part A | M050-BE-visit-travel!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 GBR-41; Track Visit Status | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/visit-travel.service.js
+Assertion: backend/tests/unit/report5-functions/travel-command.test.js:37 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/travel-command.test.js#L37
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Corrected fixture to exact T+10 minutes from workbook. START returns sharing=true and EN_ROUTE; one replacement write.
+
+TRAVEL-01-UTCID04 | Part A | M050-BE-visit-travel!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 2 ms
+Requirement: R3 GBR-41; Track Visit Status | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/visit-travel.service.js
+Assertion: backend/tests/unit/report5-functions/travel-command.test.js:44 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/travel-command.test.js#L44
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Added distinct checked-in home-care fixture: START rejects TRAVEL_WINDOW_CLOSED (409) and no replacement write; original pre-check-in home-care START still succeeds.

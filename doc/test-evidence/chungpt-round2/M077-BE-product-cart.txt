@@ -1,0 +1,168 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M077-BE-product-cart
+Individual result below is independent of the aggregate CI job conclusion.
+
+CART-IN-01-JEST-0706 | Part A | M077-BE-product-cart!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:11 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L11
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0707 | Part A | M077-BE-product-cart!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:14 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L14
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0708 | Part A | M077-BE-product-cart!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0709 | Part A | M077-BE-product-cart!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:19 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0710 | Part A | M077-BE-product-cart!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0711 | Part A | M077-BE-product-cart!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0712 | Part A | M077-BE-product-cart!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0713 | Part A | M077-BE-product-cart!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:22 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L22
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0714 | Part A | M077-BE-product-cart!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:22 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L22
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0715 | Part A | M077-BE-product-cart!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:25 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0716 | Part A | M077-BE-product-cart!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:25 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0717 | Part A | M077-BE-product-cart!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:25 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0718 | Part A | M077-BE-product-cart!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:25 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0719 | Part A | M077-BE-product-cart!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:25 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0720 | Part A | M077-BE-product-cart!A27 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:30 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Revised GBR-35/UC-61 contract accepts 100 at DTO layer; stock enforced by service. Original D fixed 99-unit limit is obsolete; leave grade blank until BA revision.
+
+CART-IN-01-JEST-0721 | Part A | M077-BE-product-cart!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:33 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L33
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-JEST-0722 | Part A | M077-BE-product-cart!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-legacy-worker-b.test.js:36 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L36
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+CART-IN-01-UTCID01 | Part A | M077-BE-product-cart!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:8 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L8
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID02 | Part A | M077-BE-product-cart!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:11 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L11
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID03 | Part A | M077-BE-product-cart!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:14 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L14
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID04 | Part A | M077-BE-product-cart!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID05 | Part A | M077-BE-product-cart!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:22 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L22
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID06 | Part A | M077-BE-product-cart!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:27 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L27
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID07 | Part A | M077-BE-product-cart!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/report5-functions/cart-add-line.test.js:47 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/cart-add-line.test.js#L47
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID08 | Part A | M077-BE-product-cart!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:32 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L32
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CART-IN-01-UTCID09 | Part A | M077-BE-product-cart!A38 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-61; GBR-35; Shopping Cart | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-chungpt-round2-validators.test.js:35 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-validators.test.js#L35
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.

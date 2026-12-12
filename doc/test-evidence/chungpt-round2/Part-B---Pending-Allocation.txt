@@ -1,0 +1,138 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: Part B - Pending Allocation
+Individual result below is independent of the aggregate CI job conclusion.
+
+R51-C240-01-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A2 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 5 ms
+Requirement: R3 section III Pay Period Statement; GBR-02; GBR-44 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/payroll/payroll.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:35 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L35
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III Pay Period Statement; GBR-02; GBR-44. Evidence: part-b-worker-B-uc20-61.json :: R51-C240-01-UTCID01 own earnings resolves only owned statement references; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C240-01-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A3 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III Pay Period Statement; GBR-02; GBR-44 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/payroll/payroll.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:43 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L43
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III Pay Period Statement; GBR-02; GBR-44. Evidence: part-b-worker-B-uc20-61.json :: R51-C240-01-UTCID02 own earnings excludes another employee records; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C240-01-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A4 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III Pay Period Statement; GBR-02; GBR-44 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/payroll/payroll.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:50 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L50
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III Pay Period Statement; GBR-02; GBR-44. Evidence: part-b-worker-B-uc20-61.json :: R51-C240-01-UTCID03 own earnings denies customer role before data read; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C240-01-UTCID04 | Part B pending allocation | Part B - Pending Allocation!A5 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III Pay Period Statement; GBR-02; GBR-44 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/payroll/payroll.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:55 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L55
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III Pay Period Statement; GBR-02; GBR-44. Evidence: part-b-worker-B-uc20-61.json :: R51-C240-01-UTCID04 own earnings rejects foreign employee selector; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C241-01-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A6 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-cart.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:78 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L78
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02. Evidence: part-b-worker-B-uc20-61.json :: R51-C241-01-UTCID01 remove selected cart lines atomically and retain unselected lines; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C241-01-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A7 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-cart.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:88 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L88
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02. Evidence: part-b-worker-B-uc20-61.json :: R51-C241-01-UTCID02 remove all selected lines returns an empty zero-total cart; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C241-01-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A8 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-cart.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:93 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L93
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02. Evidence: part-b-worker-B-uc20-61.json :: R51-C241-01-UTCID03 reject duplicate selected IDs before cart mutation; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C241-01-UTCID04 | Part B pending allocation | Part B - Pending Allocation!A9 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-cart.service.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:98 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L98
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; GBR-02. Evidence: part-b-worker-B-uc20-61.json :: R51-C241-01-UTCID04 reject staff bulk removal before cart mutation; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C242-01-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A10 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound) | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:103 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L103
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound). Evidence: part-b-worker-B-uc20-61.json :: R51-C242-01-UTCID01 normalize multiple unique IDs; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C242-01-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A11 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound) | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:106 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L106
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound). Evidence: part-b-worker-B-uc20-61.json :: R51-C242-01-UTCID02 accept one and thirty unique IDs at array boundaries; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C242-01-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A12 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound) | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:111 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L111
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound). Evidence: part-b-worker-B-uc20-61.json :: R51-C242-01-UTCID03 reject empty and over-limit selection; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C242-01-UTCID04 | Part B pending allocation | Part B - Pending Allocation!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound) | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/product-cart.validator.js
+Assertion: backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js:116 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/part-b-worker-B-uc20-61.test.js#L116
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 section III 23.1.1 Shopping Cart; GBR-35; validator contract (technical 30-line bound). Evidence: part-b-worker-B-uc20-61.json :: R51-C242-01-UTCID04 reject invalid IDs and case-insensitive duplicates; source: part-b-worker-B-uc20-61.test.js.
+
+R51-C243-01-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:4 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L4
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-01-UTCID01 scheduled unpaid visit shows awaiting payment; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-01-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:7 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L7
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-01-UTCID02 cancelled status takes precedence over unpaid booking; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-01-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:10 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L10
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-01-UTCID03 paid scheduled visit with open offer shows offered; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-02-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:13 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L13
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-02-UTCID01 changed end time alone shows old time range; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-02-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:16 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L16
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-02-UTCID02 date change shows prior range and date; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-02-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:19 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-02-UTCID03 identical times and invalid start do not show a moved label; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-03-UTCID01 | Part B pending allocation | Part B - Pending Allocation!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:24 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L24
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-03-UTCID01 group visits by Vietnam day and propagate unpaid status; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-03-UTCID02 | Part B pending allocation | Part B - Pending Allocation!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:29 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L29
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-03-UTCID02 cancelled schedule card remains non-clickable with unpaid flag; source: part-b-worker-B-uc28.test.js.
+
+R51-C243-03-UTCID03 | Part B pending allocation | Part B - Pending Allocation!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/utils/visit-schedule-format.js
+Assertion: frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js:32 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/part-b-worker-B-uc28.test.js#L32
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: R3 section III 8.1.1 Visit Schedule; UC-25; GBR-09; GBR-12; GBR-22. Evidence: part-b-worker-B-uc28.json :: R51-C243-03-UTCID03 no visits produces no day columns; source: part-b-worker-B-uc28.test.js.

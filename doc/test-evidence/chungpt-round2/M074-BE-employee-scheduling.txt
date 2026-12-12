@@ -1,0 +1,360 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M074-BE-employee-scheduling
+Individual result below is independent of the aggregate CI job conclusion.
+
+SHIFT-IN-01-UTCID01 | Part A | M074-BE-employee-scheduling!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:11 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L11
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID02 | Part A | M074-BE-employee-scheduling!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID03 | Part A | M074-BE-employee-scheduling!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID04 | Part A | M074-BE-employee-scheduling!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID05 | Part A | M074-BE-employee-scheduling!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID06 | Part A | M074-BE-employee-scheduling!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:19 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID07 | Part A | M074-BE-employee-scheduling!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID08 | Part A | M074-BE-employee-scheduling!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID09 | Part A | M074-BE-employee-scheduling!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:19 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L19
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID10 | Part A | M074-BE-employee-scheduling!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID11 | Part A | M074-BE-employee-scheduling!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID12 | Part A | M074-BE-employee-scheduling!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID13 | Part A | M074-BE-employee-scheduling!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-01-UTCID14 | Part A | M074-BE-employee-scheduling!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45, Working Hours Calendar | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID01 | Part A | M074-BE-employee-scheduling!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:28 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L28
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID02 | Part A | M074-BE-employee-scheduling!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID03 | Part A | M074-BE-employee-scheduling!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID04 | Part A | M074-BE-employee-scheduling!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:34 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L34
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID05 | Part A | M074-BE-employee-scheduling!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID06 | Part A | M074-BE-employee-scheduling!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID07 | Part A | M074-BE-employee-scheduling!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID08 | Part A | M074-BE-employee-scheduling!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID09 | Part A | M074-BE-employee-scheduling!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-02-UTCID10 | Part A | M074-BE-employee-scheduling!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-45; open service areas | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID01 | Part A | M074-BE-employee-scheduling!A39 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:44 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L44
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID02 | Part A | M074-BE-employee-scheduling!A40 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:48 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L48
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID03 | Part A | M074-BE-employee-scheduling!A41 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID04 | Part A | M074-BE-employee-scheduling!A42 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID05 | Part A | M074-BE-employee-scheduling!A43 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID06 | Part A | M074-BE-employee-scheduling!A44 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID07 | Part A | M074-BE-employee-scheduling!A45 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID08 | Part A | M074-BE-employee-scheduling!A46 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID09 | Part A | M074-BE-employee-scheduling!A47 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID10 | Part A | M074-BE-employee-scheduling!A48 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID11 | Part A | M074-BE-employee-scheduling!A49 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID12 | Part A | M074-BE-employee-scheduling!A50 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID13 | Part A | M074-BE-employee-scheduling!A51 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID14 | Part A | M074-BE-employee-scheduling!A52 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:56 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L56
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID15 | Part A | M074-BE-employee-scheduling!A53 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:57 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L57
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID16 | Part A | M074-BE-employee-scheduling!A54 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID17 | Part A | M074-BE-employee-scheduling!A55 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID18 | Part A | M074-BE-employee-scheduling!A56 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID19 | Part A | M074-BE-employee-scheduling!A57 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID20 | Part A | M074-BE-employee-scheduling!A58 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID21 | Part A | M074-BE-employee-scheduling!A59 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:58 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L58
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-03-UTCID22 | Part A | M074-BE-employee-scheduling!A60 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical invitation DTO | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-06-UTCID01 | Part A | M074-BE-employee-scheduling!A89 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:60 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L60
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-06-UTCID02 | Part A | M074-BE-employee-scheduling!A90 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:60 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L60
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-06-UTCID03 | Part A | M074-BE-employee-scheduling!A91 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:60 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L60
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHIFT-IN-06-UTCID04 | Part A | M074-BE-employee-scheduling!A92 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID05 | Part A | M074-BE-employee-scheduling!A93 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID06 | Part A | M074-BE-employee-scheduling!A94 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID07 | Part A | M074-BE-employee-scheduling!A95 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID08 | Part A | M074-BE-employee-scheduling!A96 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID09 | Part A | M074-BE-employee-scheduling!A97 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID10 | Part A | M074-BE-employee-scheduling!A98 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID11 | Part A | M074-BE-employee-scheduling!A99 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.
+
+SHIFT-IN-06-UTCID12 | Part A | M074-BE-employee-scheduling!A100 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-31/35; GBR-12/32; technical scheduling command key | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/validators/employee-scheduling.validator.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:9 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L9
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: D is internally inconsistent: its return clause says AppError while its exception clause specifies ApiError. The backend validator throws AppError with status 422 and VALIDATION_FAILED; R3 does not define the JavaScript exception class. Leave blank pending contract clarification.

@@ -1,0 +1,180 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M011-BE-booking-checkout
+Individual result below is independent of the aggregate CI job conclusion.
+
+CHECKOUT-01-UTCID01 | Part A | M011-BE-booking-checkout!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 25 ms | CI: PASSED | CI duration: 24 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-options.test.js:41 | PASSED | 25 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-options.test.js#L41
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-01-UTCID02 | Part A | M011-BE-booking-checkout!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 16 ms | CI: PASSED | CI duration: 14 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-options.test.js:52 | PASSED | 16 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-options.test.js#L52
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-01-UTCID03 | Part A | M011-BE-booking-checkout!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 15 ms | CI: PASSED | CI duration: 14 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-options.test.js:60 | PASSED | 15 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-options.test.js#L60
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID01 | Part A | M011-BE-booking-checkout!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 46 ms | CI: PASSED | CI duration: 59 ms
+Requirement: UC-25/49; GBR-09/17/18/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:156 | PASSED | 46 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L156
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID02 | Part A | M011-BE-booking-checkout!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 19 ms | CI: PASSED | CI duration: 15 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:172 | PASSED | 19 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L172
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID03 | Part A | M011-BE-booking-checkout!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 25 ms | CI: PASSED | CI duration: 20 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:182 | PASSED | 25 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L182
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID04 | Part A | M011-BE-booking-checkout!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 19 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:190 | PASSED | 19 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L190
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID05 | Part A | M011-BE-booking-checkout!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 38 ms | CI: PASSED | CI duration: 30 ms
+Requirement: UC-25/49; GBR-09/17/18/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:198 | PASSED | 38 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L198
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID06 | Part A | M011-BE-booking-checkout!A22 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 69 ms | CI: PASSED | CI duration: 57 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:208 | PASSED | 69 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L208
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: R3 calendar rule uses more than 30 days after the first visit. Corrected test proves 30-day date difference accepted and 31-day difference rejected. Original C/D uses 31 inclusive dates; BA must revise workbook before grading.
+
+CHECKOUT-02-UTCID07 | Part A | M011-BE-booking-checkout!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 24 ms | CI: PASSED | CI duration: 35 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:221 | PASSED | 24 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L221
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID08 | Part A | M011-BE-booking-checkout!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 18 ms | CI: PASSED | CI duration: 18 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:230 | PASSED | 18 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L230
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID09 | Part A | M011-BE-booking-checkout!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 20 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:242 | PASSED | 20 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L242
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID10 | Part A | M011-BE-booking-checkout!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 17 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:252 | PASSED | 17 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L252
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID11 | Part A | M011-BE-booking-checkout!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 21 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25/49; GBR-09/17/18/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:262 | PASSED | 21 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L262
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID12 | Part A | M011-BE-booking-checkout!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 18 ms | CI: PASSED | CI duration: 15 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:275 | PASSED | 18 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L275
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-02-UTCID13 | Part A | M011-BE-booking-checkout!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 14 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25; GBR-02/09/33/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-confirm.test.js:286 | PASSED | 14 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-confirm.test.js#L286
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-03-UTCID01 | Part A | M011-BE-booking-checkout!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 32 ms | CI: PASSED | CI duration: 30 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-read.test.js:142 | PASSED | 32 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-read.test.js#L142
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-03-UTCID02 | Part A | M011-BE-booking-checkout!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 17 ms | CI: PASSED | CI duration: 16 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-read.test.js:152 | PASSED | 17 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-read.test.js#L152
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-03-UTCID03 | Part A | M011-BE-booking-checkout!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 14 ms | CI: PASSED | CI duration: 13 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-read.test.js:161 | PASSED | 14 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-read.test.js#L161
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-03-UTCID04 | Part A | M011-BE-booking-checkout!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 19 ms | CI: PASSED | CI duration: 17 ms
+Requirement: UC-25/27; GBR-01/02/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-read.test.js:170 | PASSED | 19 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-read.test.js#L170
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-04-UTCID01 | Part A | M011-BE-booking-checkout!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 30 ms | CI: PASSED | CI duration: 71 ms
+Requirement: UC-25/49; GBR-17/18; GBR-15/17/18/26; GBR-17 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:167 | PASSED | 30 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L167
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-04-UTCID02 | Part A | M011-BE-booking-checkout!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 17 ms | CI: PASSED | CI duration: 18 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:178 | PASSED | 17 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L178
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-04-UTCID03 | Part A | M011-BE-booking-checkout!A38 | Workbook Round 2: Passed | Local: PASSED | Local duration: 15 ms | CI: PASSED | CI duration: 15 ms
+Requirement: UC-25/49; GBR-09/17/18/20 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:194 | PASSED | 15 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L194
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-04-UTCID04 | Part A | M011-BE-booking-checkout!A39 | Workbook Round 2: Passed | Local: PASSED | Local duration: 15 ms | CI: PASSED | CI duration: 15 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:204 | PASSED | 15 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L204
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+CHECKOUT-04-UTCID05 | Part A | M011-BE-booking-checkout!A40 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 18 ms | CI: PASSED | CI duration: 15 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:214 | PASSED | 18 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L214
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Obsolete historical postpay/48-hour bill fixture; current GBR-17/18 requires prepayment within 15 minutes for new bookings.
+
+CHECKOUT-04-UTCID06 | Part A | M011-BE-booking-checkout!A41 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 16 ms | CI: PASSED | CI duration: 16 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:225 | PASSED | 16 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L225
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Obsolete historical postpay/48-hour bill fixture; current GBR-17/18 requires prepayment within 15 minutes for new bookings.
+
+CHECKOUT-04-UTCID07 | Part A | M011-BE-booking-checkout!A42 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 15 ms | CI: PASSED | CI duration: 14 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:242 | PASSED | 15 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L242
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Obsolete historical postpay/48-hour bill fixture; current GBR-17/18 requires prepayment within 15 minutes for new bookings.
+
+CHECKOUT-04-UTCID08 | Part A | M011-BE-booking-checkout!A43 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 14 ms | CI: PASSED | CI duration: 13 ms
+Requirement: UC-49; GBR-02/17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-checkout.service.js
+Assertion: backend/tests/unit/report5-functions/checkout-payment-link.test.js:252 | PASSED | 14 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/checkout-payment-link.test.js#L252
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Obsolete historical postpay/48-hour bill fixture; current GBR-17/18 requires prepayment within 15 minutes for new bookings.

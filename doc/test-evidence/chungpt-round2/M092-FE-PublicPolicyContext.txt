@@ -1,0 +1,192 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M092-FE-PublicPolicyContext
+Individual result below is independent of the aggregate CI job conclusion.
+
+FE-POLICY-01-JEST-0930 | Part A | M092-FE-PublicPolicyContext!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:36 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L36
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0931 | Part A | M092-FE-PublicPolicyContext!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:42 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L42
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0932 | Part A | M092-FE-PublicPolicyContext!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:51 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L51
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0933 | Part A | M092-FE-PublicPolicyContext!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:56 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L56
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0934 | Part A | M092-FE-PublicPolicyContext!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:61 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L61
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0935 | Part A | M092-FE-PublicPolicyContext!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0936 | Part A | M092-FE-PublicPolicyContext!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0937 | Part A | M092-FE-PublicPolicyContext!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0938 | Part A | M092-FE-PublicPolicyContext!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0939 | Part A | M092-FE-PublicPolicyContext!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0940 | Part A | M092-FE-PublicPolicyContext!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0941 | Part A | M092-FE-PublicPolicyContext!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0942 | Part A | M092-FE-PublicPolicyContext!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0943 | Part A | M092-FE-PublicPolicyContext!A26 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:71 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L71
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-JEST-0944 | Part A | M092-FE-PublicPolicyContext!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-09; GBR-25/27/34 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js:74 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-legacy-worker-b.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Original B/C/D and Round 1 named fixture recreated under exact workbook ID; scoped unit contract verified.
+
+FE-POLICY-01-UTCID01 | Part A | M092-FE-PublicPolicyContext!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:15 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L15
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID02 | Part A | M092-FE-PublicPolicyContext!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:30 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID03 | Part A | M092-FE-PublicPolicyContext!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:45 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L45
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID04 | Part A | M092-FE-PublicPolicyContext!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:52 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L52
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID05 | Part A | M092-FE-PublicPolicyContext!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:59 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L59
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID06 | Part A | M092-FE-PublicPolicyContext!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:72 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L72
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID07 | Part A | M092-FE-PublicPolicyContext!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:72 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L72
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID08 | Part A | M092-FE-PublicPolicyContext!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:72 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L72
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID09 | Part A | M092-FE-PublicPolicyContext!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:72 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L72
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID10 | Part A | M092-FE-PublicPolicyContext!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:86 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L86
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID11 | Part A | M092-FE-PublicPolicyContext!A38 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:86 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L86
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID12 | Part A | M092-FE-PublicPolicyContext!A39 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:101 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L101
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID13 | Part A | M092-FE-PublicPolicyContext!A40 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:101 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L101
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID14 | Part A | M092-FE-PublicPolicyContext!A41 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:101 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L101
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+FE-POLICY-01-UTCID15 | Part A | M092-FE-PublicPolicyContext!A42 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-01; GBR-27; terms and privacy versions in force | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/contexts/PublicPolicyContext.jsx
+Assertion: frontend/tests/unit/r51-chungpt-policy-readiness.test.js:112 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-chungpt-policy-readiness.test.js#L112
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.

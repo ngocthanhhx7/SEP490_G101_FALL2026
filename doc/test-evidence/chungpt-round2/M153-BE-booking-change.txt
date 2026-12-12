@@ -1,0 +1,90 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M153-BE-booking-change
+Individual result below is independent of the aggregate CI job conclusion.
+
+BCH-01-UTCID01 | Part A | M153-BE-booking-change!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 5 ms
+Requirement: UC-84 normal flow; R3 pp.162-163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:56 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L56
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Owned paid booking: assigned future visit T+48h, canChangeBooking=true, exact visit ID, canSelect=true and price 100000 VND.
+
+BCH-01-UTCID02 | Part A | M153-BE-booking-change!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-84 step 3; GBR-22; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:57 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L57
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Owned unchanged visit at exact 24-hour boundary returns canSelect=true.
+
+BCH-01-UTCID03 | Part A | M153-BE-booking-change!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-84; GBR-02; R3 p.108 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:58 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L58
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Different CUSTOMER user ID cannot read the booking options; rejects 404.
+
+BCH-02-UTCID01 | Part A | M153-BE-booking-change!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-84 steps 4-5; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:59 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L59
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Owned request moves V to T+72h; result PENDING and MSG53, exactly one saved request, original visit remains T+48h.
+
+BCH-02-UTCID02 | Part A | M153-BE-booking-change!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-84 alternative 3.2; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:60 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L60
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Prior bookingChangeRequestId fixture; MSG55 rejection and zero new requests.
+
+BCH-02-UTCID03 | Part A | M153-BE-booking-change!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-84 alternative 3.5; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:61 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L61
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Existing PENDING request for V; MSG149 rejection and only the initial request remains.
+
+BCH-02-UTCID04 | Part A | M153-BE-booking-change!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-84 step 3; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:62 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L62
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Old visit T+18h, requested T+72h; MSG54 and no persisted request.
+
+BCH-02-UTCID05 | Part A | M153-BE-booking-change!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-84 step 3; GBR-09/22; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:63 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L63
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Two paid visits, new start T+240h inside 30-day span; PENDING and exactly one saved request, original visit start unchanged.
+
+BCH-02-UTCID06 | Part A | M153-BE-booking-change!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-84 step 3; R3 p.163 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:64 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L64
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Old visit T+48h, new start T+2h minus 1ms; MSG54 rejection, no saved request.
+
+BCH-03-UTCID01 | Part A | M153-BE-booking-change!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-85; GBR-19; R3 p.164 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:65 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L65
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: STAFF unfiltered list contains exactly the pending nonexpired request with its ID.
+
+BCH-03-UTCID02 | Part A | M153-BE-booking-change!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-19; UC-85; R3 pp.164,319 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:66 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L66
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Request at exact expiry excluded from list and state changes to EXPIRED.
+
+BCH-04-UTCID01 | Part A | M153-BE-booking-change!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-85; R3 pp.164,319 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:67 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L67
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Existing request detail retains exact old/new start, price and availability.
+
+BCH-04-UTCID02 | Part A | M153-BE-booking-change!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-85; technical missing-resource boundary | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-change/booking-change.service.js
+Assertion: backend/tests/unit/r51-chungpt-booking-change-service.test.js:68 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-booking-change-service.test.js#L68
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Absent request ID returns 404.

@@ -1,0 +1,54 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M221-BE-rating-name
+Individual result below is independent of the aggregate CI job conclusion.
+
+R51-C221-01-UTCID01 | Part B | M221-BE-rating-name!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:94 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L94
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-01-UTCID01 A13 Unit test | B13 Source | I13 CI | P13 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (1 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-01-UTCID02 | Part B | M221-BE-rating-name!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:97 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L97
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-01-UTCID02 A14 Unit test | B14 Source | I14 CI | P14 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (1 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-01-UTCID03 | Part B | M221-BE-rating-name!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:100 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L100
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-01-UTCID03 A15 Unit test | B15 Source | I15 CI | P15 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (0 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-02-UTCID01 | Part B | M221-BE-rating-name!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:103 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L103
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-02-UTCID01 A17 Unit test | B17 Source | I17 CI | P17 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (0 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-02-UTCID02 | Part B | M221-BE-rating-name!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:106 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L106
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-02-UTCID02 A18 Unit test | B18 Source | I18 CI | P18 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (1 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-02-UTCID03 | Part B | M221-BE-rating-name!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-56 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:109 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L109
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-02-UTCID03 A19 Unit test | B19 Source | I19 CI | P19 Report Refs: UC-56 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (1 ms) | CI assertion: PASSED (0 ms)
+
+R51-C221-02-UTCID04 | Part B | M221-BE-rating-name!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-56; GBR-54 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/utils/product-rating-name.js
+Assertion: backend/tests/unit/r51-chungpt-round2-ratings.test.js:112 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-round2-ratings.test.js#L112
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Round 2 | 13/12/2026 | Passed | ChungPT Test ID: R51-C221-02-UTCID04 A20 Unit test | B20 Source | I20 CI | P20 Report Refs: UC-56; GBR-54 Round 1 evidence: N/A Round 2: 91f5be01 / 10edc698 | Local: PASSED (1 ms) | CI assertion: PASSED (0 ms)

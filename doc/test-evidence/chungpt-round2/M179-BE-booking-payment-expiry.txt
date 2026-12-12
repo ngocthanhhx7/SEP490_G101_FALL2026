@@ -1,0 +1,72 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M179-BE-booking-payment-expiry
+Individual result below is independent of the aggregate CI job conclusion.
+
+JOB-03-JEST-0001 | Part A | M179-BE-booking-payment-expiry!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 4 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:106 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L106
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-JEST-0002 | Part A | M179-BE-booking-payment-expiry!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:111 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L111
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-JEST-0003 | Part A | M179-BE-booking-payment-expiry!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:116 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L116
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-JEST-0004 | Part A | M179-BE-booking-payment-expiry!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:121 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L121
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-JEST-0005 | Part A | M179-BE-booking-payment-expiry!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:128 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L128
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-JEST-0006 | Part A | M179-BE-booking-payment-expiry!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:133 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L133
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB-03-SRS2243-RETRY | Part A | M179-BE-booking-payment-expiry!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:138 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L138
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB03-PREDEADLINE | Part A | M179-BE-booking-payment-expiry!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:148 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L148
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB03-UNPAID | Part A | M179-BE-booking-payment-expiry!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:153 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L153
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.
+
+JOB03-UNAVAILABLE | Part A | M179-BE-booking-payment-expiry!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: JOB-03 section III.26.3; GBR-17/18 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-payment-expiry.service.js
+Assertion: backend/tests/unit/r51-chungpt-expiry-worker-b.test.js:158 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-expiry-worker-b.test.js#L158
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original provider/deadline/concurrency/transaction condition verified with stateful persistence and provider doubles; no real DB or provider.

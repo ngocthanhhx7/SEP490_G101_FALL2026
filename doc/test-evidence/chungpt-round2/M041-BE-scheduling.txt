@@ -1,0 +1,42 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M041-BE-scheduling
+Individual result below is independent of the aggregate CI job conclusion.
+
+AI-SLOT-01-UTCID01 | Part A | M041-BE-scheduling!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-25; GBR-09; default minimum notice 2 hours (configurable); R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scheduling.service.js
+Assertion: backend/tests/unit/report5-functions/validate-slot.test.js:6 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-slot.test.js#L6
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Default notice: start NOW+120 minutes, end 60 minutes later; returns exact timestamps.
+
+AI-SLOT-01-UTCID02 | Part A | M041-BE-scheduling!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-25; GBR-09; default minimum notice 2 hours (configurable); R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scheduling.service.js
+Assertion: backend/tests/unit/report5-functions/validate-slot.test.js:12 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-slot.test.js#L12
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Default notice: start NOW+180 minutes, end 60 minutes later; returns exact timestamps.
+
+AI-SLOT-01-UTCID03 | Part A | M041-BE-scheduling!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-25; GBR-09; default minimum notice 2 hours (configurable); R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scheduling.service.js
+Assertion: backend/tests/unit/report5-functions/validate-slot.test.js:18 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-slot.test.js#L18
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Default notice: NOW+119 minutes for a 60-minute slot rejects with SLOT_INVALID.
+
+AI-SLOT-01-UTCID04 | Part A | M041-BE-scheduling!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-25; GBR-09; default minimum notice 2 hours (configurable); R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scheduling.service.js
+Assertion: backend/tests/unit/report5-functions/validate-slot.test.js:23 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-slot.test.js#L23
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: End one minute before start rejects with AppError status 422 and SLOT_INVALID.
+
+AI-SLOT-01-UTCID05 | Part A | M041-BE-scheduling!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-25; GBR-09; default minimum notice 2 hours (configurable); R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scheduling.service.js
+Assertion: backend/tests/unit/report5-functions/validate-slot.test.js:28 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/validate-slot.test.js#L28
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Zero-duration slot rejects with AppError status 422 and SLOT_INVALID.

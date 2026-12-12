@@ -1,0 +1,48 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M058-BE-product-management
+Individual result below is independent of the aggregate CI job conclusion.
+
+PRODUCT-01-UTCID01 | Part A | M058-BE-product-management!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 3 ms
+Requirement: R3 UC-57; section III Product Management | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-create.test.js:25 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-create.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Creation returns Hidden product SP-0002 with price 10000 VND; persisted initial stock and held quantity are both zero.
+
+PRODUCT-01-UTCID02 | Part A | M058-BE-product-management!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-57; section III Product Management | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-create.test.js:33 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-create.test.js#L33
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Missing required name rejects with VALIDATION_FAILED (422); Product.create is not called.
+
+PRODUCT-01-UTCID03 | Part A | M058-BE-product-management!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-57; section III Product Management | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-create.test.js:40 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-create.test.js#L40
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Zero selling price rejects with VALIDATION_FAILED (422), as R3 requires price greater than zero.
+
+PRODUCT-02-UTCID01 | Part A | M058-BE-product-management!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: R3 UC-57; section III Product Management; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-update.test.js:25 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-update.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Price update returns unchanged code SP-0001 and price 12000 VND; prior stock remains ten.
+
+PRODUCT-02-UTCID02 | Part A | M058-BE-product-management!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-57; section III Product Management; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-update.test.js:32 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-update.test.js#L32
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Updating visible=false returns visible=false (Hidden), matching original workbook expectation.
+
+PRODUCT-02-UTCID03 | Part A | M058-BE-product-management!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 UC-57; section III Product Management; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-management.service.js
+Assertion: backend/tests/unit/report5-functions/product-update.test.js:38 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/product-update.test.js#L38
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Customer role is denied product update with FORBIDDEN (403).

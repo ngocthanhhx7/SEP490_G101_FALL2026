@@ -1,0 +1,48 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M066-BE-operational-sweep.job
+Individual result below is independent of the aggregate CI job conclusion.
+
+JOB-SWEEP-02-UTCID01 | Part A | M066-BE-operational-sweep.job!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 8 ms | CI: PASSED | CI duration: 2 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-can-accept-offer.test.js:8 | PASSED | 8 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-can-accept-offer.test.js#L8
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Pending offer at one millisecond before deadline is accepted by eligibility predicate.
+
+JOB-SWEEP-02-UTCID02 | Part A | M066-BE-operational-sweep.job!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-can-accept-offer.test.js:13 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-can-accept-offer.test.js#L13
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Pending offer at exact deadline is rejected by eligibility predicate.
+
+JOB-SWEEP-02-UTCID03 | Part A | M066-BE-operational-sweep.job!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-can-accept-offer.test.js:18 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-can-accept-offer.test.js#L18
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: EXPIRED state is rejected even with a future deadline.
+
+JOB-SWEEP-03-UTCID01 | Part A | M066-BE-operational-sweep.job!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 3 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-operational-run-once.test.js:15 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-operational-run-once.test.js#L15
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: At deadline job returns applied=1 and sends OFFER_EXPIRED command for the expected pending offer.
+
+JOB-SWEEP-03-UTCID02 | Part A | M066-BE-operational-sweep.job!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-operational-run-once.test.js:22 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-operational-run-once.test.js#L22
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: One millisecond before deadline returns applied=0 and skipped=1; no atomic operation is invoked.
+
+JOB-SWEEP-03-UTCID03 | Part A | M066-BE-operational-sweep.job!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 JOB-02; GBR-12 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/jobs/operational-sweep.job.js
+Assertion: backend/tests/unit/report5-functions/job-operational-run-once.test.js:29 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/job-operational-run-once.test.js#L29
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Repository reports ALREADY_APPLIED; job returns applied=0 and alreadyHandled=1.

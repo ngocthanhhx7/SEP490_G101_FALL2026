@@ -1,0 +1,48 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M137-FE-grooming-booking-api
+Individual result below is independent of the aggregate CI job conclusion.
+
+FE-GRM-API-01-UTCID01 | Part A | M137-FE-grooming-booking-api!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; GBR-40/43 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js:279 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js#L279
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Valid window and service DTO accepted; same valid window with malformed service item rejected INVALID_RESPONSE. D applies to negative branch.
+
+FE-GRM-API-01-UTCID02 | Part A | M137-FE-grooming-booking-api!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58; technical transport contract | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-nab-completion.test.js:88 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-nab-completion.test.js#L88
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Valid schemaVersion=1 202 rejects COMMAND_PENDING, invalid schemaVersion=999 rejects INVALID_RESPONSE.
+
+FE-GRM-API-03-UTCID01 | Part A | M137-FE-grooming-booking-api!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-58 step 3; GBR-40 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js:311 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js#L311
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Exact POST slot path, date/pets JSON and CSRF header; AVAILABLE accepted; malformed state rejects INVALID_RESPONSE. D applies to invalid branch.
+
+FE-GRM-API-03-UTCID02 | Part A | M137-FE-grooming-booking-api!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-58; technical CSRF boundary | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-nab-completion.test.js:107 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-nab-completion.test.js#L107
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: No CSRF token; mutation rejects CSRF_NOT_READY.
+
+FE-GRM-API-07-UTCID01 | Part A | M137-FE-grooming-booking-api!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-40; UC-58 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js:376 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js#L376
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Valid appointment cancellation sends POST exact appointment cancel path, returns CANCELLED; empty ID rejects without another fetch. D applies to invalid branch.
+
+FE-GRM-API-07-UTCID02 | Part A | M137-FE-grooming-booking-api!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-40; technical transport contract | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/grooming-booking-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-nab-completion.test.js:129 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-nab-completion.test.js#L129
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Null ID and malformed DTO independently reject INVALID_RESPONSE.

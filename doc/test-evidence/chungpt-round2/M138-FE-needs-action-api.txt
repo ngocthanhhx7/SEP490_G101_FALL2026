@@ -1,0 +1,24 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M138-FE-needs-action-api
+Individual result below is independent of the aggregate CI job conclusion.
+
+FE-ACTION-API-01-UTCID01 | Part A | M138-FE-needs-action-api!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-30/33; Visit Board p.302 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/needs-action-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js:490 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-step3-utils-apis.test.js#L490
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Exact URL includes tab and areaCode, excludes empty search and null cursor.
+
+FE-ACTION-API-01-UTCID02 | Part A | M138-FE-needs-action-api!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-30/33; Visit Board p.302 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/frontend/src/services/needs-action-api.js
+Assertion: frontend/tests/unit/r51-complete/fe-nab-completion.test.js:174 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/frontend/tests/unit/r51-complete/fe-nab-completion.test.js#L174
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104524 | Mapping: Exact declaration
+Review: Empty object and explicitly empty filters both send bare visit-board endpoint.

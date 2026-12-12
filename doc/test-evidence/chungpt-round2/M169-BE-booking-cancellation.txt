@@ -1,0 +1,36 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M169-BE-booking-cancellation
+Individual result below is independent of the aggregate CI job conclusion.
+
+BKG-CANCEL-01-UTCID01 | Part A | M169-BE-booking-cancellation!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 8 ms
+Requirement: UC-39; GBR-17; R3 pp.161-162 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-cancellation.service.js
+Assertion: backend/tests/unit/r51-complete/shop-tracker-cancel-handover.test.js:494 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/shop-tracker-cancel-handover.test.js#L494
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Mock prepaid booking with one scheduled visit T+48h; 300000 VND paid basis, freeCancellation=true, zero late fee and full refund.
+
+BKG-CANCEL-01-UTCID02 | Part A | M169-BE-booking-cancellation!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-39; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-cancellation.service.js
+Assertion: backend/tests/unit/r51-complete/be-nab-completion.test.js:551 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/be-nab-completion.test.js#L551
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Non-CUSTOMER actor calling customer preview is rejected with 403 FORBIDDEN.
+
+BKG-CANCEL-01-SRS2243-THIRD | Part A | M169-BE-booking-cancellation!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 4 ms
+Requirement: GBR-17 worked example pp.434-435 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-cancellation.service.js
+Assertion: backend/tests/unit/report5-functions/booking-cancellation-paid-basis.test.js:46 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/booking-cancellation-paid-basis.test.js#L46
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact published five-visit paid-basis cancellation fixture and independent refund expectation verified.
+
+BKG-CANCEL-01-SRS2243-FIFTH | Part A | M169-BE-booking-cancellation!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-17 worked example pp.434-435 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/booking-proposals/booking-cancellation.service.js
+Assertion: backend/tests/unit/report5-functions/booking-cancellation-paid-basis.test.js:52 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/booking-cancellation-paid-basis.test.js#L52
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact published five-visit paid-basis cancellation fixture and independent refund expectation verified.

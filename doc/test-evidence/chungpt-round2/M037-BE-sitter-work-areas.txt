@@ -1,0 +1,42 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M037-BE-sitter-work-areas
+Individual result below is independent of the aggregate CI job conclusion.
+
+WORK-AREA-01-UTCID01 | Part A | M037-BE-sitter-work-areas!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-29; GBR-01/02/45; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-work-areas.service.js
+Assertion: backend/tests/unit/report5-functions/work-area-replace-mine.test.js:21 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/work-area-replace-mine.test.js#L21
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Active sitter selects both configured codes; returned codes and owner record match; other sitter remains unchanged.
+
+WORK-AREA-01-UTCID02 | Part A | M037-BE-sitter-work-areas!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-01/02/45; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-work-areas.service.js
+Assertion: backend/tests/unit/report5-functions/work-area-replace-mine.test.js:30 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/work-area-replace-mine.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Active sitter clears every area; returned codes and owner record are empty; other sitter remains unchanged.
+
+WORK-AREA-01-UTCID03 | Part A | M037-BE-sitter-work-areas!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-01/02/45; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-work-areas.service.js
+Assertion: backend/tests/unit/report5-functions/work-area-replace-mine.test.js:39 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/work-area-replace-mine.test.js#L39
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Unknown catalog code on active sitter rejects with AppError status 422 and VALIDATION_FAILED; write port is not called.
+
+WORK-AREA-01-UTCID04 | Part A | M037-BE-sitter-work-areas!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-29; GBR-01/02/45; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-work-areas.service.js
+Assertion: backend/tests/unit/report5-functions/work-area-replace-mine.test.js:47 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/work-area-replace-mine.test.js#L47
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Staff actor is rejected with 403 FORBIDDEN; persistence port is never invoked.
+
+WORK-AREA-01-UTCID05 | Part A | M037-BE-sitter-work-areas!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-29; GBR-01/02/45; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-work-areas.service.js
+Assertion: backend/tests/unit/report5-functions/work-area-replace-mine.test.js:54 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/work-area-replace-mine.test.js#L54
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Anonymous actor is rejected with 401 UNAUTHENTICATED; persistence port is never invoked.

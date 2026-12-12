@@ -1,0 +1,72 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M053-BE-complaint
+Individual result below is independent of the aggregate CI job conclusion.
+
+COMPLAINT-02-UTCID01 | Part A | M053-BE-complaint!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 4 ms
+Requirement: R3 UC-53 normal flow; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-review.test.js:30 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-review.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Staff review retains OPEN and saves the exact internal handling note.
+
+COMPLAINT-02-UTCID02 | Part A | M053-BE-complaint!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-53 normal flow; GBR-02 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-review.test.js:37 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-review.test.js#L37
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Customer review rejects with FORBIDDEN (403), matching Staff-only complaint handling.
+
+COMPLAINT-03-UTCID01 | Part A | M053-BE-complaint!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 4 ms
+Requirement: R3 UC-53 normal flow; UC-51; GBR-26; GBR-30 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-resolve.test.js:30 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-resolve.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Staff resolution without a refund returns RESOLVED; appealUntil equals the fixed clock plus 72 hours and finalAt is null.
+
+COMPLAINT-03-UTCID02 | Part A | M053-BE-complaint!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-53 normal flow; UC-51; GBR-26; GBR-30 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-resolve.test.js:37 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-resolve.test.js#L37
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Corrected synthetic billing basis to ISSUED and paidInFull=true (100000 paid, 20000 approved refunds); 30000 proposal remains OPEN/PENDING with no adjustment before Admin decision.
+
+COMPLAINT-03-UTCID03 | Part A | M053-BE-complaint!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-53 normal flow; UC-51; GBR-26; GBR-30 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-resolve.test.js:45 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-resolve.test.js#L45
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Corrected synthetic billing basis to ISSUED and paidInFull=true (100000 paid less 20000 refunds); proposal 80001 rejects REFUND_CAP_EXCEEDED (422).
+
+COMPLAINT-03-UTCID04 | Part A | M053-BE-complaint!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-53 normal flow; UC-51; GBR-26; GBR-30 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-resolve.test.js:52 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-resolve.test.js#L52
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Empty customer result rejects with VALIDATION_FAILED (422), consistent with required result.
+
+COMPLAINT-04-UTCID01 | Part A | M053-BE-complaint!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 4 ms
+Requirement: R3 UC-52 alternative flow 5.1; GBR-26 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-object.test.js:30 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-object.test.js#L30
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: At one millisecond before appeal deadline, owner objection returns ESCALATED and increments objectionCount to one.
+
+COMPLAINT-04-UTCID02 | Part A | M053-BE-complaint!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 UC-52 alternative flow 5.1; GBR-26 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-object.test.js:37 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-object.test.js#L37
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Deadline one millisecond in the past rejects with OBJECTION_WINDOW_EXPIRED (409).
+
+COMPLAINT-04-UTCID03 | Part A | M053-BE-complaint!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 UC-52 alternative flow 5.1; GBR-26 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-object.test.js:43 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-object.test.js#L43
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Prior objectionCount=1 rejects with OBJECTION_ALREADY_USED (409).
+
+COMPLAINT-04-UTCID04 | Part A | M053-BE-complaint!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 UC-52 alternative flow 5.1; GBR-26 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/complaints/complaint.service.js
+Assertion: backend/tests/unit/report5-functions/complaint-object.test.js:49 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/complaint-object.test.js#L49
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Empty objection reason rejects with VALIDATION_FAILED (422).

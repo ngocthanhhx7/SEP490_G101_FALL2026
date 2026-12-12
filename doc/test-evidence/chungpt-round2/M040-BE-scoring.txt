@@ -1,0 +1,126 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M040-BE-scoring
+Individual result below is independent of the aggregate CI job conclusion.
+
+AI-SCORE-01-SRSNEW-01 | Part A | M040-BE-scoring!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:45 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L45
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-02 | Part A | M040-BE-scoring!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:52 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L52
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-03 | Part A | M040-BE-scoring!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:56 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L56
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-04 | Part A | M040-BE-scoring!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:59 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L59
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-05 | Part A | M040-BE-scoring!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:62 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L62
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-06 | Part A | M040-BE-scoring!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 14 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:65 | PASSED | 14 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L65
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-07 | Part A | M040-BE-scoring!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:68 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L68
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRSNEW-08 | Part A | M040-BE-scoring!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:72 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L72
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-UTCID01 | Part A | M040-BE-scoring!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-12; JOB-02; default ranking weights; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/report5-functions/score-sitter.test.js:7 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/score-sitter.test.js#L7
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: History count 1 scores higher than 0 with other factors identical; validates the familiarity contribution under default weights.
+
+AI-SCORE-01-UTCID02 | Part A | M040-BE-scoring!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12; JOB-02; default ranking weights; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/report5-functions/score-sitter.test.js:14 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/score-sitter.test.js#L14
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: With ratingCount=3, ratingSum=15 scores higher than 9 with other factors unchanged.
+
+AI-SCORE-01-UTCID03 | Part A | M040-BE-scoring!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12; JOB-02; default ranking weights; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/report5-functions/score-sitter.test.js:22 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/score-sitter.test.js#L22
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Corrected workbook input to busyMinutes=120 versus 240; lower workload yields higher rawScore with other factors equal.
+
+AI-SCORE-01-UTCID04 | Part A | M040-BE-scoring!A24 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-12; JOB-02; default ranking weights; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/report5-functions/score-sitter.test.js:29 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/score-sitter.test.js#L29
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Extra travel of 5 minutes scores higher than 20 minutes with other factors identical.
+
+AI-SCORE-01-UTCID05 | Part A | M040-BE-scoring!A25 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12; JOB-02; default ranking weights; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/report5-functions/score-sitter.test.js:36 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/score-sitter.test.js#L36
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: With identical other factors, similarVisits=10 versus 0 increases both normalized fit feature and rawScore.
+
+AI-SCORE-01-SRS2243-RANK-C | Part A | M040-BE-scoring!A27 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRS2243-RANK-A | Part A | M040-BE-scoring!A28 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRS2243-RANK-B | Part A | M040-BE-scoring!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRS2243-RANK-E | Part A | M040-BE-scoring!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRS2243-RANK-D | Part A | M040-BE-scoring!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.
+
+AI-SCORE-01-SRS2243-RANK-F | Part A | M040-BE-scoring!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: R3 III.26.2 JOB-02, GBR-12, pp.412-414 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/sitter-matching/scoring.service.js
+Assertion: backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js:87 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-session-scoring-worker-b.test.js#L87
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact original numeric fixture and independent SRS calculation verified; scoreSitter arithmetic only, not history data acquisition or route validity.

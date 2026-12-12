@@ -1,0 +1,78 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M038-BE-schedule-policy
+Individual result below is independent of the aggregate CI job conclusion.
+
+SHIFT-POL-01-UTCID02 | Part A | M038-BE-schedule-policy!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/schedule-policy.test.js:8 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/schedule-policy.test.js#L8
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact 08:00–12:00 boundaries return true.
+
+SHIFT-POL-01-UTCID04 | Part A | M038-BE-schedule-policy!A14 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/schedule-policy.test.js:16 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/schedule-policy.test.js#L16
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 07:59–09:00 starts before the work interval and returns false.
+
+SHIFT-POL-01-UTCID03 | Part A | M038-BE-schedule-policy!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/schedule-policy.test.js:16 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/schedule-policy.test.js#L16
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 11:00–12:01 extends beyond the work interval and returns false.
+
+SHIFT-POL-01-UTCID05 | Part A | M038-BE-schedule-policy!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 6 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/schedule-policy.test.js:20 | PASSED | 6 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/schedule-policy.test.js#L20
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 11:00–14:00 crosses the 12:00–13:00 gap and returns false.
+
+SHIFT-POL-01-UTCID06 | Part A | M038-BE-schedule-policy!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/schedule-policy.test.js:25 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/schedule-policy.test.js#L25
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Adjacent 08:00–12:00 and 12:00–17:00 intervals cover 11:00–13:00; returns true.
+
+SHIFT-POL-01-UTCID01 | Part A | M038-BE-schedule-policy!A18 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/report5-functions/windows-cover.test.js:6 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/windows-cover.test.js#L6
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Monday visit 09:00–10:00 falls within 08:00–12:00 and returns true.
+
+SHIFT-POL-01-UTCID02-J0724 | Part A | M038-BE-schedule-policy!A19 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 2 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:74 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact 08:00–12:00 boundaries return true.
+
+SHIFT-POL-01-UTCID03-J0725 | Part A | M038-BE-schedule-policy!A20 | Workbook Round 2: Passed | Local: PASSED | Local duration: 7 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:74 | PASSED | 7 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 11:00–12:01 extends beyond the work interval and returns false.
+
+SHIFT-POL-01-UTCID04-J0726 | Part A | M038-BE-schedule-policy!A21 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:74 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 07:59–09:00 starts before the work interval and returns false.
+
+SHIFT-POL-01-UTCID05-J0727 | Part A | M038-BE-schedule-policy!A22 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:74 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit 11:00–14:00 crosses the 12:00–13:00 gap and returns false.
+
+SHIFT-POL-01-UTCID06-J0728 | Part A | M038-BE-schedule-policy!A23 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-12/45; UC-29/80; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/employee-scheduling/schedule-policy.service.js
+Assertion: backend/tests/unit/r51-chungpt-scheduling-inputs.test.js:74 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-chungpt-scheduling-inputs.test.js#L74
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Adjacent 08:00–12:00 and 12:00–17:00 intervals cover 11:00–13:00; returns true.

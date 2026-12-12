@@ -1,0 +1,42 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M048-BE-care-instructions
+Individual result below is independent of the aggregate CI job conclusion.
+
+CARE-NOTE-05-UTCID01 | Part A | M048-BE-care-instructions!A31 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 3 ms
+Requirement: UC-37/41; GBR-02/24; private access notes data rule; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/care/care-instructions.service.js
+Assertion: backend/tests/unit/report5-functions/care-get-access-notes.test.js:29 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/care-get-access-notes.test.js#L29
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exactly 3,600,000 ms before start, assigned sitter with acknowledgement receives the expected private access note.
+
+CARE-NOTE-05-UTCID02 | Part A | M048-BE-care-instructions!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-37/41; GBR-02/24; private access notes data rule; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/care/care-instructions.service.js
+Assertion: backend/tests/unit/report5-functions/care-get-access-notes.test.js:35 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/care-get-access-notes.test.js#L35
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: At 3,600,001 ms before start, access rejects with 403 ACCESS_WINDOW_CLOSED.
+
+CARE-NOTE-05-UTCID03 | Part A | M048-BE-care-instructions!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-37/41; GBR-02/24; private access notes data rule; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/care/care-instructions.service.js
+Assertion: backend/tests/unit/report5-functions/care-get-access-notes.test.js:41 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/care-get-access-notes.test.js#L41
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Visit checked out early while still within scheduled end time rejects with AppError 403 ACCESS_REVOKED; previously only generic rejection was asserted.
+
+CARE-NOTE-05-UTCID04 | Part A | M048-BE-care-instructions!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-37/41; GBR-02/24; private access notes data rule; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/care/care-instructions.service.js
+Assertion: backend/tests/unit/report5-functions/care-get-access-notes.test.js:48 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/care-get-access-notes.test.js#L48
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Different sitter at the one-hour boundary is denied with 404 RESOURCE_NOT_FOUND.
+
+CARE-NOTE-05-UTCID05 | Part A | M048-BE-care-instructions!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-37/41; GBR-02/24; private access notes data rule; R3 12 December 2026 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/care/care-instructions.service.js
+Assertion: backend/tests/unit/report5-functions/care-get-access-notes.test.js:54 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/care-get-access-notes.test.js#L54
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Replacement sitter with handoverRequired=true and handoverAccepted=false is denied with 403 HANDOVER_REQUIRED.

@@ -1,0 +1,162 @@
+PAW WORLD CARE | REPORT 5.1 | CHUNGPT | ROUND 2 EXECUTION REPORT
+Date: 13 December 2026 (UTC+07) | Tester: ChungPT
+Production commit: 91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8
+Test commit: 7f5a3466170327a4ff61230c247d9bcdc9f4e2b2
+Independent CI checkout: fa577e8228ea84716165d09e4462c2fdad6799e1
+CI run: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902 | conclusion: FAILURE (actual assertions failed); source-integrity job: SUCCESS
+Local and independent CI runs: 123 backend suites, 19 frontend suites; backend 1571 passed / 1 failed; frontend 376 passed / 0 failed.
+Round 2 workbook grades and Jest assertion results are different. A reviewed blank remains blank even if a Jest assertion passed.
+All durations below are measured Jest durations in milliseconds. Multiple matching executions are explicitly identified.
+Original requirement references are preserved; no expected result or production source is modified.
+Module: M027-BE-product-order-managemen
+Individual result below is independent of the aggregate CI job conclusion.
+
+SHOP-MGMT-01-UTCID01 | Part A | M027-BE-product-order-managemen!A13 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 5 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js:110 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js#L110
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-01-UTCID02 | Part A | M027-BE-product-order-managemen!A14 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 3 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js:119 | PASSED | 3 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js#L119
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Test rejects missing tracking field; explicit empty-string fixture in original D must be verified.
+
+SHOP-MGMT-01-UTCID03 | Part A | M027-BE-product-order-managemen!A15 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js:126 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js#L126
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-01-UTCID04 | Part A | M027-BE-product-order-managemen!A16 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js:135 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js#L135
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-01-UTCID05 | Part A | M027-BE-product-order-managemen!A17 | Workbook Round 2: Passed | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js:142 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-hand-to-carrier.test.js#L142
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-05-UTCID01 | Part A | M027-BE-product-order-managemen!A29 | Workbook Round 2: Passed | Local: PASSED | Local duration: 8 ms | CI: PASSED | CI duration: 4 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-mark-returning.test.js:109 | PASSED | 8 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-mark-returning.test.js#L109
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-05-UTCID02 | Part A | M027-BE-product-order-managemen!A30 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 2 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-mark-returning.test.js:118 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-mark-returning.test.js#L118
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID01 | Part A | M027-BE-product-order-managemen!A32 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 5 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:110 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L110
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID02 | Part A | M027-BE-product-order-managemen!A33 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:120 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L120
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID03 | Part A | M027-BE-product-order-managemen!A34 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:130 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L130
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID04 | Part A | M027-BE-product-order-managemen!A35 | Workbook Round 2: Passed | Local: PASSED | Local duration: 0 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:140 | PASSED | 0 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L140
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID05 | Part A | M027-BE-product-order-managemen!A36 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:148 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L148
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID06 | Part A | M027-BE-product-order-managemen!A37 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:156 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L156
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID07 | Part A | M027-BE-product-order-managemen!A38 | Workbook Round 2: Passed | Local: PASSED | Local duration: 2 ms | CI: PASSED | CI duration: 0 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:165 | PASSED | 2 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L165
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID08 | Part A | M027-BE-product-order-managemen!A39 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:174 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L174
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-06-UTCID09 | Part A | M027-BE-product-order-managemen!A40 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-confirm-returned.test.js:184 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-confirm-returned.test.js#L184
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-08-UTCID01 | Part A | M027-BE-product-order-managemen!A45 | Workbook Round 2: Passed | Local: PASSED | Local duration: 5 ms | CI: PASSED | CI duration: 4 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-cancel-order.test.js:109 | PASSED | 5 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-cancel-order.test.js#L109
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-08-UTCID02 | Part A | M027-BE-product-order-managemen!A46 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-cancel-order.test.js:117 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-cancel-order.test.js#L117
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-08-UTCID03 | Part A | M027-BE-product-order-managemen!A47 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-cancel-order.test.js:125 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-cancel-order.test.js#L125
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-08-UTCID04 | Part A | M027-BE-product-order-managemen!A48 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/report5-functions/shop-cancel-order.test.js:133 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/report5-functions/shop-cancel-order.test.js#L133
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Verified workbook case and applicable requirement; scoped unit assertion.
+
+SHOP-MGMT-09-UTCID01 | Part A | M027-BE-product-order-managemen!A50 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 8 ms | CI: PASSED | CI duration: 9 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/r51-complete/shop-tracker-cancel-handover.test.js:96 | PASSED | 8 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/shop-tracker-cancel-handover.test.js#L96
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Candidate covers pickup expiry but does not establish both overdue pickup and unpaid prepaid transitions.
+
+SHOP-MGMT-09-UTCID02 | Part A | M027-BE-product-order-managemen!A51 | Workbook Round 2: REVIEWED BLANK | Local: PASSED | Local duration: 4 ms | CI: PASSED | CI duration: 5 ms
+Requirement: UC-64/65/66/67; GBR-35/36/37; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/r51-complete/be-nab-completion.test.js:438 | PASSED | 4 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/be-nab-completion.test.js#L438
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact failed-transition batch evidence requires further review.
+
+JOB04-COD-BEFORE | Part A | M027-BE-product-order-managemen!A53 | Workbook Round 2: Passed | Local: PASSED | Local duration: 8 ms | CI: PASSED | CI duration: 3 ms
+Requirement: GBR-36; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/r51-complete/product-order-expiry-cod.test.js:38 | PASSED | 8 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/product-order-expiry-cod.test.js#L38
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact seven-day COD boundary and repeat scan verified against stateful mock persistence and notification port.
+
+JOB04-COD-WAIT | Part A | M027-BE-product-order-managemen!A54 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 0 ms
+Requirement: GBR-36; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/r51-complete/product-order-expiry-cod.test.js:44 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/product-order-expiry-cod.test.js#L44
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact seven-day COD boundary and repeat scan verified against stateful mock persistence and notification port.
+
+JOB04-COD-REPEAT | Part A | M027-BE-product-order-managemen!A55 | Workbook Round 2: Passed | Local: PASSED | Local duration: 1 ms | CI: PASSED | CI duration: 1 ms
+Requirement: GBR-36; JOB-04 | Source: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/91f5be01a03ca678bdba3d09b8f0c63d9d9d7fd8/backend/src/services/product-sales/product-order-management.service.js
+Assertion: backend/tests/unit/r51-complete/product-order-expiry-cod.test.js:49 | PASSED | 1 ms | https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/blob/7f5a3466170327a4ff61230c247d9bcdc9f4e2b2/backend/tests/unit/r51-complete/product-order-expiry-cod.test.js#L49
+CI: https://github.com/ngocthanhhx7/SEP490_G101_FALL2026/actions/runs/49026178902/job/150799104344 | Mapping: Exact declaration
+Review: Exact seven-day COD boundary and repeat scan verified against stateful mock persistence and notification port.
