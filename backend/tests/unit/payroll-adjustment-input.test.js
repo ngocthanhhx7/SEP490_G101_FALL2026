@@ -5,6 +5,10 @@ const id = 'a'.repeat(24);
 const code = (fn) => { try { fn(); } catch (error) { return error.code; } return null; };
 const body = (over = {}) => ({ statementId: id, expectedVersion: 0, direction: 'SUPPLEMENT', amountVnd: 100000, reason: '  Bổ sung ca làm  ', assessmentReference: '  ASSESS-001  ', ...over });
 
+test('SAL-IN-05-UTCID08 rejects a control character inside a reason', () => {
+  expect(code(() => payrollAdjustmentInput(body({ reason: 'a\u0000b' })))).toBe('VALIDATION_FAILED');
+});
+
 describe('SAL-IN-05 payrollAdjustmentInput', () => {
   test('accepts and trims a supplement adjustment', () => {
     expect(payrollAdjustmentInput(body())).toEqual({ statementId: id, expectedVersion: 0, direction: 'SUPPLEMENT', amountVnd: 100000, reason: 'Bổ sung ca làm', assessmentReference: 'ASSESS-001' });

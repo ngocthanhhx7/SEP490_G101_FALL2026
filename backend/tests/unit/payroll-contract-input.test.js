@@ -4,6 +4,10 @@ const code = (fn) => { try { fn(); } catch (error) { return error.code; } return
 const id = 'a'.repeat(24);
 const body = (over = {}) => ({ employeeId: id, expectedVersion: 0, employmentType: 'FULL_TIME', salaryBasis: 'GROSS', monthlyBaseVnd: 10000000, payCycle: 'MONTHLY', weeklyMinutes: 2400, signedAt: '2026-11-01T00:00:00Z', effectiveAt: '2026-11-02T00:00:00Z', contractReference: ' C-1 ', workplaceRegion: 1, workplaceReference: ' HN-1 ', ...over });
 
+test('SAL-IN-01-UTCID18 rejects a full-time week two minutes below 2400', () => {
+  expect(code(() => contractInput(body({ weeklyMinutes: 2398 })))).toBe('VALIDATION_FAILED');
+});
+
 describe('SAL-IN-01 contractInput', () => {
   test('accepts and normalizes a full-time contract', () => { const result = contractInput(body()); expect(result.contractReference).toBe('C-1'); expect(result.signedAt).toEqual(new Date('2026-11-01T00:00:00Z')); });
   test.each([

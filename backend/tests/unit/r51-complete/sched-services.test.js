@@ -628,7 +628,10 @@ describe('Employee Scheduling & Board Services', () => {
   });
 
   // EMP-DISPATCH-02, EMP-DISPATCH-04, EMP-DISPATCH-05
-  test('EMP-DISPATCH-02-UTCID01 [N] invite creates PENDING offer for manual staff sitterId on escalated visit', async () => {
+  test.each([
+    ['EMP-DISPATCH-02-UTCID01', 4],
+    ['EMP-DISPATCH-02-SRS2123-MANUAL', 36]
+  ])('%s [N] staff invites the selected sitter %i hours before the visit', async (caseId, hours) => {
     const conn = makeFakeDbConnection();
     const visit = {
       _id: new Types.ObjectId(VID),
@@ -638,8 +641,8 @@ describe('Employee Scheduling & Board Services', () => {
       sitterId: null,
       version: 1,
       areaCode: 'HN_CAU_GIAY',
-      startAt: new Date(NOW_MS + 4 * 3600000),
-      endAt: new Date(NOW_MS + 5 * 3600000),
+      startAt: new Date(NOW_MS + hours * 3600000),
+      endAt: new Date(NOW_MS + (hours + 1) * 3600000),
       dispatchReview: { code: 'NO_ELIGIBLE_SITTER' },
       snapshots: { serviceName: 'Chăm tại nhà', pets: [] }
     };
@@ -689,6 +692,10 @@ describe('Employee Scheduling & Board Services', () => {
 
     const inv = await svc.invite(STAFF, VID, { expectedVersion: 1, sitterId: S1 }, 'inv-key-0001');
     expect(inv).toMatchObject({ state: 'PENDING', visitId: VID, sitterId: S1, sitterName: 'Sitter 1', invitationCount: 1 });
+
+    if (hours === 36) {
+      expect(+new Date(inv.invitations[0].deadline)).toBe(NOW_MS + 2 * 3600000);
+    }
 
     // EMP-DISPATCH-05 details
     const det = await svc.details(STAFF, VID);

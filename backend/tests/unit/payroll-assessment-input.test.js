@@ -11,6 +11,28 @@ const body = (over = {}) => ({
   advanceRepayments: [{ advanceId: 'b'.repeat(24), amountVnd: 100000, agreementReference: 'ADV-AGREE-001' }], ...over
 });
 
+test('SAL-IN-04-UTCID02 accepts the first scheduled minute with no paid or target time', () => {
+  const fields = { scheduledMonthMinutes: 1, paidPeriodMinutes: 0, kpiTargetMinutes: 0 };
+  expect(payrollAssessmentInput(body(fields))).toMatchObject(fields);
+});
+
+test('SAL-IN-04-UTCID03 accepts 31 days of minutes and rejects another minute', () => {
+  expect(payrollAssessmentInput(body({ scheduledMonthMinutes: 44640 })).scheduledMonthMinutes).toBe(44640);
+  expect(code(() => payrollAssessmentInput(body({ scheduledMonthMinutes: 44641 })))).toBe('VALIDATION_FAILED');
+});
+
+test.each([
+  ['04', null],
+  ['05', body({ employeeId: 'bad' })],
+  ['15', body({ employeeId: 'bad', scheduledMonthMinutes: -1, extra: true })]
+])('SAL-IN-04-UTCID%s reports invalid input', (_, input) => {
+  expect(() => payrollAssessmentInput(input)).toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
+});
+
+test('SAL-IN-04-UTCID11 retains a single advance repayment', () => {
+  expect(payrollAssessmentInput(body()).advanceRepayments).toEqual(body().advanceRepayments);
+});
+
 describe('SAL-IN-04 payrollAssessmentInput', () => {
   test('accepts a complete explicit assessment and parses timezone-aware timestamps', () => {
     const result = payrollAssessmentInput(body());

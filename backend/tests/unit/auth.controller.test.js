@@ -491,7 +491,18 @@ describe('AUTH-CTL-03 createOtpVerifications', () => {
     });
   });
 
-  test('TC-AUTH-CTL-03-04 PWC-UT-013 verifies PHONE registration and issues a cookie', async () => {
+  test('TC-AUTH-CTL-03-04 forwards SMS unavailability without setting a cookie', async () => {
+    const { controller, otpService, response, req, sessionService } = setup({
+      ...registrationVerification, channel: 'PHONE', contact: '+84912345678',
+      secondaryContact: { channel: 'EMAIL', contact: 'new-customer@example.test' }
+    });
+    const error = Object.assign(new Error('SMS unavailable'), { code: 'SMS_UNAVAILABLE', status: 503 });
+    otpService.verify.mockRejectedValue(error);
+    await expect(controller.createOtpVerifications(req, response)).rejects.toBe(error);
+    expect(sessionService.setCookie).not.toHaveBeenCalled();
+  });
+
+  test('AUTH-CTL-03-UTCID04 PWC-UT-013 verifies PHONE registration and issues a cookie', async () => {
     const phoneRegistration = {
       ...registrationVerification,
       channel: 'PHONE',
