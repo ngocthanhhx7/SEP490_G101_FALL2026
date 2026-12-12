@@ -709,7 +709,7 @@ test('ST-CAS-10 unpaid booking returns BILLING_SOURCE_UNAVAILABLE and REJECT wri
   expect(unpaidDetail.body.data.billing).toMatchObject({ status: 'UNAVAILABLE', code: 'BILLING_SOURCE_UNAVAILABLE' });
 });
 
-test('ST-CAS-11 extends visit complaint deadline to 7 days after incident result and enforces MSG41 after 7 days', async () => {
+test('IT-FE15-UC48-14 ST-CAS-11 extends visit complaint deadline to 7 days after incident result and enforces MSG41 after 7 days', async () => {
   await payAndAssign(); await finish(0); await finish(1);
   const dayMs = 24 * 60 * 60 * 1000;
   const completedAt = visits[0].completedAt ?? at;

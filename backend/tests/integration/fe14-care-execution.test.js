@@ -103,14 +103,9 @@ describe('FE-14 Care Execution and Reporting integration contracts', () => {
     ['IT-FE14-UC45-05', 'Care Report shows checklist and Check In/Out photos'],
     ['IT-FE14-UC45-06', 'Care Report shows skipped task reason'],
     ['IT-FE14-UC45-07', 'Care Report shows the no-photo reason'],
-    ['IT-FE14-UC45-08', 'Care Report opens Submit Complaint for the Visit'],
-    ['IT-FE14-UC46-01', 'Customer sees live Dog Walk location after Check In'],
-    ['IT-FE14-UC46-02', 'latest Pet Sitter location is delivered to Customer'],
-    ['IT-FE14-UC46-03', 'non-Dog-Walk Visit has no location map'],
-    ['IT-FE14-UC46-04', 'Dog Walk tracking closes without route history after Check Out'],
-    ['IT-FE14-UC46-05', 'stale location data displays MSG146'],
-    ['IT-FE14-UC46-06', 'Report Incident opens for the tracked Visit']
+    ['IT-FE14-UC45-08', 'Care Report opens Submit Complaint for the Visit']
   ];
 
+  // UC46 runs against employee-scheduling and the Customer VisitStatusTracker UI.
   for (const [id, description] of pendingCases) test.todo(`${id}: ${description}`);
 });

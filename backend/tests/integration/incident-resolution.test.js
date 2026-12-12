@@ -165,7 +165,7 @@ afterAll(async () => {
 }, 30000);
 
 describe('Part B: ST-CAS-12 propose sitter suspension from incident', () => {
-  test('Staff sends suspension proposal once (moves OPEN to UNDER_REVIEW, logs timeline, notifies Admin); second attempt and non-Staff are blocked', async () => {
+  test('IT-FE15-UC48-12 Staff sends suspension proposal once (moves OPEN to UNDER_REVIEW, logs timeline, notifies Admin); second attempt and non-Staff are blocked', async () => {
     const { caseId } = await seedIncident();
 
     await post('customer', `/api/v1/cases/${caseId}/suspension-proposals`, { expectedVersion: 0 }, 'susp-cust-0001').expect(403);
@@ -199,7 +199,60 @@ describe('Part B: ST-CAS-12 propose sitter suspension from incident', () => {
 });
 
 describe('Part C: ST-CAS-04, ST-CAS-05, ST-CAS-06 incident refund proposals and Admin decisions', () => {
-  test('ST-CAS-06: amount exceeding remaining booking payment returns MSG44 and saves nothing; missing reason returns MSG01', async () => {
+  async function proposeRefund() {
+    const incident = await seedIncident();
+    const response = await post('staff', `/api/v1/cases/${incident.caseId}/resolutions`, {
+      expectedVersion: 0,
+      chargeVisit: true,
+      customerResult: 'Đã xác nhận chi phí khám.',
+      proposal: { amountVnd: 120000, reason: 'Chi phí khám thú y', evidenceRefs: [] }
+    }, 'incident-propose-' + incident.caseId).expect(200);
+    expect(response.body.data).toMatchObject({ state: 'UNDER_REVIEW', proposal: { status: 'PENDING', amountVnd: 120000 } });
+    return incident;
+  }
+
+  test('IT-FE15-UC48-07 Staff proposal appears in the Admin refund queue for the same incident', async () => {
+    const { caseId } = await proposeRefund();
+    const list = await request(app).get('/api/v1/complaints/refund-proposals?status=PENDING')
+      .set('x-test-actor', 'admin').expect(200);
+    expect(list.body.data.items).toContainEqual(expect.objectContaining({
+      id: caseId, kind: 'INCIDENT', proposal: expect.objectContaining({ amountVnd: 120000 })
+    }));
+  });
+
+  test('IT-FE15-UC48-09 Admin approves the full proposal and replay records only one refund', async () => {
+    const { caseId, bookingId } = await proposeRefund();
+    const approve = () => post('admin', `/api/v1/complaints/${caseId}/refund-decision`, {
+      expectedVersion: 1, outcome: 'APPROVE'
+    }, 'incident-approve-' + caseId).expect(200);
+    const first = await approve();
+    expect(first.body.data).toMatchObject({ state: 'RESOLVED', version: 2 });
+    expect((await approve()).body.data).toEqual(first.body.data);
+    const refunds = await connection.db.collection('refunds').find({
+      bookingId: new mongoose.Types.ObjectId(bookingId), sourceType: 'INCIDENT', incidentId: caseId
+    }).toArray();
+    expect(refunds).toEqual([expect.objectContaining({ amountVnd: 120000, state: 'RECORDED' })]);
+  });
+
+  test('IT-FE15-UC48-15 no refund is recorded while the incident awaits an Admin decision', async () => {
+    const { caseId, bookingId } = await proposeRefund();
+    const view = await request(app).get(`/api/v1/cases/${caseId}`).set('x-test-actor', 'staff').expect(200);
+    expect(view.body.data).toMatchObject({ state: 'UNDER_REVIEW', proposal: { status: 'PENDING' } });
+    expect(await connection.db.collection('refunds').countDocuments({ bookingId: new mongoose.Types.ObjectId(bookingId) })).toBe(0);
+  });
+
+  test('IT-FE15-UC48-16 agreed external compensation is visible in Result without an internal refund', async () => {
+    const { caseId, bookingId } = await seedIncident();
+    const customerResult = 'Hai bên đã thống nhất bồi thường 100.000 đồng ngoài hệ thống.';
+    await post('staff', `/api/v1/cases/${caseId}/resolutions`, {
+      expectedVersion: 0, customerResult, chargeVisit: true
+    }, 'incident-external-compensation').expect(200);
+    const view = await request(app).get(`/api/v1/cases/${caseId}`).set('x-test-actor', 'customer').expect(200);
+    expect(view.body.data).toMatchObject({ state: 'RESOLVED', customerResult });
+    expect(await connection.db.collection('refunds').countDocuments({ bookingId: new mongoose.Types.ObjectId(bookingId) })).toBe(0);
+  });
+
+  test('IT-FE15-UC48-08 ST-CAS-06: amount exceeding remaining booking payment returns MSG44 and saves nothing; missing reason returns MSG01', async () => {
     const { caseId } = await seedIncident({ paidVnd: 300000, priorRefundVnd: 100000 });
 
     const missingReason = await post('staff', `/api/v1/cases/${caseId}/resolutions`, {
@@ -236,7 +289,7 @@ describe('Part C: ST-CAS-04, ST-CAS-05, ST-CAS-06 incident refund proposals and 
     expect(stored.proposal).toBeUndefined();
   });
 
-  test('ST-CAS-04: Staff proposes 200.000 without files (MSG95, stays UNDER_REVIEW); Admin lowers to 150.000 (MSG134, records refund 150.000, resolves incident)', async () => {
+  test('IT-FE15-UC48-10 ST-CAS-04: Staff proposes 200.000 without files (MSG95, stays UNDER_REVIEW); Admin lowers to 150.000 (MSG134, records refund 150.000, resolves incident)', async () => {
     const { caseId, bookingId } = await seedIncident({ paidVnd: 300000, priorRefundVnd: 100000 });
 
     const proposed = await post('staff', `/api/v1/cases/${caseId}/resolutions`, {
@@ -299,7 +352,7 @@ describe('Part C: ST-CAS-04, ST-CAS-05, ST-CAS-06 incident refund proposals and 
     expect(staffView.body.data.moneyDecision).toMatchObject({ outcome: 'REDUCE', amountVnd: 150000 });
   });
 
-  test('ST-CAS-05: Admin rejects proposal with reason (MSG135, no refund recorded, incident Resolved, customer gets result without amount)', async () => {
+  test('IT-FE15-UC48-11 ST-CAS-05: Admin rejects proposal with reason (MSG135, no refund recorded, incident Resolved, customer gets result without amount)', async () => {
     const { caseId, bookingId } = await seedIncident({ paidVnd: 300000 });
 
     await post('staff', `/api/v1/cases/${caseId}/resolutions`, {
