@@ -12,6 +12,12 @@ function api(fetchImpl, getCsrfToken = () => 'csrf-token') {
   return createProductSalesApi({ fetchImpl, getCsrfToken });
 }
 
+test('encodes order history filters with pagination', async () => {
+  const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope({ items: [], page: 2, limit: 20, total: 0 })));
+  await api(fetchImpl).listOrders({ page: 2, search: 'A & B', date: '2026-12-02', status: 'READY' });
+  expect(fetchImpl.mock.calls[0][0]).toBe('/api/v1/product-orders?page=2&limit=20&search=A+%26+B&date=2026-12-02&status=READY');
+});
+
 test('lists products with only the filters that are set', async () => {
   const fetchImpl = jest.fn().mockResolvedValue(reply(200, envelope({ items: [product] })));
   const result = await api(fetchImpl).listProducts({ search: 'thức ăn', category: 'FOOD', petType: '' });

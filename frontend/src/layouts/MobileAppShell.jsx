@@ -68,8 +68,14 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   const fromCustomerAgenda = ['M12', 'M13'].includes(route?.id) && typeof source === 'string'
     && /^\/account\/bookings(?:\?[^#]*)?$/.test(source);
   const orderQuery = new globalThis.URLSearchParams(search);
-  const orderPage = orderQuery.get('page');
   const orderDetail = route?.id === 'M11' && /^[a-f0-9]{24}$/i.test(orderQuery.get('order') ?? '');
+  const orderList = new globalThis.URLSearchParams();
+  if (orderDetail) {
+    for (const key of ['search', 'date', 'orderStatus', 'page']) {
+      const value = orderQuery.get(key);
+      if (value && (key !== 'page' || /^[1-9]\d*$/.test(value))) orderList.set(key, value);
+    }
+  }
   const fromOrderList = orderDetail && typeof source === 'string'
     && /^\/customer\/product-orders(?:\?page=[1-9]\d*)?$/.test(source);
   const fromNotificationLink = route?.id === 'M03' && notificationBack(source, role, lookupRoute);
@@ -85,7 +91,7 @@ export function MobileAppShell({ route, children, lookupRoute }) {
     && /^\/products(?:\?[^#]*)?$/.test(source);
   const productPolicyBack = route?.id === 'M49' ? purchasePolicyProductBack(pathname, state) : null;
   const candidate = bookingPaymentBack ?? productPolicyBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromProductList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
-    : orderDetail ? pathname + (/^[1-9]\d*$/.test(orderPage ?? '') ? '?page=' + orderPage : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
+    : orderDetail ? pathname + (orderList.size ? '?' + orderList : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
   const queryIndex = candidate.indexOf('?');
   const candidatePath = queryIndex === -1 ? candidate : candidate.slice(0, queryIndex);
   const candidateSearch = queryIndex === -1 ? '' : candidate.slice(queryIndex);

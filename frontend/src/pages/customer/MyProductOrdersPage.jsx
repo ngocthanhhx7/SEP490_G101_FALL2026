@@ -12,7 +12,7 @@ import { createFaultyProductClaimApi } from '../../services/faulty-product-claim
 import { createPrivateImageApi } from '../../services/private-image-api.js';
 import { createComplaintApi } from '../../services/complaint-api.js';
 import { MSG01 } from '../../constants/common-messages.js';
-import { PRODUCT_RECEIVE_LABELS, PRODUCT_PAYMENT_LABELS, PRODUCT_TIER_LABELS } from '../../constants/product-labels.js';
+import { PRODUCT_RECEIVE_LABELS, PRODUCT_PAYMENT_LABELS, PRODUCT_TIER_LABELS, PRODUCT_ORDER_STATUS_LABELS } from '../../constants/product-labels.js';
 import { formatOrderDate, formatOrderDateTime, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import '../../components/product/product-shop.css';
 
@@ -359,10 +359,20 @@ export function MyProductOrdersPage() {
   const noticeFor = (order) => (order.id === requested && params.get('cancel') === 'true' ? productMessage('MSG32')
     : (linkErrorNotice?.code === order.code ? linkErrorNotice.message : '')
       || (order.code === location.state?.placed && location.state?.paymentLinkError) || '');
-  const [desktopPage, setDesktopPage] = useState(1);
-  const page = compact ? Math.max(1, Number.parseInt(params.get('page'), 10) || 1) : desktopPage;
-  const listUrl = page > 1 ? `/customer/product-orders?page=${page}` : '/customer/product-orders';
-  const load = useCallback(({ signal }) => api.listOrders({ signal, page }), [api, page]);
+  const page = Math.max(1, Number.parseInt(params.get('page'), 10) || 1);
+  const search = params.get('search') ?? '';
+  const date = params.get('date') ?? '';
+  const orderStatus = params.get('orderStatus') ?? '';
+  const filtered = Boolean(search || date || orderStatus);
+  const listParams = new globalThis.URLSearchParams();
+  if (search) listParams.set('search', search);
+  if (date) listParams.set('date', date);
+  if (orderStatus) listParams.set('orderStatus', orderStatus);
+  const filterKey = listParams.toString();
+  if (page > 1) listParams.set('page', page);
+  const listUrl = '/customer/product-orders' + (listParams.size ? '?' + listParams : '');
+  const load = useCallback(({ signal }) => api.listOrders({ signal, page, search, date, status: orderStatus }),
+    [api, page, search, date, orderStatus]);
   const resource = useApiResource(load);
   const [selectedId, setSelectedId] = useState(requested);
   useEffect(() => { setSelectedId(requested); }, [requested]);
@@ -437,11 +447,35 @@ export function MyProductOrdersPage() {
   return <section className="pwc-shop" aria-labelledby="orders-title">
     <h1 id="orders-title" data-duplicate-title>Đơn mua sản phẩm</h1>
     <p className="pwc-shop-lead">Các đơn mua sản phẩm của bạn. Chọn một đơn để xem chi tiết.</p>
+    <form className="pwc-shop-order-filters" role="search" key={filterKey} onSubmit={event => {
+      event.preventDefault();
+      const next = new globalThis.URLSearchParams();
+      for (const [key, value] of new globalThis.FormData(event.currentTarget)) {
+        if (value.trim()) next.set(key, value.trim());
+      }
+      setSelectedId(null);
+      setParams(next);
+    }}>
+      <label>Tìm đơn hàng
+        <input className="pwc-shop-search" type="search" name="search" defaultValue={search}
+          maxLength={100} placeholder="Mã đơn hàng hoặc tên sản phẩm" />
+      </label>
+      <label>Ngày đặt<input type="date" name="date" defaultValue={date} /></label>
+      <label>Trạng thái
+        <select name="orderStatus" defaultValue={orderStatus}>
+          <option value="">Tất cả trạng thái</option>
+          {Object.entries(PRODUCT_ORDER_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <Button type="submit">Tìm kiếm</Button>
+      <Button type="reset" variant="secondary" onClick={() => { setSelectedId(null); setParams({}); }}>Xóa bộ lọc</Button>
+    </form>
     <Toast message={toastMessage} onClose={dismissToast} />
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải đơn hàng…" />}
     {resource.status === 'error' && <Notice state="error" title="Chưa tải được đơn hàng"
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
-    {resource.status === 'empty' && !requested && <Notice state="empty" title={productMessage('MSG102')}
+    {resource.status === 'empty' && !requested && filtered && <Notice state="empty" title="Không tìm thấy đơn hàng phù hợp" />}
+    {resource.status === 'empty' && !requested && !filtered && <Notice state="empty" title={productMessage('MSG102')}
       action={<Link className="pwc-compact-cta" to="/products">Khám phá cửa hàng</Link>}>
       Bạn có thể theo dõi đơn sản phẩm tại đây sau khi đặt hàng.
     </Notice>}
@@ -450,7 +484,7 @@ export function MyProductOrdersPage() {
         <strong>{order.code}</strong> <OrderStatusBadge status={order.status} />
         <p>{formatOrderDate(order.createdAt)} · {PRODUCT_RECEIVE_LABELS[order.receiveMethod]}</p>
         <p>{formatVnd(order.total)}</p>
-        <Link to={{ pathname: '/customer/product-orders', search: new globalThis.URLSearchParams({ order: order.id, page }).toString() }}
+        <Link to={{ pathname: '/customer/product-orders', search: new globalThis.URLSearchParams({ order: order.id, ...Object.fromEntries(listParams) }).toString() }}
           state={{ mobileBack: listUrl }}>Xem đơn {order.code}</Link>
       </li>)}
     </ul>}
@@ -473,8 +507,9 @@ export function MyProductOrdersPage() {
     </div>}
     {requested && requestedOrder.status === 'error' && <Notice state="error" title="Chưa mở được đơn hàng từ thông báo" action={<Button onClick={requestedOrder.retry}>Thử lại</Button>} />}
     {resource.meta?.page && (page > 1 || orders.length > 0) && <Pagination {...resource.meta.page} itemLabel="đơn hàng" onPageChange={next => {
-      if (compact) setParams(next > 1 ? { page: String(next) } : {});
-      else setDesktopPage(next);
+      if (next > 1) listParams.set('page', next);
+      else listParams.delete('page');
+      setParams(listParams);
       setSelectedId(null);
     }} />}
   </section>;

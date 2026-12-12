@@ -47,6 +47,26 @@ const placePickup = (who, key = idem()) => api(who).post('/api/v1/product-orders
   .send({ receiveMethod: 'PICKUP', paymentMethod: 'PAY_AT_SHOP' });
 
 describe('shop notifications and paged order history', () => {
+  test('UC-63 filters own orders by literal code or product, Vietnam day and status before paging', async () => {
+    for (const who of ['a', 'a', 'b']) {
+      await addToCart(who, 'SP-0012', 1);
+      await placePickup(who).expect(201);
+    }
+    const [first, second] = await models.ProductOrder.find({ customerId: actors.a.userId }).lean();
+    await models.ProductOrder.collection.updateMany({}, { $set: { createdAt: new Date('2026-12-01T17:00:00Z') } });
+    await models.ProductOrder.collection.updateOne({ _id: second._id }, { $set: { createdAt: new Date('2026-12-02T17:00:00Z') } });
+    const list = query => api('a').get('/api/v1/product-orders').query(query);
+    const result = await list({ search: 'HẠT CHO CHÓ', date: '2026-12-02', status: 'PLACED', limit: 1 }).expect(200);
+    expect(result.body.data).toMatchObject({ total: 1, items: [{ code: first.code }] });
+    expect((await list({ search: second.code.toLowerCase() }).expect(200)).body.data.total).toBe(1);
+    for (const query of [{ search: '.*' }, { status: 'CANCELLED' }, { search: 'no match' }]) {
+      expect((await list(query).expect(200)).body.data.total).toBe(0);
+    }
+    for (const query of [{ date: '2026-02-30' }, { status: 'PAID' }, { search: 'x'.repeat(101) }]) {
+      await list(query).expect(422);
+    }
+  });
+
   beforeEach(async () => {
     await connection.db.collection('notifications').deleteMany({});
     await connection.db.collection('users').updateOne({ _id: new mongoose.Types.ObjectId(actors.admin.userId) },

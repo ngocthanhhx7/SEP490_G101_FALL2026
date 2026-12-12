@@ -116,6 +116,12 @@ test.each([undefined, { mobileBack: '/account' }, { mobileBack: '/account/bookin
   }
 );
 
+test('UC-63 mobile Back preserves order filters without payment parameters', () => {
+  const filters = 'search=DH-91&date=2026-12-02&orderStatus=READY&page=2';
+  show({ role: 'CUSTOMER', path: '/customer/product-orders', search: '?order=aaaaaaaaaaaaaaaaaaaaaaaa&status=PAID&' + filters });
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/customer/product-orders?' + filters);
+});
+
 test('a product deep link and a notification resolve Back separately from the selected tab', async () => {
   const order = show({ role: 'CUSTOMER', path: '/customer/product-orders', search: '?page=3&order=aaaaaaaaaaaaaaaaaaaaaaaa' });
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/customer/product-orders?page=3');
