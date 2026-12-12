@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { CareInstructionsEditor } from '../../src/components/care/CareInstructionsEditor.jsx';
 import { BookingFlow } from '../../src/pages/public/ServiceBookingPage.jsx';
 import { UC25BookingDateTime } from '../../src/pages/public/UC25BookingDateTime.jsx';
 import { RecurringSchedule } from '../../src/components/calendar/RecurringSchedule.jsx';
@@ -120,6 +121,7 @@ test('BR-09/BR-10: changing selected pet or care text invalidates B1 confirmatio
         requireResponsibilityPolicy
         fixedVisitDuration
         requireCareConfirmation
+        mobile
         singlePetLayout
       />
     </MemoryRouter>
@@ -139,6 +141,8 @@ test('BR-09/BR-10: changing selected pet or care text invalidates B1 confirmatio
   const careField = await screen.findByLabelText(/Thói quen khi cắt móng/i);
   fireEvent.change(careField, { target: { value: 'Bé nhạy cảm chân sau' } });
 
+  expect(careField).toHaveAttribute('maxlength', '2000');
+  expect(screen.getByText('Ghi nhận tình trạng thú cưng sau chăm sóc')).toBeVisible();
   const b1Confirm = screen.getByRole('checkbox', { name: /xác nhận hướng dẫn chăm sóc cho lịch này/i });
   fireEvent.click(b1Confirm);
   expect(b1Confirm).toBeChecked();
@@ -161,4 +165,13 @@ test('BR-09/BR-10: changing selected pet or care text invalidates B1 confirmatio
 
   expect(await screen.findByRole('button', { name: 'Xem báo giá' })).toBeVisible();
   expect(screen.getByDisplayValue('Bé nhạy cảm chân sau, giữ nhẹ')).toBeVisible();
+});
+
+test('A full service checklist reserves 15 tasks and pet condition before adding customer notes', () => {
+  const lockedTasks = Array.from({ length: 16 }, (_, i) => ({ label: `Quy trình ${i}`, locked: true }));
+  const tasks = Array.from({ length: 14 }, (_, i) => ({ label: `Dặn dò ${i}` }));
+  const { rerender } = render(<CareInstructionsEditor lockedTasks={lockedTasks} value={{ tasks }} />);
+  expect(screen.getByRole('button', { name: 'Thêm dặn dò riêng' })).toBeDisabled();
+  rerender(<CareInstructionsEditor lockedTasks={lockedTasks} value={{ tasks: tasks.slice(1) }} />);
+  expect(screen.getByRole('button', { name: 'Thêm dặn dò riêng' })).toBeEnabled();
 });

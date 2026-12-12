@@ -6,7 +6,7 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9_:-]{8,128}$/;
 const CONTROL_CHARS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u;
 
 export const CARE_INSTRUCTIONS_LIMITS = Object.freeze({
-  petNoteMax: 1000,
+  petNoteMax: 2000,
   taskLabelMax: 200,
   homeAccessNoteMax: 1000,
   maxPets: 20,

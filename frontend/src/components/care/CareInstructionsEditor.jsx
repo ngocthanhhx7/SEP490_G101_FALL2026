@@ -113,7 +113,7 @@ export function CareInstructionsEditor({
                 <textarea
                   id={`${idPrefix}-req-${pet.petId}`}
                   rows={2}
-                  maxLength={1000}
+                  maxLength={2000}
                   disabled={readOnly}
                   value={pet.careRequirements ?? ''}
                   placeholder={prompts.careRequirementsPlaceholder}
@@ -126,7 +126,7 @@ export function CareInstructionsEditor({
                   <textarea
                     id={`${idPrefix}-feeding-${pet.petId}`}
                     rows={2}
-                    maxLength={1000}
+                    maxLength={2000}
                     disabled={readOnly}
                     value={pet.feeding ?? ''}
                     placeholder="Lượng thức ăn, khung giờ hoặc loại hạt hiện dùng..."
@@ -139,7 +139,7 @@ export function CareInstructionsEditor({
                 <textarea
                   id={`${idPrefix}-behavior-${pet.petId}`}
                   rows={2}
-                  maxLength={1000}
+                  maxLength={2000}
                   disabled={readOnly}
                   value={pet.behavior ?? ''}
                   placeholder={prompts.behaviorPlaceholder}
@@ -152,7 +152,7 @@ export function CareInstructionsEditor({
                   <textarea
                     id={`${idPrefix}-med-${pet.petId}`}
                     rows={2}
-                    maxLength={1000}
+                    maxLength={2000}
                     disabled={readOnly}
                     value={pet.medicine ?? ''}
                     placeholder="Ghi thông tin để người chăm sóc biết tình trạng sức khỏe (sitter không tự ý cho dùng thuốc)."

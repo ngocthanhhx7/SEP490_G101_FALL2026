@@ -1202,6 +1202,10 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
               serviceName={service.name}
               location={activeLocation || location || 'HOME'}
               hasPickup={pickups.some(item => item?.status === 'ready')}
+              lockedTasks={[
+                ...(service.tasks?.length ? service.tasks : [{ label: service.scope || service.name, required: true }]),
+                { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }
+              ]}
               value={currentCareDraft}
               disabled={busy}
               onChange={nextDraft => {

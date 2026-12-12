@@ -35,6 +35,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
 import { checkoutVisitMoney, CHECKOUT_POLICY_VERSION, PREPAY_WINDOW_MS } from './checkout-snapshot.service.js';
 import { assertMatchSelection } from './match-selection.service.js';
+import { CARE_INSTRUCTIONS_LIMITS } from '../../validators/visit-care-instructions.validator.js';
 import { extractVisitCareInstructions } from '../care/visit-care-instructions.service.js';
 import { captureServiceWorkflow } from '../care/workflow-snapshot.service.js';
 import { boardingCarePlan } from './boarding-care-plan.service.js';
@@ -373,6 +374,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               required: false
             }));
             const checklistItems = [...(versionedTasks ?? legacyChecklistItems), ...customPreCareTasks];
+            if (checklistItems.length > CARE_INSTRUCTIONS_LIMITS.maxTasks) {
+              const available = CARE_INSTRUCTIONS_LIMITS.maxTasks - (versionedTasks ?? legacyChecklistItems).length;
+              fail('VALIDATION_FAILED', `Dịch vụ này cho phép tối đa ${available} dặn dò bổ sung mỗi buổi.`, 422);
+            }
             const checklistItemIds = versionedTasks
               ? versionedTasks.filter(task => task.required).map(task => task.itemId)
               : ['service-scope', 'pet-condition'];

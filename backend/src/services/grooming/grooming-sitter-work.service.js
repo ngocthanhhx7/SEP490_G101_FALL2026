@@ -223,6 +223,7 @@ export function createGroomingSitterWork({ connection, clock = Date.now }) {
         petId: String(pet._id),
         petRecordId,
         petName: pet.petSnapshot?.name ?? 'Thú cưng',
+        ...(pet.careNote ? { careNote: pet.careNote } : {}),
         species: pet.petSnapshot?.species ?? null,
         breedCode,
         breedName: breedCode ? (breedNames.get(breedCode) ?? null) : null,

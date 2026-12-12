@@ -118,6 +118,13 @@ test('UC-44 checkout chốt việc dịch vụ theo phiên bản và Admin sửa
       tasks: [{ label: 'Chải lông', required: true }, { label: 'Chơi bóng', required: false }]
     } });
     const q = await quote('home-care', 1);
+    const extra = {
+      ...input(q), careInstructions: {
+        confirmed: true, pets: [{ petId: String(pet._id) }],
+        tasks: Array.from({ length: 28 }, (_, i) => ({ label: `Dặn dò ${i}` }))
+      }
+    };
+    await expect(checkout.confirm(owner, extra, 'service-tasks-overflow')).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
     const result = await checkout.confirm(owner, input(q), 'service-tasks-snapshot');
     const bookingId = new mongoose.Types.ObjectId(result.id);
     const saved = await connection.collection('visits').findOne({ bookingId });
@@ -2166,6 +2173,11 @@ test('BR-03/04/11 persists pre-checkout careInstructions snapshot v1 before paym
       homeAccessNote: 'Chìa khóa gửi bảo vệ'
     }
   };
+  validHome.careInstructions.pets[0].behavior = 'a'.repeat(2001);
+  await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-too-long').send(validHome).expect(422);
+  validHome.careInstructions.pets[0].behavior = 'a'.repeat(2000);
   const created = await request(app).post('/api/v1/checkout/bookings')
     .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
     .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-valid-home').send(validHome).expect(201);
