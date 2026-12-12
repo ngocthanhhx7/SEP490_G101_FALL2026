@@ -39,7 +39,7 @@ test("WORK-AREA-01-UTCID02 [N] Bỏ chọn toàn bộ khu vực nhận việc", 
 test("WORK-AREA-01-UTCID03 [A] Không chọn mã ngoài danh sách Admin", async () => {
   const f = fixture();
   await expect(f.replaceMine({ actor: ACTOR, areas: ['DISTRICT_UNKNOWN'], expectedVersion: 0,
-    idempotencyKey: 'synthetic-areas-01' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    idempotencyKey: 'synthetic-areas-01' })).rejects.toMatchObject({ name: 'AppError', status: 422, code: 'VALIDATION_FAILED' });
   expect(f.ports.replaceSitterAreas).not.toHaveBeenCalled();
 });
 

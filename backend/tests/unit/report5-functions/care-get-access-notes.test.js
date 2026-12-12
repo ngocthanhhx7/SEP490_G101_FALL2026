@@ -41,7 +41,7 @@ test("CARE-NOTE-05-UTCID02 [B] Trước cửa sổ 1 giờ chưa được xem gh
 test("CARE-NOTE-05-UTCID03 [A] Sau check-out phải thu hồi ghi chú dù chưa tới giờ kết thúc dự kiến", async () => {
   const f = fixture(-1800000); f.input.actor = actor(SITTER, 'PET_SITTER');
   f.state.visit.state = 'COMPLETED'; f.state.visit.checkOutAt = new Date(NOW - 1);
-  await expect(f.service.getAccessNotes(f.input)).rejects.toBeDefined();
+  await expect(f.service.getAccessNotes(f.input)).rejects.toMatchObject({ name: 'AppError', status: 403, code: 'ACCESS_REVOKED' });
 });
 
 // SRS: UC-37; SRS III.13.1.1 Home access note, dòng 5054–5055; UC-41 bước 5, dòng 2825.

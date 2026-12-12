@@ -46,13 +46,18 @@ describe('Scheduling Controllers', () => {
   test('ACTION-CTL-01-UTCID01 [N] forwards auth and query to needsAction service.list and wraps meta', async () => {
     const service = { list: jest.fn(async () => ({ tab: 'needs-action', items: [] })) };
     const res = makeRes();
-    await createNeedsActionController(service).list(makeReq({ query: { tab: 'needs-action' } }), res);
-    expect(res.payload.data.tab).toBe('needs-action');
+    await createNeedsActionController(service).list(makeReq({ requestId: 'action-1', query: { tab: 'needs-action' } }), res);
+    expect(res.payload).toEqual({
+      data: { tab: 'needs-action', items: [] },
+      meta: { schemaVersion: 1, correlationId: 'action-1', serverNow: expect.any(String) }
+    });
     expect(service.list).toHaveBeenCalledWith(STAFF, { tab: 'needs-action' });
   });
   test('ACTION-CTL-01-UTCID02 [A] propagates FORBIDDEN AppError from service.list', async () => {
     const service = { list: jest.fn(async () => { throw new AppError(403, 'FORBIDDEN', 'Staff required'); }) };
-    await expect(createNeedsActionController(service).list(makeReq(), makeRes())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const res = makeRes();
+    await expect(createNeedsActionController(service).list(makeReq(), res)).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    expect(res.json).not.toHaveBeenCalled();
   });
 
   // CLOSE-CTL-01..04
@@ -133,12 +138,18 @@ describe('Scheduling Controllers', () => {
     const res = makeRes();
     await createWithdrawalReviewController(service).details(makeReq(), res);
     expect(res.statusCode).toBe(200);
-    expect(res.payload.data.reasonCode).toBe('EMERGENCY');
+    expect(service.details).toHaveBeenCalledWith(STAFF, VID);
+    expect(res.payload).toEqual({
+      data: { visitId: VID, version: 1, reasonCode: 'EMERGENCY' },
+      meta: { schemaVersion: 1, correlationId: undefined, serverNow: expect.any(String) }
+    });
   });
   test('WITHDRAW-CTL-01-UTCID02 [A] details propagates 404 RESOURCE_NOT_FOUND', async () => {
     const service = { details: jest.fn(async () => { throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Missing'); }) };
-    await expect(createWithdrawalReviewController(service).details(makeReq(), makeRes()))
-      .rejects.toMatchObject({ status: 404 });
+    const res = makeRes();
+    await expect(createWithdrawalReviewController(service).details(makeReq(), res))
+      .rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(res.json).not.toHaveBeenCalled();
   });
 
   test('WITHDRAW-CTL-02-UTCID01 [N] decide forwards body and idempotency-key and returns 200', async () => {
@@ -178,6 +189,8 @@ describe('Scheduling Controllers', () => {
 describe('Scheduling Validators', () => {
   // ACTION-IN-01
   test('ACTION-IN-01-UTCID01 [N] defaults tab to needs-action and normalizes search NFC/whitespace', () => {
+    expect(visitBoardQuery({ search: '  Nguye\u0302\u0303n   An  ', areaCode: 'HN_CAU_GIAY', reason: 'NO_SITTER_24H' }))
+      .toEqual({ tab: 'needs-action', search: 'Nguy\u1ec5n An', areaCode: 'HN_CAU_GIAY', reason: 'NO_SITTER_24H' });
     expect(visitBoardQuery({ search: '  Nguyễn   An  ', areaCode: 'HN_CAU_GIAY', reason: 'NO_SITTER_24H' }))
       .toEqual({ tab: 'needs-action', search: 'Nguyễn An', areaCode: 'HN_CAU_GIAY', reason: 'NO_SITTER_24H' });
   });
@@ -224,6 +237,7 @@ describe('Scheduling Validators', () => {
       reportsComplete: true
     });
     expect(withOptional.actualEndedAt).toBeInstanceOf(Date);
+    expect(withOptional.actualEndedAt.toISOString()).toBe('2026-11-26T09:00:00.000Z');
     expect(withOptional.reportsComplete).toBe(true);
     expect(withOptional.evidenceReference).toBe('CAM-2026-11-26');
     expect(withOptional.reason).toBe('Đã đối chiếu camera');
@@ -264,6 +278,9 @@ describe('Scheduling Validators', () => {
       outcome: 'NO_SERVICE',
       reportsComplete: false
     })).toThrow();
+    expect(() => visitClosureVerificationInput({
+      expectedVersion: 1, outcome: 'NO_SERVICE', actualEndedAt: '2026-11-26T09:00:00.000Z'
+    })).toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
     expect(() => visitClosureVerificationInput({
       expectedVersion: 1,
       outcome: 'SERVICE_PERFORMED',
@@ -325,8 +342,15 @@ describe('Background Jobs (PICKUP-JOB-01 & COMPLETE-JOB-01)', () => {
       expect(runBatch).toHaveBeenCalledTimes(1);
 
       const stopPromise = worker.stop();
+      const stopped = jest.fn();
+      stopPromise.then(stopped);
+      await Promise.resolve();
+      expect(stopped).not.toHaveBeenCalled();
       resolveBatch({ cancelled: 2, failed: 0, kept: 0 });
       await stopPromise;
+      expect(stopped).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(10 * 60_000);
+      expect(runBatch).toHaveBeenCalledTimes(1);
       expect(logger).toHaveBeenCalledWith(expect.objectContaining({ event: 'product_pickup_expiry_batch', cancelled: 2 }));
     } finally {
       jest.useRealTimers();
@@ -337,12 +361,21 @@ describe('Background Jobs (PICKUP-JOB-01 & COMPLETE-JOB-01)', () => {
     jest.useFakeTimers();
     try {
       const logger = jest.fn();
-      const runBatch = jest.fn(async () => ({ notified: 1, reviewed: 1 }));
+      let resolveBatch;
+      const runBatch = jest.fn(() => new Promise(resolve => { resolveBatch = resolve; }));
       const job = startVisitCompletionMonitor({ service: { runBatch }, logger, intervalMs: 1000 });
       await Promise.resolve();
       await Promise.resolve();
       expect(runBatch).toHaveBeenCalledTimes(1);
-      await job.stop();
+      const stopped = jest.fn();
+      const stopPromise = job.stop();
+      stopPromise.then(stopped);
+      await Promise.resolve();
+      expect(stopped).not.toHaveBeenCalled();
+      resolveBatch({ notified: 1, reviewed: 1 });
+      await stopPromise;
+      expect(stopped).toHaveBeenCalledTimes(1);
+      expect(logger).toHaveBeenCalledWith({ event: 'visit_completion_monitor', notified: 1, reviewed: 1 });
       jest.advanceTimersByTime(5000);
       expect(runBatch).toHaveBeenCalledTimes(1);
     } finally {

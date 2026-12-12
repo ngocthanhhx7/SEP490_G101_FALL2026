@@ -229,7 +229,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
       payment: { providerReferences: ['123456'] }
     };
     const ProductOrder = {
-      findOne: () => chain(orderDoc),
+      findOne: jest.fn(() => chain(orderDoc)),
       findOneAndUpdate: () => chain({ ...orderDoc, paid: true, version: 2 }),
       updateOne: jest.fn(async () => ({}))
     };
@@ -244,6 +244,7 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
 
     const intent = await receipts.findIntent('123456');
     expect(intent).toMatchObject({ kind: 'PRODUCT_ORDER', id: ORD_ID, state: 'PENDING', orderState: 'AWAITING_PAYMENT', amountVnd: 250000 });
+    expect(ProductOrder.findOne).toHaveBeenCalledWith({ 'payment.providerReferences': { $eq: '123456', $type: 'string' } });
   });
 
   test('SHOP-RCPT-02-UTCID01 [N] apply records verified payment receipt and transitions unpaid PLACED order to APPLIED', async () => {
@@ -399,6 +400,7 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
 
   test('BKG-CANCEL-IN-03-UTCID01 [B] parses adminBookingRefundsQuery limit 1..100 and optional bookingId', () => {
     expect(adminBookingRefundsQuery({})).toEqual({ limit: 50, bookingId: null });
+    expect(adminBookingRefundsQuery({ limit: '1' })).toEqual({ limit: 1, bookingId: null });
     expect(adminBookingRefundsQuery({ limit: '100', bookingId: BID })).toEqual({ limit: 100, bookingId: BID });
     expect(() => adminBookingRefundsQuery({ limit: '101' })).toThrow();
   });
@@ -533,6 +535,7 @@ describe('Visit Tracker, Booking Cancellation & Visit Handover', () => {
     const flagged = flagVisitHandover(SITTER_ID, NOW, { reasonText: 'Đổi người' });
     expect(flagged.set).toMatchObject({ handoverRequired: true, handoverAccepted: false });
     expect(flagged.unset).toHaveProperty('careAcknowledgement', 1);
+    expect(flagged.unset).toMatchObject({ handoverAcceptedAt: 1, handoverAcceptedBy: 1, handoverLateCheckInExempt: 1 });
   });
 
   test('HANDOVER-POL-03-UTCID01 [B] urgentReplacement is true inside 60m window and false at exact 60m boundary', () => {

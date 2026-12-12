@@ -39,6 +39,10 @@ it('R51-C227-01-UTCID02 preserves the configured service task and pet condition'
 it('R51-C227-01-UTCID03 falls back when the configured service task list is empty', () => {
   expect(lockedTaskIds({ snapshots: { serviceTasks: [] } })).toEqual(['service-scope', 'pet-condition']);
 });
+it('R51-C227-01-UTCID04 preserves the two required default tasks when the snapshot is missing', () => {
+  expect(lockedTaskIds({})).toEqual(['service-scope', 'pet-condition']);
+  expect(lockedTaskIds({ snapshots: null })).toEqual(['service-scope', 'pet-condition']);
+});
 it('R51-C228-01-UTCID01 converts an inclusive day-off range to Vietnam midnight bounds', () => {
   expect(dayOffBounds('2026-12-12', '2026-12-13')).toEqual({ from: new Date('2026-12-11T17:00:00Z'), until: new Date('2026-12-13T17:00:00Z') });
 });
@@ -57,4 +61,8 @@ it('R51-C229-01-UTCID02 handles irregular whitespace without exposing other name
 });
 it('R51-C229-01-UTCID03 preserves the single given name', () => {
   expect(maskCounterCustomerName('An')).toBe('An');
+});
+it('R51-C229-01-UTCID04 does not expose a customer name from an empty string', () => {
+  expect(maskCounterCustomerName('')).toBe('');
+  expect(maskCounterCustomerName('   ')).toBe('');
 });

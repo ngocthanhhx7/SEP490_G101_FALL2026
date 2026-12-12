@@ -228,6 +228,17 @@ describe('Employee Scheduling & Board Services', () => {
     };
     expect(reasonsOfVisit(overdueCheckout, NOW_MS).map(r => r.code)).toContain('NOT_CHECKED_OUT_2H');
     expect(reasonsOfVisit(overdueCheckout, NOW_MS).map(r => r.code)).toContain('WORKFLOW_BLOCKED');
+    const assignedAt = new Date(NOW_MS - 3600000);
+    const assigned = {
+      state: 'ASSIGNED', sitterId: S1, assignedAt, checkInAt: null,
+      startAt: new Date(NOW_MS + 30 * 60000), endAt: new Date(NOW_MS + 90 * 60000),
+      handoverRequired: true, handoverAccepted: false,
+      withdrawalRequest: { sitterId: S1, assignedAt }
+    };
+    expect(reasonsOfVisit(assigned, NOW_MS)).toEqual([
+      { code: 'HANDOVER_NOT_CONFIRMED_1H', late: true, ms: 30 * 60000 },
+      { code: 'WITHDRAWAL_UNDER_12H', late: false, ms: 30 * 60000 }
+    ]);
   });
 
   test('ACTION-02-UTCID01 [N] lists decorated Needs Action items with counts and enforces STAFF/ADMIN role', async () => {
@@ -271,10 +282,16 @@ describe('Employee Scheduling & Board Services', () => {
     const stages = visitReasonStages(NOW_MS);
     expect(stages[0].$lookup.from).toBe('bookings');
     expect(stages.some(s => s.$set?.__codes)).toBe(true);
+    expect(stages.at(-1).$set.__at.$switch).toEqual(expect.objectContaining({
+      branches: expect.any(Array), default: '$startAt'
+    }));
   });
 
   test('VISIT-QUERY-02-UTCID01 [N] builds candidate $match, reason stages, and $count total', () => {
     const stages = visitNeedsCountStages(NOW_MS);
+    expect(stages[0].$match).toMatchObject({ $or: expect.any(Array) });
+    expect(stages.some(s => s.$set?.__codes)).toBe(true);
+    expect(stages.at(-2)).toEqual({ $match: { '__codes.0': { $exists: true } } });
     expect(stages.at(-1)).toEqual({ $count: 'total' });
   });
 

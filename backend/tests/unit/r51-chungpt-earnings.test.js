@@ -14,9 +14,15 @@ it('DASH-EARN-01-UTCID01 projects a reconciled, owner-scoped booking into VND ba
 it('DASH-EARN-01-UTCID02 excludes a cancelled booking from totals', () => expect(projectEarnings({ items: [item({ bookingState: 'CANCELLED' })] }, { userId: sitterId }).items).toEqual([]));
 it.each([
   ['DASH-EARN-01-UTCID03', item({ sitterId: 'd'.repeat(24) })], ['DASH-EARN-01-UTCID04', item({ available: 21 })],
-  ['DASH-EARN-01-UTCID05', item({ paid: 1 })], ['DASH-EARN-01-UTCID06', item({ explanation: '' })],
+  ['DASH-EARN-01-UTCID06', item({ explanation: '' })],
   ['DASH-EARN-01-UTCID07', item({ bookingState: 'ASSIGNED' })]
 ])('%s rejects an invalid projection row', (_id, row) => invalid({ items: [row] }));
+it('DASH-EARN-01-UTCID05 rejects positive paid balance without transfer evidence', () => {
+  const row = item({ available: 19, paid: 1 });
+  invalid({ items: [row] });
+  expect(projectEarnings({ items: [{ ...row, transferRecordedAt: '2026-11-18T01:00:00Z' }] }, { userId: sitterId }).items)
+    .toHaveLength(1);
+});
 it('DASH-EARN-01-UTCID08 rejects duplicate booking resources even with different earning ids', () => invalid({ items: [item(), item({ id: 'd'.repeat(24) })] }));
 it('DASH-EARN-01-UTCID09 requires transfer evidence when paid is positive', () => invalid({ items: [item({ available: 19, paid: 1 })] }));
 it('DASH-EARN-01-UTCID10 accepts recorded transfer evidence and preserves its UTC instant', () => {

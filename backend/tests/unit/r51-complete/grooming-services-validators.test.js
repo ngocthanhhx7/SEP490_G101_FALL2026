@@ -12,6 +12,7 @@ import { createGroomingAppointmentCode } from '../../../src/services/grooming/gr
 import { toGroomingAppointmentView, createGroomingBooking } from '../../../src/services/grooming/grooming-booking.service.js';
 import { provisionGroomingDemo } from '../../../src/services/grooming/grooming-demo-seed.service.js';
 import { createGroomingDiscountHold } from '../../../src/services/grooming/grooming-discount-hold.service.js';
+import { createProductPricingEligibility } from '../../../src/services/product-sales/product-pricing-eligibility.service.js';
 import { groomingSizeLabel, createGroomingPricing } from '../../../src/services/grooming/grooming-pricing.service.js';
 import { reserveGroomingEmployees, assertGroomingReservations } from '../../../src/services/grooming/grooming-reservation.service.js';
 import { createGroomingShopServices } from '../../../src/services/grooming/grooming-shop-services.service.js';
@@ -107,6 +108,9 @@ describe('Grooming Time Utils (GRM-TIME-01..09)', () => {
     const starts = groomingSlotStarts('2026-11-26');
     expect(starts).toHaveLength(24);
     expect(starts[0].toISOString()).toBe('2026-11-25T17:00:00.000Z');
+    for (let i = 1; i < starts.length; i += 1) {
+      expect(+starts[i] - +starts[i - 1]).toBe(60 * 60 * 1000);
+    }
   });
   test('GRM-TIME-08-UTCID01 [B] rounds duration up to 60-minute slots with minimum 1 slot', () => {
     expect(groomingSlotsNeeded(0)).toBe(1);
@@ -182,12 +186,13 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
       findOneAndUpdate: jest.fn(async () => {
         n += 1;
         if (n === 1) throw Object.assign(new Error('dup'), { code: 11000 });
-        return { value: 7 };
+        return { value: 1 };
       })
     };
     const conn = { models: { GroomingCounter, GroomingAppointment: {} }, model: name => ({ GroomingCounter })[name] };
     const code = await createGroomingAppointmentCode({ connection: conn }).nextCode();
-    expect(code).toBe('GR-0007');
+    expect(code).toBe('GR-0001');
+    expect(GroomingCounter.findOneAndUpdate).toHaveBeenCalledTimes(2);
   });
 
   // GRM-BOOK-01..05
@@ -237,7 +242,10 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
         if (filter['requestReceipt.key']) return chain(priorReceipt);
         return chain(apptDoc);
       }),
-      find: jest.fn((filter) => chain(filter?.pets ? (overrides.busyDocs ?? []) : (apptDoc ? [apptDoc] : []))),
+      find: jest.fn((filter) => {
+        overrides.onFind?.(filter);
+        return chain(filter?.pets ? (overrides.busyDocs ?? []) : (apptDoc ? [apptDoc] : []));
+      }),
       countDocuments: jest.fn(() => chain(apptDoc ? 1 : 0)),
       findOneAndUpdate: jest.fn((_f, u) => chain(apptDoc ? {
         ...apptDoc,
@@ -320,10 +328,16 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
   });
 
   test('GRM-BOOK-03-UTCID01 [N] lists upcoming customer appointments including serverNow', async () => {
-    const svc = buildBookingService();
+    const onFind = jest.fn();
+    const svc = buildBookingService({ onFind });
     const res = await svc.list(CID, { upcoming: 'true' });
     expect(res.items).toHaveLength(1);
+    expect(res.items[0]).toMatchObject({ id: APPT_ID, status: 'BOOKED' });
     expect(res.serverNow).toBe('2026-11-26T01:00:00.000Z');
+    expect(onFind).toHaveBeenCalledWith({
+      customerId: new Types.ObjectId(CID), counterProfileHidden: { $ne: true },
+      status: 'BOOKED', 'slot.startAt': { $gte: new Date(NOW_MS) }
+    });
   });
 
   test('GRM-BOOK-04-UTCID01 [N] reads owned appointment and throws 404 RESOURCE_NOT_FOUND when missing', async () => {
@@ -435,6 +449,11 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
     expect(priced.subtotalVnd).toBe(200000);
     expect(priced.tierDiscountVnd).toBe(10000);
     expect(priced.totalVnd).toBe(190000);
+    expect(priced.pets).toHaveLength(1);
+    expect(priced.pets[0]).toMatchObject({
+      priceVnd: 200000, durationMinutes: 60,
+      lines: [{ serviceId: SID, amountVnd: 200000, durationMinutes: 60 }]
+    });
 
     const bad = buildPricingHarness('YES');
     await expect(bad.pricing.price(CID, bad.input)).rejects.toMatchObject({ code: 'GROOMING_PET_REFERRAL_REQUIRED', status: 422 });
@@ -450,6 +469,8 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
     const { conn } = buildPricingHarness('NO');
     const hold = createGroomingDiscountHold({ connection: conn, refusalLimit: '2' });
     await expect(hold.read(CID)).resolves.toBeNull();
+    const shared = createProductPricingEligibility({ connection: conn, refusalLimit: '2' });
+    expect(await hold.read(CID)).toBe(await shared.readDiscountHold(CID));
   });
 
   // GRM-SERVICE-01..02
@@ -516,9 +537,12 @@ describe('Grooming Services (GRM-CODE-01, GRM-BOOK-01..05, GRM-SEED-01, GRM-HOLD
     const okConn = { models, db: { collection: () => ({ findOne: async () => null }) } };
     await provisionGroomingStorage(okConn);
     expect(createCollection).toHaveBeenCalledTimes(2);
+    expect(createIndexes).toHaveBeenCalledTimes(2);
 
     const legacyConn = { models, db: { collection: () => ({ findOne: async () => ({ _id: 1 }) }) } };
     await expect(provisionGroomingStorage(legacyConn)).rejects.toMatchObject({ code: 'GROOMING_MIGRATION_REQUIRED', status: 409 });
+    expect(createCollection).toHaveBeenCalledTimes(2);
+    expect(createIndexes).toHaveBeenCalledTimes(2);
   });
 
   test('GRM-SEED-01-UTCID01 [N] provisions demo sitters idempotently and returns ALREADY_APPLIED on rerun', async () => {

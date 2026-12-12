@@ -97,6 +97,6 @@ test("CARE-PLAN-01-UTCID02 [N] Admin có quyền xem như Staff", async () => {
 // SRS: GBR-01
 test("CARE-PLAN-01-UTCID03 [A] Anonymous không được xem kế hoạch nội bộ", async () => {
   const f = fixture();
-  await expect(f.service.preview(null, BOOKING, BODY)).rejects.toMatchObject({ code: 'UNAUTHENTICATED', status: 401 });
+  await expect(f.service.preview(null, BOOKING, BODY)).rejects.toMatchObject({ name: 'AppError', code: 'UNAUTHENTICATED', status: 401, message: 'Authentication required' });
   expect(f.writes).toEqual([]);
 });

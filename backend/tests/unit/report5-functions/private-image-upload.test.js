@@ -21,7 +21,7 @@ async function fixture() {
 test("PRIVATE-IMG-01-UTCID01 [N] Tải ảnh visit hợp lệ vào vùng lưu trữ riêng tư", async () => {
   const f = await fixture();
   const actual = await f.service.upload({ actor: f.actor, body: f.body, contentType: 'image/png', idempotencyKey: 'report5-upload-image-01' });
-  expect(actual).toMatchObject({ state: 'READY' });
+  expect(actual).toMatchObject({ id: expect.stringMatching(/^[a-f0-9]{64}$/), state: 'READY' });
   expect(f.media.upload).toHaveBeenCalledWith(expect.objectContaining({ storageRef: expect.stringMatching(/^private-images\//), body: expect.any(Buffer), contentType: 'image/png' }));
   expect(actual).not.toHaveProperty('url');
 });

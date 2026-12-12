@@ -35,13 +35,18 @@ test("TRAVEL-01-UTCID02 [N] Sitter có thể tắt chia sẻ vị trí", async (
 
 // SRS: GBR-41: bật chia sẻ vị trí trong cửa sổ 30 phút trước check-in.
 test("TRAVEL-01-UTCID03 [N] Bật chia sẻ trong cửa sổ 30 phút trước giờ bắt đầu", async () => {
-  const f = fixture(); f.visit.startAt = new Date(NOW + 20 * 60000);
+  const f = fixture(); f.visit.startAt = new Date(NOW + 10 * 60000);
   await expect(f.service.command(f.actor, VISIT, { action: 'START', expectedVersion: 1 })).resolves.toMatchObject({ sharing: true, state: 'EN_ROUTE' });
   expect(f.Travel.replaceOne).toHaveBeenCalledTimes(1);
 });
 
 // SRS: GBR-41: chia sẻ đường đi en-route áp dụng cho cả ca chăm sóc tại nhà trước khi check-in.
 test("TRAVEL-01-UTCID04 [N] Dịch vụ tại nhà được bật chia sẻ vị trí en-route trước check-in", async () => {
+  const checkedIn = fixture();
+  checkedIn.visit.serviceId = 'HOME_CARE'; checkedIn.visit.location = 'HOME';
+  checkedIn.visit.checkInAt = new Date(NOW - 1000);
+  await expect(checkedIn.service.command(checkedIn.actor, VISIT, { action: 'START', expectedVersion: 1 })).rejects.toMatchObject({ code: 'TRAVEL_WINDOW_CLOSED', status: 409 });
+  expect(checkedIn.Travel.replaceOne).not.toHaveBeenCalled();
   const f = fixture(); f.visit.serviceId = 'HOME_CARE'; f.visit.location = 'HOME';
   await expect(f.service.command(f.actor, VISIT, { action: 'START', expectedVersion: 1 })).resolves.toMatchObject({ sharing: true, state: 'EN_ROUTE' });
   expect(f.Travel.replaceOne).toHaveBeenCalledTimes(1);

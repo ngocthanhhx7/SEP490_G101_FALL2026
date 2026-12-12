@@ -46,6 +46,7 @@ import { createWithdrawalReviewService } from '../../../src/services/employee-sc
 import { createStaffReassignmentService } from '../../../src/services/employee-scheduling/staff-reassignment.service.js';
 import { createEmployeeDispatchService } from '../../../src/services/employee-scheduling/employee-dispatch.service.js';
 import { visitClosureVerificationInput } from '../../../src/validators/visit-closure.validator.js';
+import { NEEDS_ACTION_REASONS } from '../../../src/validators/needs-action.validator.js';
 import { AppError } from '../../../src/utils/app-error.js';
 
 const CID = '507f1f77bcf86cd799439011';
@@ -139,6 +140,7 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
   });
   test('GRM-TIME-07-UTCID02 [B] ends at 23:00+07:00 on the 24th hourly slot', () => {
     const starts = groomingSlotStarts('2026-11-26');
+    expect(starts).toHaveLength(24);
     expect(groomingLocalTime(starts[23])).toBe('23:00');
   });
   test('GRM-TIME-08-UTCID02 [A] clamps negative duration to minimum 1 slot', () => {
@@ -154,8 +156,10 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     expect(() => groomingSlotsInput({ date: '2026-11-27', pets: [{ petId: PID, serviceIds: [SID, SID] }] })).toThrow();
   });
   test('GRM-IN-02-UTCID02 [A] rejects missing answers object or unknown top-level key', () => {
-    expect(() => groomingQuoteInput({ pets: [{ petId: PID, serviceIds: [SID] }] })).toThrow();
-    expect(() => groomingQuoteInput({ pets: [], extra: 1 })).toThrow();
+    expect(() => groomingQuoteInput({ pets: [{ petId: PID, serviceIds: [SID] }] }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
+    expect(() => groomingQuoteInput({ pets: [{ petId: PID, serviceIds: [SID], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }], extra: 1 }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
   });
   test('GRM-IN-03-UTCID02 [B] accepts expectedTotalVnd=0 and rejects negative expectedTotalVnd=-1', () => {
     const ok = groomingBookingInput({
@@ -175,8 +179,10 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     expect(() => groomingIdempotencyKey('k'.repeat(201))).toThrow();
   });
   test('GRM-IN-05-UTCID02 [A] rejects invalid status or non-boolean upcoming value', () => {
-    expect(() => groomingListQuery({ status: 'DONE' })).toThrow();
-    expect(() => groomingListQuery({ upcoming: '1' })).toThrow();
+    expect(() => groomingListQuery({ status: 'DONE' }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
+    expect(() => groomingListQuery({ upcoming: '1' }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
   });
   test('GRM-IN-06-UTCID02 [B] accepts uppercase 24-hex and returns null for 23-hex string', () => {
     expect(groomingAppointmentId(APPT_ID.toUpperCase())).toBeInstanceOf(Types.ObjectId);
@@ -229,7 +235,7 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
       clock: () => NOW_MS, pricing: {}, shiftSource: {}, codes: {}
     });
     const res = await svc.list(CID, { status: 'CANCELLED' });
-    expect(res.serverNow).toBeUndefined();
+    expect(Object.hasOwn(res, 'serverNow')).toBe(false);
   });
   test('GRM-BOOK-04-UTCID02 [A] throws 404 RESOURCE_NOT_FOUND without querying Mongo when appointmentId is not hex24', async () => {
     const findOne = jest.fn();
@@ -269,13 +275,15 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     expect(groomingSizeLabel({ species: 'CAT', weightKg: 4 }, { rules: [] })).toBeNull();
   });
   test('GRM-PRICE-02-UTCID02 [A] rejects unowned or inactive pet with 404 RESOURCE_NOT_FOUND', async () => {
+    const find = jest.fn(() => chain([]));
     const pricing = createGroomingPricing({
-      connection: wrapConn({ Pet: { find: () => chain([]) } }),
+      connection: wrapConn({ Pet: { find } }),
       refusalLimit: '2',
       shopServices: { resolve: async () => new Map([[SID, { durationMinutes: 60 }]]) }
     });
     await expect(pricing.price(CID, { pets: [{ petId: PID, serviceIds: [SID], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }] }))
       .rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    expect(find).toHaveBeenCalledWith({ _id: { $in: [new Types.ObjectId(PID)] }, ownerId: CID, state: 'ACTIVE' });
   });
   test('GRM-PRICE-03-UTCID02 [A] propagates GROOMING_PET_REFERRAL_REQUIRED from quote when biteOrScratch=YES', async () => {
     const pricing = createGroomingPricing({
@@ -319,6 +327,20 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
   test('GRM-SERVICE-02-UTCID02 [A] rejects unbookable or missing shop service ID with 409 SERVICE_UNAVAILABLE', async () => {
     const shop = createGroomingShopServices({ connection: wrapConn({ Service: { find: () => chain([]) } }) });
     await expect(shop.resolve([SID])).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 409 });
+    const serviceId = new Types.ObjectId(SID);
+    const agg = rows => ({ session: () => ({ option: async () => rows }) });
+    const disabledShop = createGroomingShopServices({
+      connection: wrapConn({
+        Service: { find: () => chain([{ _id: serviceId, code: 'BATH', presentation: { durationMinutes: 60 } }]) },
+        ServiceVersion: { aggregate: () => agg([{ serviceId, state: 'ACTIVE', name: 'Bath', species: ['DOG'] }]) },
+        ServicePolicyVersion: { aggregate: () => agg([{ serviceId, state: 'PUBLISHED' }]) },
+        ServicePriceVersion: { aggregate: () => agg([{ serviceId, amountVnd: 150000 }]) },
+        PricingPolicy: { aggregate: () => agg([{ serviceId, status: 'APPROVED', approvedBy: 'admin' }]) },
+        SystemSettingVersion: { findOne: () => chain({ enabled: false }) }
+      })
+    });
+    await expect(disabledShop.list()).resolves.toEqual([expect.objectContaining({ id: SID, bookable: false })]);
+    await expect(disabledShop.resolve([SID])).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 409 });
   });
   test('GRM-SLOTS-01-UTCID02 [A] rejects slot listing when pet is not owned by customer', async () => {
     const svc = createGroomingSlots({
@@ -330,10 +352,15 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
       .rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
   });
   test('GRM-STORAGE-01-UTCID02 [A] rejects appointments missing reservedSitterId or requestReceipt.key', async () => {
+    const findOne = jest.fn(async () => ({ _id: 1 }));
     const conn = wrapConn({}, {
-      collection: name => ({ findOne: async () => (name === 'groomingappointments' ? { _id: 1 } : null) })
+      collection: name => ({ findOne: name === 'groomingappointments' ? findOne : async () => null })
     });
     await expect(provisionGroomingStorage(conn)).rejects.toMatchObject({ code: 'GROOMING_MIGRATION_REQUIRED', status: 409 });
+    expect(findOne).toHaveBeenCalledWith({ $or: [
+      { 'requestReceipt.key': { $exists: false } },
+      { pets: { $elemMatch: { reservedSitterId: { $exists: false } } } }
+    ] }, expect.objectContaining({ projection: { _id: 1 } }));
   });
   test('GRM-SEED-01-UTCID02 [A] throws when shop service catalog has not been provisioned yet', async () => {
     const conn = wrapConn({ Service: { find: () => chain([]) } });
@@ -365,15 +392,24 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     expect(() => svc.book(STAFF, {}, 'k-12345678')).toThrow();
   });
   test('CLOSE-IN-02-UTCID03 [A] rejects unsupported outcome enum or non-boolean reportsComplete in visitClosureVerificationInput', () => {
-    expect(() => visitClosureVerificationInput({ expectedVersion: 1, reason: 'r', outcome: 'UNKNOWN' })).toThrow();
+    expect(() => visitClosureVerificationInput({ expectedVersion: 1, reason: 'r', outcome: 'UNKNOWN' }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
+    expect(() => visitClosureVerificationInput({
+      expectedVersion: 1, outcome: 'SERVICE_PERFORMED',
+      actualEndedAt: '2026-11-26T09:00:00.000Z', reportsComplete: 'true'
+    })).toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
   });
   test('GRM-05-UTCID02 [A] rejects STAFF actor in listAppointments()', () => {
-    const svc = createGroomingService({ shopServices: {}, slots: {}, pricing: {}, booking: { list: jest.fn() } });
-    expect(() => svc.listAppointments(STAFF, {})).toThrow();
+    const list = jest.fn();
+    const svc = createGroomingService({ shopServices: {}, slots: {}, pricing: {}, booking: { list } });
+    expect(() => svc.listAppointments(STAFF, {})).toThrow(expect.objectContaining({ status: 403, code: 'FORBIDDEN' }));
+    expect(list).not.toHaveBeenCalled();
   });
   test('GRM-06-UTCID02 [A] rejects STAFF actor in readAppointment()', () => {
-    const svc = createGroomingService({ shopServices: {}, slots: {}, pricing: {}, booking: { read: jest.fn() } });
-    expect(() => svc.readAppointment(STAFF, APPT_ID)).toThrow();
+    const read = jest.fn();
+    const svc = createGroomingService({ shopServices: {}, slots: {}, pricing: {}, booking: { read } });
+    expect(() => svc.readAppointment(STAFF, APPT_ID)).toThrow(expect.objectContaining({ status: 403, code: 'FORBIDDEN' }));
+    expect(read).not.toHaveBeenCalled();
   });
   test('GRM-07-UTCID02 [A] rejects STAFF actor in cancelAppointment()', () => {
     const svc = createGroomingService({ shopServices: {}, slots: {}, pricing: {}, booking: { cancel: jest.fn() } });
@@ -432,8 +468,10 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
     await expect(elig.readCounterCustomer(null)).resolves.toMatchObject({ tierCode: null, discountBps: 0 });
   });
   test('SHOP-RCPT-01-UTCID02 [B] returns null when providerReference does not match any ProductOrder', async () => {
-    const receipts = createProductOrderReceipts({ connection: wrapConn({ ProductOrder: { findOne: () => chain(null) } }) });
+    const findOne = jest.fn(() => chain(null));
+    const receipts = createProductOrderReceipts({ connection: wrapConn({ ProductOrder: { findOne } }) });
     await expect(receipts.findIntent('missing-ref')).resolves.toBeNull();
+    expect(findOne).toHaveBeenCalledWith({ 'payment.providerReferences': { $eq: 'missing-ref', $type: 'string' } });
   });
 
   // SHOP-PAY-01 (createProductOrderPaymentSettler)
@@ -495,6 +533,8 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
   test('VISIT-TRACK-01-UTCID02 [A] throws 404 RESOURCE_NOT_FOUND when bookingId or visitId is malformed', async () => {
     const svc = createVisitTrackerService({ connection: wrapConn() });
     await expect(svc.read({ userId: CID, roles: ['CUSTOMER'] }, { bookingId: 'bad', visitId: VID }))
+      .rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    await expect(svc.read({ userId: CID, roles: ['CUSTOMER'] }, { bookingId: BID, visitId: 'bad' }))
       .rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
   });
   test('BKG-CANCEL-IN-01-UTCID02 [A] rejects unsupported scope or missing visitId when scope=VISIT', () => {
@@ -658,11 +698,14 @@ describe('Backend N/A/B Matrix Completion & Explicit Function Codes', () => {
   });
   test('VISIT-QUERY-01-UTCID02 [B] computes __order index against NEEDS_ACTION_REASONS', () => {
     const stages = visitReasonStages(NOW_MS);
-    expect(JSON.stringify(stages.at(-1))).toContain('$indexOfArray');
+    expect(stages.at(-1).$set.__order).toEqual({
+      $indexOfArray: [NEEDS_ACTION_REASONS, { $arrayElemAt: ['$__codes', 0] }]
+    });
   });
   test('VISIT-QUERY-02-UTCID02 [B] filters startAt and endAt by BSON date type before counting', () => {
     const stages = visitNeedsCountStages(NOW_MS);
     expect(stages[0].$match.startAt).toEqual({ $type: 'date' });
+    expect(stages[0].$match.endAt).toEqual({ $type: 'date' });
   });
   test('VISIT-QUERY-03-UTCID02 [B] filters specific visitId when query.tab=all and query.visitId is provided', () => {
     const stages = visitBoardPageStages({

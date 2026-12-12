@@ -109,3 +109,8 @@ it('R51-C221-02-UTCID02 returns null with no ratings', () => {
 it('R51-C221-02-UTCID03 handles a five-star average', () => {
   expect(roundRatingAverage(5, 1)).toBe(5);
 });
+it('R51-C221-02-UTCID04 does not present a rating for invalid aggregate inputs', () => {
+  expect(roundRatingAverage(5, -1)).toBeNull();
+  expect(roundRatingAverage(5, 1.5)).toBeNull();
+  expect(roundRatingAverage(Number.NaN, 1)).toBeNull();
+});

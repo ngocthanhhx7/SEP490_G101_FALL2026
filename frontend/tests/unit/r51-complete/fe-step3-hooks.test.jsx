@@ -25,6 +25,8 @@ describe('Frontend Step 3 Hooks', () => {
     };
     const { result } = renderHook(() => useGroomingBooking({ api, serviceId: SVC1 }));
     await waitFor(() => expect(result.current.date).toBe('2026-11-27'));
+    expect(api.options).toHaveBeenCalledTimes(1);
+    expect(api.pets).toHaveBeenCalledTimes(1);
 
     act(() => { result.current.togglePet({ id: OID1, species: 'DOG' }); });
     act(() => {
@@ -33,6 +35,8 @@ describe('Frontend Step 3 Hooks', () => {
     });
     await waitFor(() => expect(result.current.slots.status).toBe('success'));
     await waitFor(() => expect(result.current.priceReady).toBe(true));
+    expect(api.slots).toHaveBeenLastCalledWith(expect.objectContaining({ date: '2026-11-27', pets: expect.any(Array) }), expect.objectContaining({ signal: expect.anything() }));
+    expect(api.quote).toHaveBeenLastCalledWith(expect.objectContaining({ pets: expect.any(Array) }), expect.objectContaining({ signal: expect.anything() }));
 
     act(() => { result.current.chooseTime('2026-11-27T02:00:00.000Z'); });
     expect(result.current.canConfirm).toBe(true);
@@ -68,9 +72,12 @@ describe('Frontend Step 3 Hooks', () => {
     await waitFor(() => expect(result.current.slots.status).toBe('success'));
     act(() => { result.current.chooseTime('2026-11-27T02:00:00.000Z'); });
 
+    const previousCalls = api.slots.mock.calls.length;
     await act(async () => { await result.current.confirm(); });
     expect(result.current.time).toBe('');
     expect(result.current.notice).toBeTruthy();
+    await waitFor(() => expect(api.slots.mock.calls.length).toBeGreaterThan(previousCalls));
+    expect(result.current.booked).toBeFalsy();
   });
 
   // FE-GRM-UPCOMING-01

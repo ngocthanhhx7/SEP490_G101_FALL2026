@@ -94,13 +94,13 @@ test("CARE-PLAN-02-UTCID01 [N] Giữ nguyên lịch, khai báo và giá HOME khi
 // SRS: GBR-01
 test("CARE-PLAN-02-UTCID02 [A] Anonymous không được chốt kế hoạch", async () => {
   const f = fixture();
-  await expect(f.service.finalize(null, BOOKING, BODY, 'synthetic-finalize')).rejects.toMatchObject({ code: 'UNAUTHENTICATED', status: 401 });
+  await expect(f.service.finalize(null, BOOKING, BODY, 'synthetic-finalize')).rejects.toMatchObject({ name: 'AppError', code: 'UNAUTHENTICATED', status: 401, message: 'Authentication required' });
   expect(f.writes).toEqual([]);
 });
 
 // SRS: GBR-02; Permission Matrix: Customer không làm thao tác điều phối Staff
 test("CARE-PLAN-02-UTCID03 [A] Customer không được chốt kế hoạch nội bộ", async () => {
   const f = fixture();
-  await expect(f.service.finalize(CUSTOMER, BOOKING, BODY, 'synthetic-finalize')).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+  await expect(f.service.finalize(CUSTOMER, BOOKING, BODY, 'synthetic-finalize')).rejects.toMatchObject({ name: 'AppError', code: 'FORBIDDEN', status: 403, message: 'Staff required' });
   expect(f.writes).toEqual([]);
 });

@@ -51,6 +51,7 @@ describe('Frontend N/A/B Matrix Completion (2-3 UTCIDs per Function)', () => {
   test('FE-VISIT-FMT-03-UTCID02 [A] leaves 9-digit, 11-digit, and non-digit strings unformatted', () => {
     expect(formatPhone('091234567')).toBe('091234567');
     expect(formatPhone('09123456789')).toBe('09123456789');
+    expect(formatPhone('not-a-phone')).toBe('not-a-phone');
   });
   test('FE-CLOSE-FMT-01-UTCID02 [A] returns default Lịch đặt when row is null or undefined', () => {
     expect(formatBookingRef(null)).toBe('Lịch đặt');
@@ -92,6 +93,10 @@ describe('Frontend N/A/B Matrix Completion (2-3 UTCIDs per Function)', () => {
       })
     });
     await expect(api.options()).rejects.toMatchObject({ code: 'COMMAND_PENDING', status: 202 });
+    const malformed = createGroomingBookingApi({ fetchImpl: async () => ({
+      ok: true, status: 202, headers: { get: () => null }, json: async () => ({ data: {}, meta: { schemaVersion: 999 } })
+    }) });
+    await expect(malformed.options()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
   test('FE-GRM-API-02-UTCID02 [A] rejects pets list containing unsupported species', async () => {
     const api = createGroomingBookingApi({
@@ -132,12 +137,13 @@ describe('Frontend N/A/B Matrix Completion (2-3 UTCIDs per Function)', () => {
     await expect(api.withdrawalReview(OID1)).resolves.toMatchObject({ pending: true });
   });
   test('FE-EMP-API-02-UTCID02 [B] passes through pending 202 response on decideWithdrawal', async () => {
-    const api = createEmployeeSchedulingApi(pendingRes);
+    const response = await pendingRes();
+    const api = createEmployeeSchedulingApi(async () => response);
     await expect(api.decideWithdrawal(OID1, { expectedVersion: 1, decision: 'RELEASE' }, 'k-12345678'))
-      .resolves.toMatchObject({ pending: true });
+      .resolves.toBe(response);
   });
   test('FE-EMP-API-03-UTCID02 [A] rejects dispatchDetails with non-integer version', async () => {
-    const api = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version: '1' } }));
+    const api = createEmployeeSchedulingApi(async () => ({ data: { visitId: OID1, version: 1.5 } }));
     await expect(api.dispatchDetails(OID1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
   test('FE-EMP-API-04-UTCID02 [B] accepts NOT_REQUIRED handover state without requiring care payload', async () => {
@@ -169,6 +175,8 @@ describe('Frontend N/A/B Matrix Completion (2-3 UTCIDs per Function)', () => {
     const req = jest.fn(async u => u);
     await createNeedsActionApi(req).visitBoard({});
     expect(req).toHaveBeenCalledWith('/employee-scheduling/visit-board', { signal: undefined });
+    await createNeedsActionApi(req).visitBoard({ tab: '', search: '', areaCode: '', cursor: null });
+    expect(req).toHaveBeenLastCalledWith('/employee-scheduling/visit-board', { signal: undefined });
   });
   test('FE-ACTION-API-02-UTCID02 [A] rejects visitContact when returned party mismatches requested party', async () => {
     const api = createNeedsActionApi(async () => ({ data: { party: 'customer', phone: null } }));

@@ -22,9 +22,13 @@ it('PAGE-01-UTCID03 propagates a count failure', async () => {
   await expect(paginate(model({ failCount: true }), { sort: {}, page: 1, limit: 1 })).rejects.toThrow('count failed');
 });
 it('PAGE-01-UTCID04 applies collation only to the page query', async () => {
-  const source = model();
+  const source = model({ items: [{ id: '1', name: 'An' }], total: 3 });
   const query = source.find({});
+  source.calls.length = 0;
   query.collation = value => (source.calls.push(['collation', value]), query);
-  await paginate(source, { sort: { name: 1 }, collation: { locale: 'vi' }, page: 1, limit: 1 });
-  expect(source.calls).toContainEqual(['collation', { locale: 'vi' }]);
+  await expect(paginate(source, { sort: { name: 1 }, collation: { locale: 'vi' }, page: 1, limit: 1 }))
+    .resolves.toEqual({ items: [{ id: '1', name: 'An' }], page: 1, limit: 1, total: 3 });
+  expect(source.calls).toEqual([
+    ['find', {}], ['collation', { locale: 'vi' }], ['sort', { name: 1 }], ['skip', 0], ['limit', 1], ['count', {}]
+  ]);
 });

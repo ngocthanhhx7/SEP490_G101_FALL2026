@@ -287,7 +287,7 @@ describe('Frontend Transport & DTO Validators', () => {
     const res = await good.options();
     expect(res.services).toHaveLength(1);
 
-    const bad = createGroomingBookingApi({ fetchImpl: okFetch({ window: {}, services: [{}], questions: [] }) });
+    const bad = createGroomingBookingApi({ fetchImpl: okFetch({ window: { firstDate: '2026-11-26', lastDate: '2026-12-02' }, services: [{}], questions: [] }) });
     await expect(bad.options()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
 
@@ -309,12 +309,18 @@ describe('Frontend Transport & DTO Validators', () => {
   });
 
   test('FE-GRM-API-03-UTCID01 [N] slots posts date/pets with CSRF and validates slot state', async () => {
+    const fetchImpl = jest.fn(okFetch({ date: '2026-11-27', slots: [{ startAt: '2026-11-27T02:00:00.000Z', time: '09:00', state: 'AVAILABLE' }] }));
     const api = createGroomingBookingApi({
       getCsrfToken: () => 'csrf-1',
-      fetchImpl: okFetch({ date: '2026-11-27', slots: [{ startAt: '2026-11-27T02:00:00.000Z', time: '09:00', state: 'AVAILABLE' }] })
+      fetchImpl
     });
     const res = await api.slots({ date: '2026-11-27', pets: [{ petId: OID1, serviceIds: [OID2] }] });
     expect(res.slots[0].state).toBe('AVAILABLE');
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain('/grooming/slots');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ date: '2026-11-27', pets: [{ petId: OID1, serviceIds: [OID2] }] });
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('csrf-1');
 
     const bad = createGroomingBookingApi({
       getCsrfToken: () => 'csrf-1',
@@ -368,12 +374,16 @@ describe('Frontend Transport & DTO Validators', () => {
   });
 
   test('FE-GRM-API-07-UTCID01 [N] cancelAppointment posts cancel and rejects empty id', async () => {
+    const fetchImpl = jest.fn(okFetch({ ...validAppt, status: 'CANCELLED' }));
     const api = createGroomingBookingApi({
       getCsrfToken: () => 'csrf-1',
-      fetchImpl: okFetch({ ...validAppt, status: 'CANCELLED' })
+      fetchImpl
     });
     await expect(api.cancelAppointment(OID1)).resolves.toMatchObject({ status: 'CANCELLED' });
     await expect(api.cancelAppointment('')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0][0]).toContain('/grooming/appointments/' + OID1 + '/cancel');
+    expect(fetchImpl.mock.calls[0][1].method).toBe('POST');
   });
 
   // FE-EMP-API-01..07
@@ -392,10 +402,13 @@ describe('Frontend Transport & DTO Validators', () => {
       data: { visitId: OID1, version: 3, decision: 'RELEASE' }
     }));
     await expect(api.decideWithdrawal(OID1, { expectedVersion: 2, decision: 'RELEASE', reason: 'ok' }, 'k-12345678'))
-      .resolves.toMatchObject({ data: { version: 3 } });
+      .resolves.toMatchObject({ data: { version: 3, decision: 'RELEASE' } });
 
     const bad = createEmployeeSchedulingApi(async () => ({ data: { visitId: OID1, version: 2, decision: 'RELEASE' } }));
     await expect(bad.decideWithdrawal(OID1, { expectedVersion: 2, decision: 'RELEASE', reason: 'ok' }, 'k-12345678'))
+      .rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    const wrongDecision = createEmployeeSchedulingApi(async () => ({ data: { visitId: OID1, version: 3, decision: 'REJECT' } }));
+    await expect(wrongDecision.decideWithdrawal(OID1, { expectedVersion: 2, decision: 'RELEASE', reason: 'ok' }, 'k-12345678'))
       .rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
   });
 
@@ -511,7 +524,7 @@ describe('Frontend Transport & DTO Validators', () => {
       data: { visitId: OID1, state: 'STAFF_CLOSED', version: 3, reviewState: 'VERIFIED', outcome: 'NO_SERVICE' }
     }));
     await expect(api.verifyClosure(OID1, { expectedVersion: 2, outcome: 'NO_SERVICE', reason: 'r', evidenceReference: 'ev1' }, 'k-12345678'))
-      .resolves.toMatchObject({ data: { reviewState: 'VERIFIED' } });
+      .resolves.toMatchObject({ data: { reviewState: 'VERIFIED', outcome: 'NO_SERVICE', version: 3 } });
   });
 
   // FE-SHOP-PRICE-01

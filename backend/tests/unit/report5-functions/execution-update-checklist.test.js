@@ -107,21 +107,21 @@ test("EXEC-VISIT-03-UTCID02 [N] Lưu task skipped có lý do", async () => {
 // SRS: UC-44; III.14.1.2 Skip reason; GBR-16
 test("EXEC-VISIT-03-UTCID03 [A] Không cho skipped required task thiếu lý do", async () => {
   const f = fixture({ started: true }); f.input.items = [{ itemId: "feed", status: "SKIPPED", reason: " " }, { itemId: "water", status: "DONE" }];
-  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ code: 'CHECKLIST_INVALID', status: 422 });
+  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ name: 'AppError', code: 'CHECKLIST_INVALID', status: 422, message: 'CHECKLIST_INVALID' });
   expect(f.writes).toEqual([]);
 });
 
 // SRS: UC-44 Preconditions: after check-in
 test("EXEC-VISIT-03-UTCID04 [A] Chưa check-in thì không lưu checklist", async () => {
   const f = fixture(); f.input.items = done();
-  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ code: 'INVALID_STATE', status: 409 });
+  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ name: 'AppError', code: 'INVALID_STATE', status: 409, message: 'INVALID_STATE' });
   expect(f.writes).toEqual([]);
 });
 
 // SRS: III.14.1.2 and GBR-16 require all mandatory tasks before the single save.
 test("EXEC-VISIT-03-UTCID05 [A] Từ chối lưu khi thiếu task bắt buộc", async () => {
   const f = fixture({ started: true }); f.input.items = [{ itemId: 'feed', status: 'DONE' }];
-  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ code: 'CHECKLIST_INVALID', status: 422 });
+  await expect(f.service.updateChecklist(f.input)).rejects.toMatchObject({ name: 'AppError', code: 'CHECKLIST_INVALID', status: 422, message: 'CHECKLIST_INVALID' });
   expect(f.state().visits[0]).toMatchObject({ checklist: [], state: 'IN_PROGRESS', version: 0 });
   expect(f.writes).toEqual([]);
 });

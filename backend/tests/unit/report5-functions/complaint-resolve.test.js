@@ -36,6 +36,7 @@ test("COMPLAINT-03-UTCID01 [N] Staff gửi kết quả và mở thời hạn ph�
 // SRS: UC-52/53; SRS III.18.2 dòng 5430–5500; GBR-26 dòng 6605–6606.
 test("COMPLAINT-03-UTCID02 [N] Đề xuất tiền của Staff chờ Admin và chưa tác động hóa đơn", async () => {
   const f = fixture();
+  f.billing.read.mockResolvedValue({ basis: 'ISSUED', basisAmountVnd: 100000, approvedTotalVnd: 20000, billTotalVnd: 100000, paidInFull: true });
   await expect(f.service.resolve({ ...f.command, handlingNotes: 'Đã xác minh', customerResult: 'Đề xuất giảm tiền', proposal: { amountVnd: 30000, reason: 'Dịch vụ chưa đạt', evidenceRefs: ['a'.repeat(64)] } })).resolves.toMatchObject({ state: 'OPEN' });
   expect(f.record.proposal.status).toBe('PENDING'); expect(f.billing.applyAdjustment).not.toHaveBeenCalled();
 });
@@ -43,6 +44,7 @@ test("COMPLAINT-03-UTCID02 [N] Đề xuất tiền của Staff chờ Admin và c
 // SRS: UC-52/53; SRS III.18.2 dòng 5430–5500; GBR-26 dòng 6605–6606.
 test("COMPLAINT-03-UTCID03 [B] Không đề xuất vượt số tiền hóa đơn còn lại", async () => {
   const f = fixture();
+  f.billing.read.mockResolvedValue({ basis: 'ISSUED', basisAmountVnd: 100000, approvedTotalVnd: 20000, billTotalVnd: 100000, paidInFull: true });
   await expect(f.service.resolve({ ...f.command, handlingNotes: 'Đã xác minh', customerResult: 'Đề xuất giảm tiền', proposal: { amountVnd: 80001, reason: 'Dịch vụ chưa đạt', evidenceRefs: ['a'.repeat(64)] } })).rejects.toMatchObject({ code: 'REFUND_CAP_EXCEEDED', status: 422 });
 });
 

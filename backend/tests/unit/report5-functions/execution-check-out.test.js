@@ -110,36 +110,54 @@ test("EXEC-VISIT-04-UTCID01 [N] Checklist DONE và ảnh hợp lệ cho phép ch
 // SRS: UC-43 bước2; GBR-16
 test("EXEC-VISIT-04-UTCID02 [N] Task skipped có lý do vẫn checkout được", async () => {
   const f = fixture({ started: true, clock: '11:00' });
-  f.state().visits[0].checklist = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Pet không ăn' }, { itemId: 'water', status: 'DONE' }];
+  const checklist = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Pet không ăn' }, { itemId: 'water', status: 'DONE' }];
+  f.state().visits[0].checklist = copy(checklist);
   f.state().visits[0].customerNote = 'Bé đã uống nước đầy đủ.';
   expect(await f.service.checkOut(f.input)).toMatchObject({ state: 'COMPLETED' });
+  expect(f.state().visits[0]).toMatchObject({ state: 'COMPLETED', checklist, checkOutAt: at('11:00') });
 });
 
 // SRS: UC-43 Alternative Step2; GBR-16; MSG30
 test("EXEC-VISIT-04-UTCID03 [A] Required task chưa làm thì không checkout", async () => {
   const f = fixture({ started: true }); f.state().visits[0].checklist = [{ itemId: "feed", status: "DONE" }];
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ code: 'CHECKLIST_REQUIRED', status: 409 });
+  const before = copy(f.state());
+  await expect(f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' })).rejects.toMatchObject({
+    name: 'AppError', code: 'CHECKLIST_REQUIRED', status: 409, message: 'CHECKLIST_REQUIRED'
+  });
+  expect(f.state()).toEqual(before);
   expect(f.writes).toEqual([]);
 });
 
 // SRS: UC-43 bước2; GBR-16
 test("EXEC-VISIT-04-UTCID04 [A] Task skipped không có lý do thì không checkout", async () => {
   const f = fixture({ started: true }); f.state().visits[0].checklist = [{ itemId: "feed", status: "SKIPPED", reason: "" }, { itemId: "water", status: "DONE" }];
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ code: 'CHECKLIST_REQUIRED', status: 409 });
+  const before = copy(f.state());
+  await expect(f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' })).rejects.toMatchObject({
+    name: 'AppError', code: 'CHECKLIST_REQUIRED', status: 409, message: 'CHECKLIST_REQUIRED'
+  });
+  expect(f.state()).toEqual(before);
   expect(f.writes).toEqual([]);
 });
 
 // SRS: UC-43 bước3–5; GBR-16
 test("EXEC-VISIT-04-UTCID05 [A] Thiếu ảnh checkout thì không hoàn thành", async () => {
   const f = fixture({ started: true }); f.state().visits[0].checklist = done(); delete f.input.mediaId;
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 422 });
+  const before = copy(f.state());
+  await expect(f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' })).rejects.toMatchObject({
+    name: 'AppError', code: 'VALIDATION_FAILED', status: 422, message: 'VALIDATION_FAILED'
+  });
+  expect(f.state()).toEqual(before);
   expect(f.writes).toEqual([]);
 });
 
 // SRS: UC-43 Preconditions
 test("EXEC-VISIT-04-UTCID06 [A] Chưa check-in thì không checkout", async () => {
   const f = fixture();
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ code: 'INVALID_STATE', status: 409 });
+  const before = copy(f.state());
+  await expect(f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' })).rejects.toMatchObject({
+    name: 'AppError', code: 'INVALID_STATE', status: 409, message: 'INVALID_STATE'
+  });
+  expect(f.state()).toEqual(before);
   expect(f.writes).toEqual([]);
 });
 
@@ -254,4 +272,33 @@ test('ST3-31 trims and persists customerNote atomically when provided on check-o
     version: 1
   });
   expect(f.state().visits[0].customerNote).toBe('Bé đã ăn hết khẩu phần.');
+});
+
+// Original workbook rows M047:47-49; R3 UC-43 and GBR-16.
+test.each([
+  ['EXEC-VISIT-04-SRS2243-NOTE-0', undefined],
+  ['EXEC-VISIT-04-SRS2243-NOTE-1', '   ']
+])('%s rejects missing customer note without writing checkout', async (_, customerNote) => {
+  const f = fixture({ started: true, clock: '11:00' });
+  Object.assign(f.state().visits[0], { checklist: done(), checklistFinalizedAt: at('10:45') });
+  const before = copy(f.state());
+  await expect(f.service.checkOut({ ...f.input, customerNote })).rejects.toMatchObject({
+    status: 422, code: 'VALIDATION_FAILED'
+  });
+  expect(f.state()).toEqual(before);
+  expect(f.state().visits[0].state).toBe('IN_PROGRESS');
+  expect(f.writes).toEqual([]);
+});
+test('EXEC-VISIT-04-SRS2243-DOUBLE records checkout once for the same command', async () => {
+  const f = fixture({ started: true, clock: '11:00' });
+  Object.assign(f.state().visits[0], { checklist: done(), checklistFinalizedAt: at('10:45') });
+  const input = { ...f.input, customerNote: 'Pet is well.' };
+  const first = await f.service.checkOut(input);
+  expect(first).toMatchObject({ state: 'COMPLETED', version: 1 });
+  const state = copy(f.state());
+  const writes = [...f.writes];
+  expect(await f.service.checkOut(input)).toEqual(first);
+  expect(f.state()).toEqual(state);
+  expect(f.writes).toEqual(writes);
+  expect(f.state().commands).toHaveLength(1);
 });
