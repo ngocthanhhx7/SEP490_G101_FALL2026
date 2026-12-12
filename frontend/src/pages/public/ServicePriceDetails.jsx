@@ -1,6 +1,7 @@
 import { Info, MapPin } from 'lucide-react';
 import { PwcServiceIcon } from '../../components/ui/PwcServiceIcon.jsx';
 import { formatVnd } from '../../utils/product-format.js';
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
 
 const speciesNames = { DOG: 'Chó', CAT: 'Mèo' };
 const groupNames = { WEIGHT: 'Cân nặng', COAT_SKIN: 'Lông và da', BEHAVIOUR_HEALTH: 'Hành vi và sức khỏe' };
@@ -77,9 +78,7 @@ function VisitRates({ pricing }) {
   const traits = pricing.rules.filter(rule => rule.when.traitCode);
   const groups = [...new Set(traits.map(rule => rule.group))];
   const incrementalCombo = pricing.comboPerVisitBps > 0 && pricing.comboPerVisitBps < pricing.comboMaxBps;
-  const comboHeading = pricing.comboPerVisitBps > 0 && pricing.comboPerVisitBps >= pricing.comboMaxBps
-    ? 'Ưu đãi đặt lịch'
-    : 'Giảm giá nhiều buổi';
+  const comboHeading = comboDiscountLabel({ comboPerVisitBps: pricing.comboPerVisitBps, comboMaxBps: pricing.comboMaxBps });
   return <>
     <div className="pwc-detail-price-group pwc-price-card">
       <GroupHeading icon="surcharge-weight">Phụ phí theo cân nặng</GroupHeading>

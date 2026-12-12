@@ -1,8 +1,14 @@
 // UC25-only calendar variant. Shared calendar source and consumers stay unchanged.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { timelineMinute } from './UC25CalendarTimeline.jsx';
 import { UC25WeekCalendar } from './UC25WeekCalendar.jsx';
-import { formatBookingDateTime, parseBookingDateTime } from '../../utils/calendar-date.js';
+import { addCalendarDays, formatBookingDateTime, mondayOf, parseBookingDateTime } from '../../utils/calendar-date.js';
+
+const MOBILE_DAY_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+function formatMobileDate(day) {
+  return day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : '';
+}
 
 export function UC25BookingDateTime({ label, value, onChange, today, minimum, name, disabled, readOnly, compact = false, visits, activeVisit = 0, durationMinutes, markedDays, error = '', errorId, onPickVisit, onEditVisit, onRemoveVisit, canPickVisit, directEntry }) {
   const [visible, setVisible] = useState(!compact);
@@ -10,14 +16,33 @@ export function UC25BookingDateTime({ label, value, onChange, today, minimum, na
   const [manualDraft, setManualDraft] = useState(null);
   const [manualTouched, setManualTouched] = useState(false);
   const [savedDay = '', time = ''] = value.split('T');
-  const day = draftDay || savedDay;
+  const minDay = minimum.slice(0, 10);
+  const defaultMobileDay = savedDay || (today >= minDay ? today : minDay);
+  const day = draftDay || savedDay || (compact ? defaultMobileDay : '');
+  const slotStepMinutes = durationMinutes > 0 && durationMinutes <= 20 ? 15 : 30;
   const selectedEnd = time && durationMinutes > 0 ? timelineMinute(time) + durationMinutes : null;
   const endLabel = selectedEnd === null ? '' : '–' + [Math.floor(selectedEnd / 60) % 24, selectedEnd % 60]
     .map(part => String(part).padStart(2, '0')).join(':') + (selectedEnd >= 1440 ? ' (+1 ngày)' : '');
+
+  const mobileWeekStart = mondayOf(day || today);
+  const mobileWeekDays = useMemo(
+    () => MOBILE_DAY_NAMES.map((shortName, index) => ({ shortName, day: addCalendarDays(mobileWeekStart, index) })),
+    [mobileWeekStart]
+  );
+  const mobileQuickSlots = useMemo(() => {
+    const slots = [];
+    for (let minute = 7 * 60; minute <= 21 * 60 + 30; minute += slotStepMinutes) {
+      const hour = String(Math.floor(minute / 60)).padStart(2, '0');
+      const mins = String(minute % 60).padStart(2, '0');
+      slots.push(`${hour}:${mins}`);
+    }
+    return slots;
+  }, [slotStepMinutes]);
+
   function changeNative(event) {
-    const value = event.target.value;
-    if (value && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return;
-    onChange(value);
+    const nextValue = event.target.value;
+    if (nextValue && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(nextValue)) return;
+    onChange(nextValue);
     setDraftDay('');
   }
   const manualValue = manualDraft !== null && !value ? manualDraft : formatBookingDateTime(value);
@@ -33,21 +58,76 @@ export function UC25BookingDateTime({ label, value, onChange, today, minimum, na
         setDraftDay('');
         onChange(next);
       }} /> :
-    <input type="datetime-local" name={name} required={compact} readOnly={readOnly} disabled={disabled}
+    <input type="datetime-local" name={name} required={compact && !value} readOnly={readOnly} disabled={disabled}
       value={value} aria-invalid={Boolean(error)} aria-describedby={error && errorId ? errorId : undefined}
       onChange={changeNative} />}
     {invalidManual && <span id={`${errorId || 'booking-date'}-format`} className="booking-error" role="alert">Nhập ngày giờ hợp lệ theo dd/mm/yyyy hh:mm, ví dụ 03/12/2026 21:00.</span>}
   </label>;
+
+  const pickSlotValue = (selectedDate, selectedTime) => {
+    setManualDraft(null);
+    setManualTouched(false);
+    (onPickVisit ?? onChange)(`${selectedDate}T${selectedTime}`);
+    setDraftDay('');
+  };
+
   return <div className="pwc-booking-daytime uc25-booking-calendar"
     style={durationMinutes > 0 ? {
-      '--uc25-desktop-hour': Math.max(50, Math.ceil(1440 / durationMinutes)) + 'px',
+      '--uc25-desktop-hour': Math.max(slotStepMinutes === 15 ? 88 : 54, Math.ceil(1440 / durationMinutes)) + 'px',
       '--uc25-mobile-hour': Math.max(88, Math.ceil(2640 / durationMinutes)) + 'px'
     } : undefined}>
     {error && <p id={errorId} data-uc25-error="schedule" tabIndex={-1} className="booking-error pwc-booking-daytime__error uc25-calendar-validation" role="alert">{error}</p>}
+    {compact && !readOnly && !visible && (
+      <div className="pwc-calendar-mobile-slots" aria-label="Chọn nhanh ngày và giờ chăm sóc">
+        <div className="pwc-week-calendar__toolbar">
+          <strong>Ngày {formatMobileDate(day)}</strong>
+          <div className="pwc-week-calendar__navigation">
+            <button type="button" onClick={() => setDraftDay(today >= minDay ? today : minDay)} disabled={day === (today >= minDay ? today : minDay)}>Hôm nay</button>
+            <button type="button" onClick={() => setDraftDay(addCalendarDays(mobileWeekStart, -7))} disabled={addCalendarDays(mobileWeekStart, -1) < minDay}>Tuần trước</button>
+            <button type="button" onClick={() => setDraftDay(addCalendarDays(mobileWeekStart, 7))}>Tuần sau</button>
+          </div>
+        </div>
+        <div className="pwc-calendar-mobile-days" role="group" aria-label="Chọn ngày trong tuần">
+          {mobileWeekDays.map(item => (
+            <button
+              key={item.day}
+              type="button"
+              disabled={disabled || item.day < minDay}
+              aria-pressed={day === item.day}
+              onClick={() => setDraftDay(item.day)}
+            >
+              <span>{item.shortName}</span>
+              <time dateTime={item.day}>{Number(item.day.slice(-2))}</time>
+            </button>
+          ))}
+        </div>
+        <div className="pwc-calendar-mobile-grid" role="group" aria-label={`Chọn khung giờ ngày ${formatMobileDate(day)}`}>
+          {mobileQuickSlots.map(slotTime => {
+            const isoSlot = `${day}T${slotTime}`;
+            const selectedHere = value === isoSlot;
+            const enabled = !disabled && isoSlot >= minimum && (!canPickVisit || canPickVisit(isoSlot));
+            return (
+              <button
+                key={slotTime}
+                type="button"
+                disabled={!enabled && !selectedHere}
+                aria-pressed={selectedHere}
+                onClick={() => pickSlotValue(day, slotTime)}
+              >
+                {slotTime}
+              </button>
+            );
+          })}
+        </div>
+        <p className="pwc-calendar-availability-note">
+          Khung giờ mở chỉ phản ánh thời gian đặt hợp lệ; hệ thống xác minh và sắp xếp người chăm sóc ở bước tiếp theo.
+        </p>
+      </div>
+    )}
     {compact && !readOnly && <button type="button" className="pwc-button pwc-button-secondary" aria-expanded={visible}
       disabled={disabled} onClick={() => setVisible(open => !open)}>{visible ? 'Ẩn lịch tuần' : 'Mở lịch tuần'}</button>}
-    {visible && !readOnly && <>
-      <UC25WeekCalendar value={day} today={today} min={minimum.slice(0, 10)} markedDays={markedDays} monthOverview={!compact}
+    {(!compact || visible) && !readOnly && <>
+      <UC25WeekCalendar value={day} today={today} min={minDay} markedDays={markedDays} monthOverview={!compact}
         onChange={selectedDay => {
           setManualDraft(null);
           setManualTouched(false);
@@ -56,14 +136,15 @@ export function UC25BookingDateTime({ label, value, onChange, today, minimum, na
           if (time && !onPickVisit) onChange(`${selectedDay}T${time}` >= minimum ? `${selectedDay}T${time}` : '');
         }}
         legend={<div className="pwc-booking-legend" aria-label="Chú thích lịch">
-          <span data-kind="open">Có thể chọn giờ</span><span data-kind="disabled">Không thể chọn</span>
+          <span data-kind="open">Có thể chọn (chưa xác minh người chăm sóc)</span>
+          <span data-kind="disabled">Không thể đặt (quá hạn / trùng lịch)</span>
           <span data-kind="selected">Buổi đang chỉnh</span>
-          {visits?.length > 1 && <span data-kind="other">Buổi khác</span>}
+          {visits?.length > 1 && <span data-kind="other">Buổi khác trong lịch</span>}
         </div>}
         timeline={{
-          label: 'Chọn giờ trên lịch', initiallyAt: time, selectedAt: value,
+          label: 'Chọn giờ trên lịch', initiallyAt: time, selectedAt: value, slotStepMinutes,
           canPick: (date, hour) => !disabled && `${date}T${hour}` >= minimum && (!canPickVisit || canPickVisit(`${date}T${hour}`)),
-          onPick: (date, hour) => { setManualDraft(null); setManualTouched(false); (onPickVisit ?? onChange)(`${date}T${hour}`); setDraftDay(''); },
+          onPick: pickSlotValue,
           eventsFor: date => (visits ?? [value]).flatMap((visit, index) => {
             if (!visit) return [];
             const hour = visit.slice(11);
@@ -82,6 +163,9 @@ export function UC25BookingDateTime({ label, value, onChange, today, minimum, na
               ...(onRemoveVisit && !disabled ? { onRemove: () => onRemoveVisit(index) } : {}) }];
           })
         }} />
+      <p className="pwc-calendar-availability-note">
+        Khung giờ trống cho phép đặt theo thời gian hợp lệ; khả năng phục vụ thực tế của người chăm sóc được kiểm tra sau khi xác nhận lịch.
+      </p>
       <p className="pwc-calendar-time-caption">{savedDay && time
         ? `Đã chọn ${time}${endLabel} ngày ${savedDay.slice(8)}/${savedDay.slice(5, 7)}`
         : 'Chọn một ô giờ trên lịch.'}</p>
@@ -98,7 +182,17 @@ export function UC25BookingDateTime({ label, value, onChange, today, minimum, na
           }} />
       </label>}
     </>}
-    {compact || readOnly ? directField : <details className="pwc-booking-daytime__direct">
+    {compact || readOnly ? (
+      <>
+        {!readOnly && directEntry && (
+          <details className="pwc-booking-daytime__direct">
+            <summary>Nhập ngày giờ trực tiếp</summary>
+            {directEntry}
+          </details>
+        )}
+        {readOnly && directField}
+      </>
+    ) : <details className="pwc-booking-daytime__direct">
       <summary>Nhập ngày giờ trực tiếp</summary>
       {directEntry ?? directField}
     </details>}

@@ -47,10 +47,11 @@
 
 .customer-booking-detail.customer-booking-detail > h1 {
   margin: 0 0 var(--pwc-space-2);
-  font-family: var(--pwc-font-display);
-  font-size: clamp(1.75rem, 3.2vw, 2.35rem);
-  font-weight: 400;
+  font-family: var(--pwc-font-body);
+  font-size: clamp(1.6rem, 2.8vw, 2.15rem);
+  font-weight: 800;
   line-height: 1.2;
+  letter-spacing: -0.02em;
   color: var(--bd-ink-strong);
 }
 
@@ -146,9 +147,44 @@
   margin: 0 0 var(--pwc-space-4);
 }
 
-.booking-details__terms { grid-area: terms; }
+.booking-details__left-col {
+  grid-area: terms;
+  display: grid;
+  gap: var(--pwc-space-6);
+  min-width: 0;
+}
+
+.booking-details__terms { min-width: 0; }
+.booking-details__management { min-width: 0; }
 .booking-details__payment { grid-area: payment; }
 .booking-details__visits { grid-area: visits; }
+
+.booking-details__cancelled-progress {
+  background: var(--pwc-status-ended-surface, #f5e9ec);
+  border: 1px solid #dfbec7;
+  border-radius: 12px;
+  color: var(--pwc-status-ended-ink, #714650);
+  padding: 0.85rem 1rem;
+}
+
+.booking-details__cancelled-progress p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+
+.booking-details__waiting-notice {
+  margin: 0.65rem 0 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #f0dfaa;
+  background: #fffbeb;
+  color: #6b4500;
+  font-size: 0.875rem;
+}
+
+.booking-details__maps-button {
+  margin-top: 0.25rem;
+}
 
 .booking-details__visits-header {
   align-items: center;
@@ -363,7 +399,8 @@
 }
 
 .booking-details__maps-link {
-  margin-block: -0.15rem;
+  align-self: flex-start;
+  margin-top: 0.25rem;
 }
 
 .booking-details__visit-location {

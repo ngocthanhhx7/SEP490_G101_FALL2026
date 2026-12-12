@@ -27,7 +27,7 @@ test('UC49 renders saved visit prices and discounts separately with exact origin
   expect(within(screen.getByRole('region', { name: 'Lịch chăm sóc đã đặt' })).getByText(/165\.000/)).toBeVisible();
   expect(row('Giá cơ bản')).toHaveTextContent('150.000');
   expect(row('Phụ phí thú cưng')).toHaveTextContent('15.000');
-  expect(row('Giảm nhiều buổi (1%)')).toHaveTextContent('− 1.500');
+  expect(row('Ưu đãi đặt lịch (1%)')).toHaveTextContent('− 1.500');
   expect(row('Ưu đãi hạng Silver (3%)')).toHaveTextContent('− 4.905');
   expect(row('Tổng thanh toán')).toHaveTextContent('158.595');
   expect(screen.getByRole('button', { name: 'Thanh toán qua payOS' })).toBeEnabled();

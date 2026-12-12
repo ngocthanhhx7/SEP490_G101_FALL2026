@@ -271,6 +271,45 @@ fieldset.grooming-steps {
   padding: 0;
 }
 
+.grooming-care-note {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: var(--pwc-space-3);
+}
+
+.grooming-care-note span {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--gb-ink-strong);
+}
+
+.grooming-care-note textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--pwc-radius-control);
+  border: 1.5px solid var(--gb-input-border);
+  background: var(--pwc-surface);
+  color: var(--gb-ink-strong);
+  font: inherit;
+  font-size: 0.92rem;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.grooming-care-note textarea:focus-visible {
+  outline: var(--pwc-focus-width) solid var(--pwc-focus);
+  outline-offset: 2px;
+}
+
+.grooming-pet-care-note {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--pwc-ink-muted);
+  font-weight: 600;
+}
+
 .grooming-required {
   color: var(--pwc-error);
 }

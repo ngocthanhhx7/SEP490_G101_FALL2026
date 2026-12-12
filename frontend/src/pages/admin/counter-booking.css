@@ -305,7 +305,23 @@
   color: var(--pwc-ink, #3f2a6b);
   font-weight: 700;
   font-size: .875rem;
+  min-height: var(--pwc-target, 44px);
   max-width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-color: #fff;
+}
+.counter-booking-page select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
+}
+.counter-booking-page select::-ms-expand,
+.cb-select-wrap select::-ms-expand,
+.cb-cart-line-detail select::-ms-expand {
+  display: none;
 }
 .cb-cart-remove {
   position: absolute;
@@ -348,6 +364,32 @@
 .cb-cart-line-detail input[type="number"] { width: 76px; }
 .cb-visit-datetime-inputs { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .cb-cart-empty { border: 1px dashed #d6cddc; text-align: center; padding: 1.5rem .75rem; color: var(--cb-muted); border-radius: .75rem; font-size: .9rem; }
+.cb-care-note {
+  display: grid;
+  gap: .4rem;
+  margin-top: 1rem;
+}
+.cb-care-note label {
+  font-size: .85rem;
+  font-weight: 800;
+  color: var(--cb-dark);
+}
+.cb-care-note textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  border: 1px solid var(--cb-line);
+  border-radius: .65rem;
+  padding: .6rem .8rem;
+  font: inherit;
+  font-size: .875rem;
+  color: var(--cb-dark);
+  background: #fff;
+  resize: vertical;
+}
+.cb-care-note textarea:focus-visible {
+  outline: var(--pwc-focus-width, 3px) solid var(--pwc-focus, #3f2a6b);
+  outline-offset: 2px;
+}
 .cb-pickup { margin: 1rem 0 0; padding: 0; border: 0; min-width: 0; }
 .cb-pickup legend { padding: 0 0 .5rem; font-size: .95rem; font-weight: 800; }
 .cb-pickup-modes { display: grid; gap: .5rem; }
