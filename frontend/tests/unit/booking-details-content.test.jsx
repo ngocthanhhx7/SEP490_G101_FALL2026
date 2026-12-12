@@ -305,7 +305,7 @@ describe('BookingDetailsContent R3 alignment and UI feedback (UC-27)', () => {
     expect(addressCell).toHaveTextContent('28 Thái Hà, Đống Đa, Hà Nội (Đống Đa)');
     const links = within(addressCell).getAllByRole('link', { name: 'Chỉ đường bằng Google Maps' });
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveClass('booking-details__action-link');
+    expect(links[0]).toHaveClass('pwc-button', 'pwc-button--secondary');
     expect(links[0]).toHaveAttribute('href', 'https://www.google.com/maps/dir/?api=1&destination=28+Th%C3%A1i+H%C3%A0%2C+%C4%90%E1%BB%91ng+%C4%90a%2C+H%C3%A0+N%E1%BB%99i');
     expect(links[0]).toHaveAttribute('target', '_blank');
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer');

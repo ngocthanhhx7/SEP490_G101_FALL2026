@@ -62,6 +62,7 @@
 .workspace-table-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px 0; }
 .workspace-table-toolbar > :first-child { flex: 1; min-width: min(240px, 100%); }
 .workspace-table-toolbar .pwc-field { min-width: 160px; }
+.workspace-table-toolbar--sitter > .pwc-field:nth-child(-n + 2) { flex: 0 1 160px; min-width: min(160px, 100%); max-width: 160px; }
 .workspace-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; color: #667080; font-size: 13px; }
 .workspace-pagination > div { display: flex; gap: 8px; }
 .workspace-status { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 4px; background: #f0edf5; color: #63557b; font-size: 12px; font-weight: 800; white-space: nowrap; }
