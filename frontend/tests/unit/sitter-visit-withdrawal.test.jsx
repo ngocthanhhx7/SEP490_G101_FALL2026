@@ -8,7 +8,11 @@ beforeAll(() => {
   window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 });
-afterEach(cleanup);
+beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-11T10:00:00Z')));
+afterEach(() => {
+  cleanup();
+  jest.restoreAllMocks();
+});
 
 const visitId = 'a'.repeat(24);
 const startAt = '2026-12-11T23:30:00Z';
@@ -40,7 +44,9 @@ async function withdrawFromDetail(mode, reviewRequired = true) {
     </Routes>
   </MemoryRouter>);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Rút khỏi buổi' }));
+  const withdrawButton = await screen.findByRole('button', { name: 'Rút khỏi buổi' });
+  expect(withdrawButton).toBeEnabled();
+  fireEvent.click(withdrawButton);
   const dialog = within(screen.getByRole('dialog'));
   fireEvent.change(await dialog.findByRole('combobox', { name: /Lý do/ }), { target: { value: 'SCHEDULE_CONFLICT' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Gửi cho nhân viên' }));
