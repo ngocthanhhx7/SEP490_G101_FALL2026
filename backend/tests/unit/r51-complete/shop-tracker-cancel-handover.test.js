@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { Types } from 'mongoose';
+import { groomingUnpaidAmountVnd } from '../../../src/services/grooming/grooming-unpaid.service.js';
 import { createProductCustomerPriceService } from '../../../src/services/product-sales/product-customer-price.service.js';
 import { createProductOrderExpiryService } from '../../../src/services/product-sales/product-order-management.service.js';
 import { createProductPricingEligibility } from '../../../src/services/product-sales/product-pricing-eligibility.service.js';
@@ -181,7 +182,27 @@ describe('Product Pricing, Expiry & Receipts (SHOP-CUST-PRICE-01, SHOP-MGMT-09, 
     expect(await buildEligHarness({ refusals: 3 }).requiresPrepayment(CID)).toBe(true);
   });
 
-  test('SHOP-ELIG-03-UTCID01 [N] readDiscountHold returns PREPAID_ONLY, OVERDUE, or null', async () => {
+  test('SHOP-ELIG-03-UTCID01 blocks the discount for a handed-back appointment with 60000 VND due', async () => {
+    const row = { handedBackAt: NOW, status: 'NOT_PAID', pricing: { totalVnd: 100000 }, payment: { amountVnd: 40000 } };
+    expect(groomingUnpaidAmountVnd(row)).toBe(60000);
+    const eligibility = buildEligHarness({ grooming: [row], refusals: 0, overdue: null });
+    await expect(eligibility.readDiscountHold(CID)).resolves.toBe('OVERDUE');
+    await expect(eligibility.read(CID, { includeReason: true })).resolves.toMatchObject({
+      tierCode: 'SILVER', discountBps: 0, discountBlockedReason: 'OVERDUE'
+    });
+  });
+
+  test('SHOP-ELIG-03-UTCID02 keeps SILVER tier but suppresses its 500 bps discount for the same debt', async () => {
+    const row = { handedBackAt: NOW, status: 'NOT_PAID', pricing: { totalVnd: 100000 }, payment: { amountVnd: 40000 } };
+    expect(groomingUnpaidAmountVnd(row)).toBe(60000);
+    await expect(buildEligHarness({ grooming: [row] }).readDiscountHold(CID)).resolves.toBe('OVERDUE');
+    await expect(buildEligHarness({ grooming: [row] }).read(CID, { includeReason: true })).resolves.toMatchObject({
+      tierCode: 'SILVER', discountBps: 0, discountBlockedReason: 'OVERDUE', prepaidOnly: false
+    });
+    await expect(buildEligHarness().read(CID)).resolves.toMatchObject({ tierCode: 'SILVER', discountBps: 500 });
+  });
+
+  test('Discount hold distinguishes excessive refusals from an overdue booking', async () => {
     expect(await buildEligHarness({ refusals: 3 }).readDiscountHold(CID)).toBe('PREPAID_ONLY');
     expect(await buildEligHarness({ overdue: { _id: 1 } }).readDiscountHold(CID)).toBe('OVERDUE');
     expect(await buildEligHarness().readDiscountHold(CID)).toBeNull();

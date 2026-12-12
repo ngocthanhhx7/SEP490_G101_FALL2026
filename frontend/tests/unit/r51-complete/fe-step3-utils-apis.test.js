@@ -407,6 +407,10 @@ describe('Frontend Transport & DTO Validators', () => {
     await expect(bad.dispatchDetails(OID1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
     const positive = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version: 1 } }));
     await expect(positive.dispatchDetails(OID1)).resolves.toMatchObject({ data: { version: 1 } });
+    for (const version of [-1, 1.5]) {
+      const invalid = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version } }));
+      await expect(invalid.dispatchDetails(OID1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    }
   });
   test.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])('PWC-UT-022 dispatchDetails rejects invalid version %p', async version => {
     const api = createEmployeeSchedulingApi(async () => ({ data: { id: OID1, version } }));
