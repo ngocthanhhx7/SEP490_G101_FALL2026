@@ -133,6 +133,14 @@ async function startApp({ hotline, counterBooking = false } = {}) {
         qrCode: `00020101021238570010A000000727012700069704220113${orderCode}5406${amount}6304ABCD`
       };
     },
+    async getPaymentLink(orderCode) {
+      const link = payosLinkRequests.find(row => row.orderCode === orderCode);
+      return { orderCode, amount: link.amount, amountPaid: 0, providerStatus: 'PENDING', paymentLinkId: `plink-${orderCode}` };
+    },
+    async cancelPaymentLink(orderCode) {
+      const link = payosLinkRequests.find(row => row.orderCode === orderCode);
+      return { orderCode, amount: link.amount, amountPaid: 0, providerStatus: 'CANCELLED', paymentLinkId: `plink-${orderCode}` };
+    },
     async verifyWebhook(body) {
       if (!body || typeof body.data !== 'object') throw new Error('Invalid synthetic payOS signature');
       return body.data;
@@ -1007,6 +1015,25 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
     transactionDateTime: new Date(currentNow).toISOString()
   } });
 
+  test('IT-FE22-UC60-19: Staff cancels a pending VietQR with version and CSRF; Customer is forbidden', async () => {
+    const ctx = await seedCheckedInAppointment({ counterPrepaid: true });
+    const ready = await readyUc60(ctx);
+    const qr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
+      .set('Idempotency-Key', 'uc60-cancel-tip-only').send({ expectedVersion: ready.version, amountVnd: 0, tipVnd: 50000 }).expect(200)).body.data;
+    const summary = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    const path = `/staff/appointments/${ctx.id}/payments/vietqr/cancel`;
+    await call('post', path, 'CUSTOMER').send({ expectedVersion: summary.version }).expect(403);
+    await call('post', path, 'STAFF', false).send({ expectedVersion: summary.version }).expect(403);
+    await call('post', path, 'STAFF').send({}).expect(422);
+    await call('post', path, 'STAFF').send({ expectedVersion: summary.version }).expect(200);
+    const intent = await db.collection('paymentintents').findOne({ _id: new mongoose.Types.ObjectId(qr.intentId) });
+    expect(intent).toMatchObject({ state: 'CANCELLED', cancelReason: 'STAFF_CANCELLED' });
+    const after = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
+    expect(after.hasPendingVietQr).toBe(false);
+    await call('post', `/staff/appointments/${ctx.id}/hand-back-complete`, 'STAFF')
+      .send({ expectedVersion: after.version, handedBackPetIds: [String(ctx.doc.pets[0]._id)] }).expect(200);
+  });
+
   test.each(['CASH', 'VIETQR'])('IT-FE22-UC60-13: counter prepaid without surcharge collects only tip via %s and then closes', async method => {
     const ctx = await seedCheckedInAppointment({ counterPrepaid: true });
     const summary = await readyUc60(ctx);
@@ -1381,9 +1408,10 @@ describe('UC-60 Hand Back Pet and Take Payment (R3 22.2.2, GBR-11, GBR-40, GBR-5
 
     // IT-FE22-UC60-05 (b): Create QR succeeds, then payOS returns failed transaction webhook (code '01') -> MSG32 & permits retry!
     payosCreateFailure = false;
+    const afterCreateFailure = (await call('get', `/staff/appointments/${ctx.id}/hand-back-summary`, 'STAFF').expect(200)).body.data;
     const firstQr = (await call('post', `/staff/appointments/${ctx.id}/payments/vietqr`, 'STAFF')
       .set('Idempotency-Key', 'uc60-qr-attempt-1')
-      .send({ expectedVersion: 3, tipVnd: 15000 })
+      .send({ expectedVersion: afterCreateFailure.version, tipVnd: 15000 })
       .expect(200)).body.data;
     expect(firstQr.state).toBe('PENDING');
     expect(firstQr.amountVnd).toBe(expectedBill + 15000);

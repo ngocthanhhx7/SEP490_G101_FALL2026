@@ -281,6 +281,15 @@ export function groomingVietQrPaymentInput(body) {
   return { expectedVersion, amountVnd, tipVnd };
 }
 
+export function groomingVietQrCancelInput(body) {
+  assertObject(body, 'Invalid VietQR cancellation request body');
+  assertAllowedKeys(body, ['expectedVersion'], 'Invalid VietQR cancellation request body');
+  if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
+    invalid('Invalid expectedVersion', { field: 'expectedVersion' });
+  }
+  return { expectedVersion: body.expectedVersion };
+}
+
 export function groomingPetHandBackInput(body) {
   const value = body === undefined || body === null ? {} : body;
   assertObject(value, 'Invalid pet hand-back request body');

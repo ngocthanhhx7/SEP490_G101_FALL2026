@@ -93,3 +93,39 @@ summary, billing and operational reports read the collection history. New tips
 omit `sitterId`, while the optional BSON ObjectId field and its index remain for
 old records. An old intent's `tipSitterId` is preserved as `tips[].sitterId` on
 settlement; public hand-back tip DTOs expose neither recipient ID nor name.
+
+UC-60 reserves the provider reference in a committed `paymentintents` transaction
+before calling payOS (`PENDING`, `linkState: CREATING`, `linkRequestedAt`). Successful
+links become `READY`; provider failures retain a cancelled `PROVIDER_LINK_FAILED`
+intent so a late transfer can still be reconciled and refunded. Replaying a key
+while its link is being created returns `409 COMMAND_PENDING` without another
+provider request. The summary exposes `activeVietQr.linkState`; an unexpired
+`CREATING` intent also sets `hasPendingVietQr`.
+
+`POST /staff/appointments/:id/payments/vietqr/cancel` requires Staff/Admin, CSRF and
+`expectedVersion`. The service checks payOS before cancelling: paid links return
+409; unavailable provider evidence returns MSG32 and leaves the intent pending.
+Confirmed cancellation records `CANCELLED / STAFF_CANCELLED`; an unpublished
+`CREATING` intent is only treated as absent after the shared 60-second recovery
+window with no in-process creation attempt running (otherwise `409 COMMAND_PENDING`).
+Late money is fully refunded once through
+the existing reconciliation keys. The Staff panel refreshes after a failed create
+or successful cancellation, refreshes on expiry with bounded retries, and permits
+closing once the client countdown reaches zero; closing still cancels pending
+intents on the server in its transaction.
+
+Cash and VietQR settlement share one legacy-ledger adapter. Missing or empty
+`shopPayments` / `tips` preserve the old service payment, tip, timestamp and known
+provider reference before appending a new collection. Counter legacy receipts
+retain only the shop-paid amount after prepayment. A missing bank reference is
+recovered only from a matching verified grooming payment and order code; an
+unresolved reference is left absent rather than guessed. If a legacy VietQR
+appointment lacks both `payment.payosOrderCode` and a direct bank reference while
+holding a `VERIFIED` `PAYOS` row in `payments`, only the operational report's
+`payments` tab (`operational-report-sources.js`) may display both the old
+`payments` row and the materialized `shopPayments` row; appointment debt,
+receipts (`billing-documents`), and actual collected money stay accurate. We do
+not guess-match missing references because a wrong match could hide a distinct
+real transfer. Use the read-only `backend/scripts/database/audit-grooming-legacy-vietqr-links.js --read-only-ack`
+script to check whether any such legacy rows exist. No migration, collection,
+index or raw storage validator change is needed for these fields.

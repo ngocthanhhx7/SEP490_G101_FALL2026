@@ -202,3 +202,5 @@ node --env-file-if-exists=.env scripts/database/backfill-employee-codes.js
 # Áp dụng ghi dữ liệu
 node --env-file-if-exists=.env scripts/database/backfill-employee-codes.js --apply
 ```
+
+`audit-grooming-legacy-vietqr-links.js` is a read-only diagnostic for UC-60 legacy grooming VietQR appointments (`shopPayments` missing or `[]`, `payment.method === 'VIETQR'`, no `payment.payosOrderCode`) that still have a non-counter `VERIFIED` `PAYOS` row in `payments` unlinked by order code or intent. It requires `--read-only-ack`, disables `autoCreate`/`autoIndex`, performs only `find` queries, and prints only `{ at, readOnly, count, codes }` with no customer PII. Run with `node --env-file-if-exists=.env scripts/database/audit-grooming-legacy-vietqr-links.js --read-only-ack` (or pass `--mongo-uri=... --db=...`).

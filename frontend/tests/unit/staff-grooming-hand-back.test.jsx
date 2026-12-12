@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { jest, test, expect } from '@jest/globals';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, jest, test, expect } from '@jest/globals';
 import { StaffGroomingHandBackPanel } from '../../src/pages/staff/StaffGroomingHandBackPanel.jsx';
+import { createGroomingStaffApi } from '../../src/services/grooming-staff-api.js';
 
 jest.mock('qrcode', () => ({
   __esModule: true,
@@ -17,6 +18,180 @@ function expectDescribedBy(control, description) {
   expect(description.id).not.toBe('');
   expect((control.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toContain(description.id);
 }
+
+describe('UC-60 Leader review: QR lifecycle', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-12T03:00:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  function pendingSummary(overrides = {}) {
+    return buildSummary({
+      allPetsHandedBack: true, canCompleteHandBack: true, canHandBackUnpaid: true,
+      hasPendingVietQr: true,
+      activeVietQr: {
+        intentId: 'intent-review', state: 'PENDING', linkState: 'READY',
+        amountVnd: 130000, billAmountVnd: 130000, tipVnd: 0,
+        qrCode: 'synthetic-qr', expiresAt: new Date(Date.now() + 1000).toISOString()
+      },
+      ...overrides
+    });
+  }
+
+  test('expiry refreshes summary and unlocks both close buttons while server clock is behind, with bounded retries', async () => {
+    const summary = pendingSummary();
+    const api = { handBackSummary: jest.fn().mockResolvedValue(summary) };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    const complete = screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
+    const unpaid = screen.getByRole('button', { name: 'Trả thú, ghi nợ' });
+    expect(complete).toBeDisabled();
+    expect(unpaid).toBeDisabled();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+    expect(complete).toBeEnabled();
+    expect(unpaid).toBeEnabled();
+    for (let retry = 0; retry < 3; retry += 1) {
+      await act(async () => { jest.advanceTimersByTime(3000); });
+    }
+    expect(api.handBackSummary).toHaveBeenCalledTimes(5);
+    await act(async () => { jest.advanceTimersByTime(12000); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(5);
+    view.unmount();
+  });
+
+  test('tip-only expiry refreshes automatically even while the cash tab is selected', async () => {
+    const summary = pendingSummary({
+      ...tipOnlySummary(), hasPendingVietQr: true,
+      activeVietQr: {
+        intentId: 'tip-intent', state: 'PENDING', linkState: 'READY',
+        amountVnd: 50000, billAmountVnd: 0, tipVnd: 50000,
+        expiresAt: new Date(Date.now() + 1000).toISOString()
+      }
+    });
+    const api = { handBackSummary: jest.fn().mockResolvedValueOnce(summary)
+      .mockResolvedValue({ ...summary, hasPendingVietQr: false }) };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    expect(screen.getByRole('tab', { name: 'Tiền mặt' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeEnabled();
+    await act(async () => { jest.advanceTimersByTime(12000); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  test('cancelling a pending QR sends expectedVersion once on double click and refreshes the summary', async () => {
+    let finish;
+    const summary = pendingSummary();
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValueOnce(summary)
+        .mockResolvedValue({ ...summary, version: 4, hasPendingVietQr: false,
+          activeVietQr: { ...summary.activeVietQr, state: 'CANCELLED' } }),
+      cancelVietQrPayment: jest.fn().mockReturnValue(new Promise(resolve => { finish = resolve; }))
+    };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+    const cancel = screen.getByRole('button', { name: 'Huỷ mã VietQR' });
+    fireEvent.click(cancel);
+    expect(cancel).toBeDisabled();
+    expect(cancel).toHaveTextContent('Đang huỷ mã VietQR…');
+    fireEvent.click(cancel);
+    expect(api.cancelVietQrPayment).toHaveBeenCalledTimes(1);
+    expect(api.cancelVietQrPayment).toHaveBeenCalledWith(appId, { expectedVersion: 3 });
+    await act(async () => { finish({ state: 'CANCELLED', version: 4 }); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Huỷ mã VietQR' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeEnabled();
+    view.unmount();
+  });
+
+  test('already expired QR with hasPendingVietQr false does not trigger redundant summary refreshes on mount', async () => {
+    const summary = pendingSummary({
+      hasPendingVietQr: false,
+      activeVietQr: {
+        ...pendingSummary().activeVietQr,
+        expiresAt: new Date(Date.now() - 60000).toISOString()
+      }
+    });
+    const api = { handBackSummary: jest.fn().mockResolvedValue(summary) };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(12000); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeEnabled();
+    view.unmount();
+  });
+
+  test.each([
+    [
+      'MSG32 502',
+      { status: 502, code: 'GROOMING_VIETQR_UNAVAILABLE', details: { messageCode: 'MSG32' }, message: 'Không thể tạo hoặc huỷ mã VietQR lúc này. Vui lòng thử lại sau giây lát.' },
+      'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
+    ],
+    [
+      'COMMAND_PENDING 409',
+      { status: 409, code: 'COMMAND_PENDING', message: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.' },
+      'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.'
+    ]
+  ])('QR creation error %s refreshes summary version and preserves payment inputs for retry', async (_label, failure, expectedAlert) => {
+    const initial = buildSummary();
+    const refreshed = {
+      ...initial,
+      version: 4,
+      hasPendingVietQr: false,
+      activeVietQr: { intentId: 'intent-failed', state: 'CANCELLED', linkState: 'FAILED', qrCode: null }
+    };
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValueOnce(initial).mockResolvedValue(refreshed),
+      createVietQrPayment: jest.fn().mockRejectedValueOnce(failure).mockResolvedValue({ state: 'PENDING' })
+    };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText(/Số tiền thu cho lịch/), { target: { value: '100.000' } });
+    fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '20.000' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Tạo mã VietQR/ })); });
+    expect(api.handBackSummary).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(expectedAlert);
+    expect(screen.getByLabelText(/Số tiền thu cho lịch/)).toHaveValue('100.000');
+    expect(screen.getByLabelText(/Tip \(/)).toHaveValue('20.000');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Thử lại VietQR' })); });
+    expect(api.createVietQrPayment).toHaveBeenLastCalledWith(appId, {
+      expectedVersion: 4, amountVnd: 100000, tipVnd: 20000
+    }, expect.any(String));
+    view.unmount();
+  });
+
+  test('CREATING intent shows progress and cancellation without displaying a QR image or checkout link', async () => {
+    const summary = pendingSummary({ activeVietQr: {
+      ...pendingSummary().activeVietQr, linkState: 'CREATING',
+      checkoutUrl: 'https://pay.payos.vn/web/unpublished', qrCode: null
+    } });
+    const api = { handBackSummary: jest.fn().mockResolvedValue(summary) };
+    const view = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Đang tạo mã…');
+    expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Huỷ mã VietQR' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
+    view.unmount();
+  });
+});
+
+test('UC-60 QR cancellation transport posts expectedVersion to the staff cancellation route', async () => {
+  const result = { appointmentId: appId, intentId: 'intent-cancel', state: 'CANCELLED', version: 4 };
+  const request = jest.fn().mockResolvedValue({ data: result });
+  const api = createGroomingStaffApi(request, { privateImages: {} });
+  expect(await api.cancelVietQrPayment(appId, { expectedVersion: 3 })).toEqual(result);
+  expect(request).toHaveBeenCalledWith(`/grooming/staff/appointments/${appId}/payments/vietqr/cancel`, {
+    method: 'POST', body: { expectedVersion: 3 }
+  });
+});
 
 function buildSummary(overrides = {}) {
   return {

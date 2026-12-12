@@ -23,9 +23,8 @@ function formatCountdown(seconds) {
 
 function GroomingVietQrBox({
   intent, expectedBillAmountVnd, expectedTipVnd, paymentDisabled,
-  onRetry, onSwitchCash, onRefresh, busy
+  onRetry, onSwitchCash, onRefresh, onCancel, now, busy, cancelling
 }) {
-  const [now, setNow] = useState(Date.now);
   const [qrImage, setQrImage] = useState(null);
   const expiry = intent?.expiresAt ? Date.parse(intent.expiresAt) : NaN;
   const remaining = Number.isFinite(expiry) ? secondsLeft(expiry, now) : null;
@@ -41,19 +40,13 @@ function GroomingVietQrBox({
     : null;
 
   useEffect(() => {
-    if (!Number.isFinite(expiry) || expired || isStale || intent?.state !== 'PENDING') return undefined;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [expiry, expired, isStale, intent?.state]);
-
-  useEffect(() => {
-    if (!intent?.qrCode || expired || isStale || intent?.state !== 'PENDING') return undefined;
+    if (!intent?.qrCode || intent.linkState === 'CREATING' || expired || isStale || intent?.state !== 'PENDING') return undefined;
     let active = true;
     QRCode.toDataURL(intent.qrCode, { errorCorrectionLevel: 'M', width: 240, margin: 3 })
       .then(src => { if (active) setQrImage({ code: intent.qrCode, src }); })
       .catch(() => { if (active) setQrImage(null); });
     return () => { active = false; };
-  }, [intent?.qrCode, expired, isStale, intent?.state]);
+  }, [intent?.qrCode, intent?.linkState, expired, isStale, intent?.state]);
 
   if (!intent || intent.state === 'CANCELLED') return null;
 
@@ -77,6 +70,23 @@ function GroomingVietQrBox({
     </p>;
   }
 
+  const cancelButton = intent.state === 'PENDING' && <button
+    type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onCancel}>
+    {cancelling ? 'Đang huỷ mã VietQR…' : 'Huỷ mã VietQR'}
+  </button>;
+
+  if (intent.state === 'PENDING' && intent.linkState === 'CREATING') {
+    return <div className="staff-grooming__vietqr-box" aria-label="Đang tạo mã VietQR">
+      <p role="status">Đang tạo mã…</p>
+      <div className="staff-grooming__inline-actions">
+        <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onRefresh}>
+          Kiểm tra thanh toán
+        </button>
+        {cancelButton}
+      </div>
+    </div>;
+  }
+
   if (isStale) {
     return <div className="staff-grooming__vietqr-box" aria-label="Cần tạo lại mã VietQR">
       <p className="staff-grooming__unpaid-warning" role="status">
@@ -94,6 +104,7 @@ function GroomingVietQrBox({
         <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
           Đổi sang tiền mặt
         </button>
+        {cancelButton}
       </div>
     </div>;
   }
@@ -128,6 +139,7 @@ function GroomingVietQrBox({
       <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={onSwitchCash}>
         Đổi sang tiền mặt
       </button>
+      {cancelButton}
     </div>
   </div>;
 }
@@ -148,6 +160,8 @@ export function StaffGroomingHandBackPanel({
   const [unpaidReason, setUnpaidReason] = useState('');
   const [unpaidReasonError, setUnpaidReasonError] = useState('');
   const [paymentError, setPaymentError] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const [cancellingQr, setCancellingQr] = useState(false);
   const qrAttemptRef = useRef(0);
   const paymentInFlightRef = useRef(false);
   const methodTouchedRef = useRef(false);
@@ -160,6 +174,7 @@ export function StaffGroomingHandBackPanel({
     try {
       const data = await api.handBackSummary(record.id);
       setSummary(data);
+      setNow(Date.now());
       setLoadState('success');
       if (!methodTouchedRef.current && (data?.canTakePayment || data?.canTakeTipOnly) && data?.activeVietQr?.state === 'FAILED') {
         setMethod('VIETQR');
@@ -186,6 +201,36 @@ export function StaffGroomingHandBackPanel({
       return null;
     }
   }, [api, record?.id]);
+
+  const activeIntent = summary?.activeVietQr;
+  const intentExpiry = activeIntent?.expiresAt ? Date.parse(activeIntent.expiresAt) : NaN;
+  const locallyExpired = Number.isFinite(intentExpiry) && intentExpiry <= now;
+  const serverPendingVietQr = Boolean(summary?.hasPendingVietQr);
+  const pendingVietQr = Boolean(serverPendingVietQr && !locallyExpired);
+  const activeIntentKey = activeIntent?.intentId ?? activeIntent?.orderCode ?? activeIntent?.expiresAt;
+
+  useEffect(() => {
+    if (activeIntent?.state !== 'PENDING' || !Number.isFinite(intentExpiry) || locallyExpired) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activeIntent?.state, intentExpiry, locallyExpired]);
+
+  useEffect(() => {
+    if (!serverPendingVietQr || activeIntent?.state !== 'PENDING' || !locallyExpired) return undefined;
+    let stopped = false;
+    let timer;
+    let retries = 0;
+    async function checkExpiry() {
+      const data = await refreshSummary({ preserveInputs: true });
+      if (stopped) return;
+      if (data?.hasPendingVietQr && retries < 3) {
+        retries += 1;
+        timer = window.setTimeout(checkExpiry, 3000);
+      }
+    }
+    checkExpiry();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [activeIntentKey, activeIntent?.state, intentExpiry, locallyExpired, refreshSummary, serverPendingVietQr]);
 
   useEffect(() => {
     methodTouchedRef.current = false;
@@ -328,16 +373,36 @@ export function StaffGroomingHandBackPanel({
         tipVnd
       }, key);
       await refreshSummary();
-    } catch {
-      setVietQrError(MSG32);
+    } catch (failure) {
+      setVietQrError(failure?.status === 409 && failure.message ? failure.message : MSG32);
+      await refreshSummary({ preserveInputs: true });
     } finally {
       paymentInFlightRef.current = false;
       setLocalBusy(false);
     }
   }
 
+  async function handleCancelVietQr() {
+    if (busy || paymentInFlightRef.current) return;
+    paymentInFlightRef.current = true;
+    setLocalBusy(true);
+    setCancellingQr(true);
+    setPaymentError('');
+    setVietQrError('');
+    try {
+      await api.cancelVietQrPayment(record.id, { expectedVersion: summary.version });
+      await refreshSummary({ preserveInputs: true });
+    } catch (failure) {
+      setPaymentError(failure?.message || MSG32);
+    } finally {
+      paymentInFlightRef.current = false;
+      setCancellingQr(false);
+      setLocalBusy(false);
+    }
+  }
+
   async function handleCompleteHandBack() {
-    if (busy || summary.hasPendingVietQr || !summary.canCompleteHandBack) return;
+    if (busy || pendingVietQr || !summary.canCompleteHandBack) return;
     setLocalBusy(true);
     setPaymentError('');
     try {
@@ -353,7 +418,7 @@ export function StaffGroomingHandBackPanel({
 
   async function handleConfirmUnpaid(event) {
     event.preventDefault();
-    if (busy || summary.hasPendingVietQr) return;
+    if (busy || pendingVietQr) return;
     const trimmed = unpaidReason.trim();
     if (!trimmed) {
       setUnpaidReasonError(MSG01);
@@ -589,6 +654,9 @@ export function StaffGroomingHandBackPanel({
             expectedTipVnd={tipVnd}
             paymentDisabled={!validPayment}
             busy={busy}
+            now={now}
+            cancelling={cancellingQr}
+            onCancel={handleCancelVietQr}
             onRetry={handleCreateVietQr}
             onRefresh={() => refreshSummary({ preserveInputs: true })}
             onSwitchCash={switchToCash}
@@ -647,7 +715,7 @@ export function StaffGroomingHandBackPanel({
         <button
           type="button"
           className="staff-grooming__primary-btn"
-          disabled={busy || summary.hasPendingVietQr || !summary.canCompleteHandBack}
+          disabled={busy || pendingVietQr || !summary.canCompleteHandBack}
           onClick={handleCompleteHandBack}>
           Trả thú và đóng lịch hẹn
         </button>
@@ -656,14 +724,14 @@ export function StaffGroomingHandBackPanel({
           <button
             type="button"
             className="staff-grooming__secondary-btn"
-            disabled={busy || summary.hasPendingVietQr || !summary.allPetsHandedBack}
+            disabled={busy || pendingVietQr || !summary.allPetsHandedBack}
             onClick={() => { setUnpaidOpen(open => !open); setUnpaidReasonError(''); }}>
             Trả thú, ghi nợ
           </button>
         )}
       </div>
 
-      {summary.hasPendingVietQr && <p className="staff-grooming-resolution__hint">
+      {pendingVietQr && <p className="staff-grooming-resolution__hint">
         Còn mã VietQR đang chờ. Hãy kiểm tra thanh toán, đổi sang tiền mặt hoặc chờ mã hết hạn trước khi đóng lịch.
       </p>}
 
@@ -688,7 +756,7 @@ export function StaffGroomingHandBackPanel({
         </label>
         {unpaidReasonError && <p role="alert" className="staff-grooming__field-error">{unpaidReasonError}</p>}
         <div className="staff-grooming__inline-actions">
-          <button type="submit" className="staff-grooming__primary-btn" disabled={busy || summary.hasPendingVietQr}>
+          <button type="submit" className="staff-grooming__primary-btn" disabled={busy || pendingVietQr}>
             Xác nhận trả thú, ghi nợ ({formatStaffVnd(payable.remainingDueVnd)})
           </button>
           <button type="button" className="staff-grooming__secondary-btn" disabled={busy} onClick={() => setUnpaidOpen(false)}>

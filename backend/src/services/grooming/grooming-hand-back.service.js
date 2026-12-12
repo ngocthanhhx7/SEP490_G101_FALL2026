@@ -8,12 +8,13 @@ import {
 } from '../../constants/grooming.js';
 import {
   groomingCashPaymentInput, groomingCompleteHandBackInput, groomingDeliveredInput,
-  groomingHandBackUnpaidInput, groomingPetHandBackInput, groomingVietQrPaymentInput
+  groomingHandBackUnpaidInput, groomingPetHandBackInput, groomingVietQrCancelInput, groomingVietQrPaymentInput
 } from '../../validators/grooming-staff.validator.js';
 import { digest } from '../../validators/pet-care.validator.js';
 import { createDomainNotifications } from '../notifications/domain-notifications.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { financeSourceModels } from '../../models/finance-source.model.js';
+import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from '../booking-proposals/booking-payment-attempt.js';
 import { calculateGroomingPayable } from './grooming-payable.service.js';
 
 const oid = value => new Types.ObjectId(String(value));
@@ -126,6 +127,63 @@ export function createGroomingHandBack({
     if (expectedVersion !== undefined && (doc.version ?? 0) !== expectedVersion) {
       fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
     }
+  }
+
+  // Materialize the legacy summary before appending the first itemized receipt.
+  // Its date/reference remain historical; payment becomes a derived summary afterwards.
+  async function buildExistingLedger(doc, payable, session) {
+    const payment = doc.payment ?? {};
+    const rawPaidAt = payment.paidAt ?? doc.handedBackAt ?? doc.updatedAt ?? doc.createdAt;
+    const paidAtMs = rawPaidAt instanceof Date
+      ? +rawPaidAt
+      : (typeof rawPaidAt === 'string' ? Date.parse(rawPaidAt) : NaN);
+    const paidAt = Number.isFinite(paidAtMs)
+      ? (rawPaidAt instanceof Date ? rawPaidAt : new Date(paidAtMs))
+      : null;
+    const method = payment.method ?? 'CASH';
+    const hasShopPayments = Array.isArray(doc.shopPayments) && doc.shopPayments.length > 0;
+    const hasTips = Array.isArray(doc.tips) && doc.tips.length > 0;
+    const legacyTipVnd = hasTips ? payable.tipVnd : (payment.tipVnd ?? 0);
+    const needsLegacyShopRow = !hasShopPayments && (payable.paidVnd > 0 || legacyTipVnd > 0);
+    const needsLegacyTipRow = !hasTips && legacyTipVnd > 0;
+    const paymentId = `legacy:${String(doc._id)}`;
+    let shopPayments = hasShopPayments ? doc.shopPayments : [];
+    if ((needsLegacyShopRow || needsLegacyTipRow) && !paidAt) {
+      fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Khoản thu cũ thiếu ngày ghi nhận. Cần kiểm tra trước khi thu thêm.', 409);
+    }
+    if (needsLegacyShopRow) {
+      let reference = payment.providerTransactionReference;
+      if (!reference && payment.payosOrderCode) {
+        const orderCode = String(payment.payosOrderCode);
+        const orderCodes = [orderCode, Number(orderCode)].filter(value => typeof value === 'string' || Number.isSafeInteger(value));
+        const priorIntent = await col('paymentintents').findOne({
+          groomingAppointmentId: doc._id, provider: 'PAYOS', providerReference: orderCode
+        }, { session, projection: { _id: 1 }, maxTimeMS: 2000 });
+        const matches = await col('payments').find({
+          provider: 'PAYOS', state: 'VERIFIED', counterReceiptId: null,
+          $or: [
+            { groomingAppointmentId: doc._id, payosOrderCode: { $in: orderCodes } },
+            { groomingAppointmentId: doc._id, providerOrderCode: { $in: orderCodes } },
+            ...(priorIntent ? [{ intentId: priorIntent._id }] : [])
+          ]
+        }, { session, projection: { providerTransactionReference: 1 }, maxTimeMS: 2000 }).limit(2).toArray();
+        const references = [...new Set(matches.map(row => row.providerTransactionReference).filter(Boolean))];
+        if (matches.length === 1 && references.length === 1) reference = references[0];
+      }
+      shopPayments = [{
+        paymentId, method, amountVnd: payable.paidVnd, tipVnd: legacyTipVnd, paidAt,
+        ...Object.fromEntries(['receivedBy', 'cashGivenVnd', 'changeVnd', 'payosOrderCode']
+          .filter(field => payment[field] !== undefined).map(field => [field, payment[field]])),
+        ...(reference ? { providerTransactionReference: reference } : {})
+      }];
+    }
+    const tips = hasTips ? doc.tips : needsLegacyTipRow ? [{
+      tipId: `legacy-tip:${String(doc._id)}`, amountVnd: legacyTipVnd, method, paidAt,
+      ...(!hasShopPayments && shopPayments.length ? { paymentId } : {}),
+      ...(payment.receivedBy ? { receivedBy: payment.receivedBy } : {}),
+      ...(payment.tipSitterId ? { sitterId: payment.tipSitterId } : {})
+    }] : [];
+    return { shopPayments, tips };
   }
 
   async function buildSummaryView(doc) {
@@ -241,6 +299,7 @@ export function createGroomingHandBack({
         intentId: String(latestIntent._id),
         orderCode: latestIntent.providerReference,
         state: latestIntent.state,
+        linkState: latestIntent.linkState ?? null,
         amountVnd: latestIntent.amountVnd,
         billAmountVnd: latestIntent.billAmountVnd,
         tipVnd: latestIntent.tipVnd ?? 0,
@@ -332,14 +391,9 @@ export function createGroomingHandBack({
         receivedBy: oid(actor.userId)
       };
 
-      const existingShopPayments = Array.isArray(doc.shopPayments)
-        ? doc.shopPayments
-        : (payable.paidVnd > 0
-          ? [{ paymentId: `legacy:${String(doc._id)}`, method: doc.payment?.method ?? 'CASH', amountVnd: payable.paidVnd, tipVnd: 0, paidAt: doc.payment?.paidAt ?? at }]
-          : []);
+      const { shopPayments: existingShopPayments, tips: existingTips } = await buildExistingLedger(doc, payable, session);
       const nextShopPayments = [...existingShopPayments, newShopPayment];
 
-      const existingTips = Array.isArray(doc.tips) ? doc.tips : [];
       const newTip = input.tipVnd > 0
         ? {
           tipId: `tip:${paymentId}`,
@@ -415,151 +469,178 @@ export function createGroomingHandBack({
     });
   }
 
+  function vietQrUnavailable(status = 502) {
+    fail('GROOMING_VIETQR_UNAVAILABLE', 'Không thể tạo hoặc huỷ mã VietQR lúc này. Vui lòng thử lại sau giây lát.', status, { messageCode: 'MSG32' });
+  }
+
+  function intentView(intent, version) {
+    if (intent.state === 'PENDING' && intent.linkState === 'CREATING') {
+      fail('COMMAND_PENDING', 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.', 409);
+    }
+    if (intent.cancelReason === 'PROVIDER_LINK_FAILED') vietQrUnavailable();
+    return {
+      intentId: String(intent._id), orderCode: intent.providerReference,
+      state: intent.state, linkState: intent.linkState ?? null,
+      ...(version !== undefined ? { version } : {}),
+      amountVnd: intent.amountVnd, billAmountVnd: intent.billAmountVnd, tipVnd: intent.tipVnd ?? 0,
+      qrCode: intent.qrCode ?? null, checkoutUrl: intent.checkoutUrl ?? null,
+      expiresAt: intent.expiresAt ?? null
+    };
+  }
+
   async function createVietQrPayment(actor, appointmentId, body, idempotencyKey) {
     const input = groomingVietQrPaymentInput(body);
     if (typeof idempotencyKey !== 'string' || !GROOMING_IDEMPOTENCY_KEY.test(idempotencyKey)) {
       fail('VALIDATION_FAILED', 'Idempotency key is required', 422);
     }
-    assertStaffRole(actor);
-
-    // Read the appointment before looking up the key so a concurrent retry sees
-    // its committed intent before checking the version advanced by that request.
-    const doc = await loadDoc(appointmentId);
-    const existing = await col('paymentintents').findOne({
-      groomingAppointmentId: doc._id,
-      kind: 'GROOMING_PAYMENT',
-      idempotencyKey
-    });
-    if (existing) {
-      return {
-        intentId: String(existing._id),
-        orderCode: existing.providerReference,
-        state: existing.state,
-        amountVnd: existing.amountVnd,
-        billAmountVnd: existing.billAmountVnd,
-        tipVnd: existing.tipVnd ?? 0,
-        qrCode: existing.qrCode ?? null,
-        checkoutUrl: existing.checkoutUrl ?? null,
-        expiresAt: existing.expiresAt ?? null
+    // Reserve the bank reference durably before any provider side effect.
+    const reserved = await unit.run(async session => {
+      await authorizeStaff(actor, session);
+      const doc = await loadDoc(appointmentId, session);
+      const existing = await col('paymentintents').findOne({
+        groomingAppointmentId: doc._id, kind: 'GROOMING_PAYMENT', idempotencyKey
+      }, { session });
+      if (existing) return { replay: intentView(existing, doc.version ?? 0) };
+      assertVersion(doc, input.expectedVersion);
+      const payable = calculateGroomingPayable(doc);
+      if (!payable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
+      const { billAmountVnd } = validatePaymentPreconditions(doc, payable, input);
+      if (typeof payos?.createPaymentLink !== 'function') vietQrUnavailable(503);
+      if (isFixtureKey(doc.fixtureKey) || await hasAnyFixtureAccount(connection, [doc.customerId, actor.userId], { session })) {
+        fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không tạo mã VietQR PayOS thật.', 409);
+      }
+      const at = now();
+      const guarded = await col('groomingappointments').updateOne(
+        { _id: doc._id, version: doc.version ?? 0, status: doc.status },
+        { $inc: { version: 1 } }, { session }
+      );
+      if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
+      await col('paymentintents').updateMany(
+        { groomingAppointmentId: doc._id, kind: 'GROOMING_PAYMENT', state: 'PENDING' },
+        { $set: { state: 'CANCELLED', cancelledAt: at, cancelReason: 'REPLACED_BY_NEW_QR' }, $inc: { version: 1 } },
+        { session }
+      );
+      const intent = {
+        _id: new Types.ObjectId(), kind: 'GROOMING_PAYMENT', groomingAppointmentId: doc._id,
+        customerId: doc.customerId, staffId: oid(actor.userId), provider: 'PAYOS',
+        providerReference: String(generateOrderCode(at.getTime())),
+        amountVnd: billAmountVnd + input.tipVnd, billAmountVnd, tipVnd: input.tipVnd,
+        currency: 'VND', state: 'PENDING', linkState: 'CREATING', linkRequestedAt: at,
+        idempotencyKey, createdAt: at, expiresAt: new Date(at.getTime() + VIETQR_TTL_MS), version: 0
       };
-    }
-
-    assertVersion(doc, input.expectedVersion);
-    const payable = calculateGroomingPayable(doc);
-    if (!payable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
-
-    const { billAmountVnd } = validatePaymentPreconditions(doc, payable, input);
-    const totalChargeVnd = billAmountVnd + input.tipVnd;
-    if (!payos || typeof payos.createPaymentLink !== 'function') {
-      fail('GROOMING_VIETQR_UNAVAILABLE', 'Không thể tạo mã VietQR lúc này. Vui lòng thử lại hoặc thu tiền mặt.', 503, { messageCode: 'MSG32' });
-    }
-    if (isFixtureKey(doc.fixtureKey) || await hasAnyFixtureAccount(connection, [doc.customerId, actor.userId])) {
-      fail(FIXTURE_PAYMENT_SIMULATED_CODE, 'Giao dịch mô phỏng không tạo mã VietQR PayOS thật.', 409);
-    }
-
-    const createdAt = now();
-    const expiresAt = new Date(createdAt.getTime() + VIETQR_TTL_MS);
-    const orderCode = generateOrderCode(createdAt.getTime());
-    const returnUrl = `${webOrigin.replace(/\/+$/, '')}/staff/grooming?code=${encodeURIComponent(doc.code)}`;
-    const cancelUrl = returnUrl;
-
+      await col('paymentintents').insertOne(intent, { session });
+      return { intent, appointmentVersion: (doc.version ?? 0) + 1, code: doc.code };
+    });
+    if (reserved.replay) return reserved.replay;
+    const { intent, appointmentVersion, code } = reserved;
+    const returnUrl = `${webOrigin.replace(/\/+$/, '')}/staff/grooming?code=${encodeURIComponent(code)}`;
     let providerLink;
     try {
-      providerLink = await payos.createPaymentLink({
-        orderCode,
-        amount: totalChargeVnd,
-        description: doc.code.slice(0, 9),
-        returnUrl,
-        cancelUrl,
-        expiredAt: Math.floor(expiresAt.getTime() / 1000)
-      });
+      providerLink = await runPaymentLinkAttempt(intent, () => payos.createPaymentLink({
+        orderCode: Number(intent.providerReference), amount: intent.amountVnd, description: code.slice(0, 9),
+        returnUrl, cancelUrl: returnUrl, expiredAt: Math.floor(intent.expiresAt.getTime() / 1000)
+      }));
     } catch {
-      fail('GROOMING_VIETQR_UNAVAILABLE', 'Không thể tạo mã VietQR lúc này. Vui lòng thử lại hoặc thu tiền mặt.', 502, { messageCode: 'MSG32' });
+      await col('paymentintents').updateOne(
+        { _id: intent._id, state: 'PENDING', linkState: 'CREATING' },
+        { $set: { state: 'CANCELLED', linkState: 'FAILED', cancelledAt: now(), cancelReason: 'PROVIDER_LINK_FAILED' }, $inc: { version: 1 } }
+      );
+      vietQrUnavailable();
     }
+    const fields = {
+      linkState: 'READY', paymentLinkId: providerLink.paymentLinkId ?? null,
+      qrCode: providerLink.qrCode ?? null, checkoutUrl: providerLink.checkoutUrl ?? null
+    };
+    const ready = await col('paymentintents').updateOne(
+      { _id: intent._id, state: 'PENDING', linkState: 'CREATING' },
+      { $set: fields, $inc: { version: 1 } }
+    );
+    if (!ready.matchedCount) {
+      try {
+        if (typeof payos.cancelPaymentLink === 'function') {
+          await payos.cancelPaymentLink(Number(intent.providerReference), 'Grooming collection no longer pending');
+        }
+      } catch (error) {
+        console.warn('Grooming VietQR cleanup cancellation failed', { intentId: String(intent._id), code: error?.code ?? 'PROVIDER_UNAVAILABLE' });
+      }
+      fail('GROOMING_HAND_BACK_NOT_READY', 'Lịch hoặc khoản thu đã thay đổi trong lúc tạo mã VietQR.', 409);
+    }
+    return intentView({ ...intent, ...fields }, appointmentVersion);
+  }
 
+  async function cancelVietQrPayment(actor, appointmentId, body) {
+    const input = groomingVietQrCancelInput(body);
+    // Provider calls stay outside transactions. Recheck both aggregate versions
+    // before committing against concurrent settlement, replacement or closing.
+    const observed = await unit.run(async session => {
+      await authorizeStaff(actor, session);
+      const doc = await loadDoc(appointmentId, session);
+      assertVersion(doc, input.expectedVersion);
+      const intent = await col('paymentintents').findOne({
+        groomingAppointmentId: doc._id, kind: 'GROOMING_PAYMENT', state: 'PENDING'
+      }, { session, sort: { createdAt: -1, _id: -1 } });
+      if (!intent) fail('GROOMING_HAND_BACK_NOT_READY', 'Không có mã VietQR đang chờ để huỷ.', 409);
+      return { doc, intent };
+    });
+    const { doc, intent } = observed;
+    const paid = () => fail('GROOMING_VIETQR_ALREADY_PAID', 'Khách đã thanh toán mã này. Bấm Kiểm tra thanh toán.', 409);
+    const pendingCreation = () => fail('COMMAND_PENDING', 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.', 409);
+    const matches = remote => remote && String(remote.orderCode) === intent.providerReference
+      && remote.amount === intent.amountVnd && (!intent.paymentLinkId || !remote.paymentLinkId || intent.paymentLinkId === remote.paymentLinkId);
+    const isUnpublishedCreating = intent.linkState === 'CREATING'
+      && intent.checkoutUrl === undefined && intent.paymentLinkId === undefined;
+    if (isUnpublishedCreating && !canRecoverUnpublishedAttempt(intent, now())) pendingCreation();
+    let absent = false, remote;
+    try {
+      if (typeof payos?.getPaymentLink !== 'function') vietQrUnavailable();
+      remote = await payos.getPaymentLink(Number(intent.providerReference));
+    } catch (error) {
+      if (error?.code === 'PAYOS_LINK_NOT_FOUND' && isUnpublishedCreating) {
+        if (canRecoverUnpublishedAttempt(intent, now())) absent = true;
+        else pendingCreation();
+      } else {
+        vietQrUnavailable();
+      }
+    }
+    if (!absent) {
+      if (matches(remote) && (remote.providerStatus === 'PAID' || remote.amountPaid > 0)) paid();
+      if (!matches(remote) || remote.amountPaid !== 0) vietQrUnavailable();
+      if (remote.providerStatus === 'PENDING') {
+        try {
+          if (typeof payos?.cancelPaymentLink !== 'function') vietQrUnavailable();
+          remote = await payos.cancelPaymentLink(Number(intent.providerReference), 'Grooming staff cancelled VietQR');
+        } catch { vietQrUnavailable(); }
+        if (matches(remote) && (remote.providerStatus === 'PAID' || remote.amountPaid > 0)) paid();
+      }
+      if (!matches(remote) || remote.amountPaid !== 0 || !['CANCELLED', 'EXPIRED'].includes(remote.providerStatus)) vietQrUnavailable();
+    }
     return unit.run(async session => {
       await authorizeStaff(actor, session);
       const fresh = await loadDoc(appointmentId, session);
-      const duplicate = await col('paymentintents').findOne(
-        { groomingAppointmentId: fresh._id, kind: 'GROOMING_PAYMENT', idempotencyKey },
+      assertVersion(fresh, input.expectedVersion);
+      const changed = await col('paymentintents').updateOne(
+        { _id: intent._id, state: 'PENDING', version: intent.version },
+        { $set: { state: 'CANCELLED', cancelledAt: now(), cancelReason: 'STAFF_CANCELLED' }, $inc: { version: 1 } },
         { session }
       );
-      if (duplicate) {
-        return {
-          intentId: String(duplicate._id),
-          orderCode: duplicate.providerReference,
-          state: duplicate.state,
-          amountVnd: duplicate.amountVnd,
-          billAmountVnd: duplicate.billAmountVnd,
-          tipVnd: duplicate.tipVnd ?? 0,
-          qrCode: duplicate.qrCode ?? null,
-          checkoutUrl: duplicate.checkoutUrl ?? null,
-          expiresAt: duplicate.expiresAt ?? null
-        };
-      }
-
-      assertVersion(fresh, input.expectedVersion);
-      const freshPayable = calculateGroomingPayable(fresh);
-      if (!freshPayable.valid) fail('GROOMING_PAYMENT_REVIEW_REQUIRED', 'Grooming payment figures need review', 409);
-      validatePaymentPreconditions(fresh, freshPayable, { amountVnd: billAmountVnd, tipVnd: input.tipVnd });
-
-      // Contend with closing/cash/webhook writes on the same appointment, including
-      // when another Staff actor closes it after this transaction's snapshot read.
+      if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Mã VietQR đã thay đổi. Vui lòng kiểm tra thanh toán.', 409);
       const guarded = await col('groomingappointments').updateOne(
-        { _id: fresh._id, version: fresh.version ?? 0, status: fresh.status },
-        { $inc: { version: 1 } },
-        { session }
+        { _id: doc._id, version: input.expectedVersion }, { $inc: { version: 1 } }, { session }
       );
       if (!guarded.matchedCount) fail('VERSION_CONFLICT', 'Grooming appointment changed', 409);
-
-      // Cancel older PENDING intents for this appointment before inserting the fresh one.
-      await col('paymentintents').updateMany(
-        { groomingAppointmentId: fresh._id, kind: 'GROOMING_PAYMENT', state: 'PENDING' },
-        { $set: { state: 'CANCELLED', cancelledAt: createdAt, cancelReason: 'REPLACED_BY_NEW_QR' }, $inc: { version: 1 } },
-        { session }
-      );
-
-      const intentId = new Types.ObjectId();
-      await col('paymentintents').insertOne({
-        _id: intentId,
-        kind: 'GROOMING_PAYMENT',
-        groomingAppointmentId: fresh._id,
-        customerId: fresh.customerId,
-        staffId: oid(actor.userId),
-        provider: 'PAYOS',
-        providerReference: String(orderCode),
-        paymentLinkId: providerLink.paymentLinkId ?? null,
-        qrCode: providerLink.qrCode ?? null,
-        checkoutUrl: providerLink.checkoutUrl ?? null,
-        amountVnd: totalChargeVnd,
-        billAmountVnd,
-        tipVnd: input.tipVnd,
-        currency: 'VND',
-        state: 'PENDING',
-        idempotencyKey,
-        createdAt,
-        expiresAt,
-        version: 0
-      }, { session });
-
-      return {
-        intentId: String(intentId),
-        orderCode: String(orderCode),
-        state: 'PENDING',
-        version: (fresh.version ?? 0) + 1,
-        amountVnd: totalChargeVnd,
-        billAmountVnd,
-        tipVnd: input.tipVnd,
-        qrCode: providerLink.qrCode ?? null,
-        checkoutUrl: providerLink.checkoutUrl ?? null,
-        expiresAt: expiresAt.toISOString()
-      };
+      return { appointmentId: String(doc._id), intentId: String(intent._id), state: 'CANCELLED', version: input.expectedVersion + 1 };
     });
   }
 
   function lateVietQrRefundReason(reason) {
     if (reason === 'APPOINTMENT_CLOSED') {
       return 'Lịch spa đã đóng trước khi tiền VietQR về. Kế toán hoàn đủ khoản đã nhận.';
+    }
+    if (reason === 'PROVIDER_LINK_FAILED') {
+      return 'Tiền VietQR về cho lần tạo mã không thành công. Kế toán hoàn đủ khoản đã nhận.';
+    }
+    if (reason === 'STAFF_CANCELLED') {
+      return 'Nhân viên đã huỷ mã VietQR trước khi tiền về. Kế toán hoàn đủ khoản đã nhận.';
     }
     if (reason === 'INTENT_CANCELLED_CASH_PAID' || reason === 'APPOINTMENT_ALREADY_PAID') {
       return 'Lịch spa đã thu tiền mặt. Kế toán hoàn đủ khoản VietQR đã nhận cho mã cũ.';
@@ -580,6 +661,7 @@ export function createGroomingHandBack({
     if (intent.state === 'PAID') return 'INTENT_ALREADY_PAID';
     if (intent.state === 'CANCELLED') {
       if (intent.cancelReason === 'APPOINTMENT_CLOSED') return 'APPOINTMENT_CLOSED';
+      if (['PROVIDER_LINK_FAILED', 'STAFF_CANCELLED'].includes(intent.cancelReason)) return intent.cancelReason;
       return intent.cancelReason === 'CASH_PAYMENT_RECORDED'
         ? 'INTENT_CANCELLED_CASH_PAID'
         : 'INTENT_CANCELLED_REPLACED';
@@ -784,14 +866,9 @@ export function createGroomingHandBack({
         providerTransactionReference: reference
       };
 
-      const existingShopPayments = Array.isArray(doc.shopPayments)
-        ? doc.shopPayments
-        : (payable.paidVnd > 0
-          ? [{ paymentId: `legacy:${String(doc._id)}`, method: doc.payment?.method ?? 'CASH', amountVnd: payable.paidVnd, tipVnd: 0, paidAt: doc.payment?.paidAt ?? at }]
-          : []);
+      const { shopPayments: existingShopPayments, tips: existingTips } = await buildExistingLedger(doc, payable, session);
       const nextShopPayments = [...existingShopPayments, newShopPayment];
 
-      const existingTips = Array.isArray(doc.tips) ? doc.tips : [];
       const newTip = tipVnd > 0
         ? {
           tipId: `tip:${paymentId}`,
@@ -1047,6 +1124,7 @@ export function createGroomingHandBack({
     getSummary,
     recordCashPayment,
     createVietQrPayment,
+    cancelVietQrPayment,
     recordVietQrWebhook,
     markPetHandedBack,
     completeHandBack,

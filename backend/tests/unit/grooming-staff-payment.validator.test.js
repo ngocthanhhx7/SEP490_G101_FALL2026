@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { groomingCashPaymentInput, groomingVietQrPaymentInput } from '../../src/validators/grooming-staff.validator.js';
+import { groomingCashPaymentInput, groomingVietQrPaymentInput, groomingVietQrCancelInput } from '../../src/validators/grooming-staff.validator.js';
 
 describe('UC-60 payment input contract', () => {
   test('X4 cash requires expectedVersion and accepts an explicit version', () => {
@@ -24,5 +24,15 @@ describe('UC-60 payment input contract', () => {
 
   test('VietQR keeps expectedVersion optional and permits amount zero for service validation', () => {
     expect(groomingVietQrPaymentInput({ amountVnd: 0, tipVnd: 50000 })).toMatchObject({ amountVnd: 0, tipVnd: 50000 });
+  });
+
+  test('Leader 3 cancellation requires expectedVersion and accepts no other fields', () => {
+    for (const expectedVersion of [undefined, null, -1, 0.5, '1']) {
+      expect(() => groomingVietQrCancelInput({ expectedVersion }))
+        .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED', details: { field: 'expectedVersion' } }));
+    }
+    expect(groomingVietQrCancelInput({ expectedVersion: 0 })).toEqual({ expectedVersion: 0 });
+    expect(() => groomingVietQrCancelInput({ expectedVersion: 1, amountVnd: 0 }))
+      .toThrow(expect.objectContaining({ status: 422, code: 'VALIDATION_FAILED' }));
   });
 });

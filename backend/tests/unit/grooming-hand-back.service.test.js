@@ -4,6 +4,9 @@ import mongoose, { Types } from 'mongoose';
 import { createGroomingHandBack } from '../../src/services/grooming/grooming-hand-back.service.js';
 import { provisionFinanceSources } from '../../src/services/settlements/source-provisioning.js';
 import { hasUnpaidGrooming } from '../../src/services/grooming/grooming-unpaid.service.js';
+import { calculateGroomingPayable } from '../../src/services/grooming/grooming-payable.service.js';
+import { createBillingDocumentsService } from '../../src/services/billing/billing-documents.service.js';
+import { reportSources } from '../../src/services/dashboards/operational-report-sources.js';
 
 const nowMs = Date.parse('2026-12-11T03:00:00Z');
 const oid = () => new Types.ObjectId();
@@ -22,7 +25,11 @@ afterAll(async () => { await connection?.close(); await replica?.stop(); }, 3000
 beforeEach(async () => {
   for (const { name } of await connection.db.listCollections({}, { nameOnly: true }).toArray()) await col(name).deleteMany({});
   await col('users').insertOne({ _id: staffId, roles: ['STAFF'], state: 'ACTIVE' });
-  payos = { createPaymentLink: jest.fn(async ({ orderCode }) => ({ paymentLinkId: `link-${orderCode}`, qrCode: 'synthetic-qr' })) };
+  payos = {
+    createPaymentLink: jest.fn(async ({ orderCode }) => ({ paymentLinkId: `link-${orderCode}`, qrCode: 'synthetic-qr' })),
+    getPaymentLink: jest.fn(async orderCode => ({ orderCode, amount: 50000, amountPaid: 0, providerStatus: 'PENDING' })),
+    cancelPaymentLink: jest.fn(async orderCode => ({ orderCode, amount: 50000, amountPaid: 0, providerStatus: 'CANCELLED' }))
+  };
   service = createGroomingHandBack({ connection, clock: () => nowMs, payos });
 });
 
@@ -85,11 +92,11 @@ describe('UC-60 service guards X1-X4', () => {
     const intent = await qr(doc, { ...(method === 'completeHandBack' ? { amountVnd: 0 } : {}), tipVnd: 50000 });
     const body = { expectedVersion: 99, ...(method === 'handBackUnpaid' ? { reason: 'Khách trả sau' } : {}) };
     await expect(service[method](actor, doc.id, body)).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
-    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) })).toMatchObject({ state: 'PENDING', version: 0 });
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) })).toMatchObject({ state: 'PENDING', version: 1 });
     expect((await read(doc)).status).toBe('CHECKED_IN');
     await service[method](actor, doc.id, { ...body, expectedVersion: (await read(doc)).version });
     expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) }))
-      .toMatchObject({ state: 'CANCELLED', cancelReason: 'APPOINTMENT_CLOSED', cancelledAt: new Date(nowMs), version: 1 });
+      .toMatchObject({ state: 'CANCELLED', cancelReason: 'APPOINTMENT_CLOSED', cancelledAt: new Date(nowMs), version: 2 });
     expect((await read(doc)).status).toBe(method === 'completeHandBack' ? 'HANDED_BACK_PAID' : 'NOT_PAID');
   });
 
@@ -141,18 +148,35 @@ describe('UC-60 service guards X1-X4', () => {
     } finally { collectionSpy.mockRestore(); }
     expect(cancellationWritten).toBe(true);
     expect(await read(doc)).toEqual(current);
-    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) })).toMatchObject({ state: 'PENDING', version: 0 });
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) })).toMatchObject({ state: 'PENDING', version: 1 });
   });
 
-  test('QR creation rechecks the appointment after the provider returns and does not persist a pending intent when closed', async () => {
+  test('Leader 1 QR reserved before payOS survives closing during provider creation and refunds a late transfer exactly once', async () => {
     const doc = await seed({ prepaid: true });
+    let orderCode;
     payos.createPaymentLink.mockImplementationOnce(async () => {
-      await service.completeHandBack(actor, doc.id, { expectedVersion: 0 });
+      const reserved = await col('paymentintents').findOne({ groomingAppointmentId: doc._id });
+      orderCode = reserved.providerReference;
+      expect(reserved).toMatchObject({ state: 'PENDING', linkState: 'CREATING', amountVnd: 50000, billAmountVnd: 0,
+        linkRequestedAt: new Date(nowMs) });
+      expect(reserved).not.toHaveProperty('qrCode');
+      await service.completeHandBack(actor, doc.id, { expectedVersion: (await read(doc)).version });
       return { paymentLinkId: 'link-after-close', qrCode: 'synthetic' };
     });
     await expect(qr(doc, { expectedVersion: undefined, tipVnd: 50000 })).rejects.toMatchObject({ status: 409, code: 'GROOMING_HAND_BACK_NOT_READY' });
-    expect(await col('paymentintents').countDocuments()).toBe(0);
-    expect((await read(doc)).status).toBe('HANDED_BACK_PAID');
+    const reserved = await col('paymentintents').findOne({ groomingAppointmentId: doc._id });
+    expect(reserved).toMatchObject({ providerReference: orderCode, state: 'CANCELLED', cancelReason: 'APPOINTMENT_CLOSED' });
+    expect(reserved).not.toHaveProperty('qrCode');
+    expect(payos.cancelPaymentLink).toHaveBeenCalledWith(Number(orderCode), expect.any(String));
+    const closed = await read(doc);
+    expect(closed.status).toBe('HANDED_BACK_PAID');
+    const { input, result } = await webhook({ intentId: String(reserved._id) });
+    expect(result).toMatchObject({ status: 'RECONCILIATION_REQUIRED', reason: 'APPOINTMENT_CLOSED' });
+    expect(await service.recordVietQrWebhook(input)).toMatchObject({ status: 'DUPLICATE' });
+    expect(await service.recordVietQrWebhook({ ...input, eventId: `${input.eventId}-new` })).toMatchObject({ status: 'DUPLICATE' });
+    expect(await read(doc)).toEqual(closed);
+    expect(await col('refunds').findOne({ sourceType: 'PAYOS_LATE_PAYMENT' })).toMatchObject({ amountVnd: 50000 });
+    expect(await col('refunds').countDocuments()).toBe(1);
   });
 
   test('legacy intent recipient is preserved in storage while summary omits recipient fields', async () => {
@@ -339,5 +363,377 @@ describe('UC-60 legacy handed-back debt regression', () => {
     expect(refunds).toHaveLength(1);
     expect(refunds[0]).toMatchObject({ amountVnd: 100000, state: 'RECORDED' });
     expect(await hasUnpaidGrooming(connection, doc.customerId)).toBe(true);
+  });
+});
+
+describe('UC-60 Leader 1 durable VietQR reservation', () => {
+  test('successful creation publishes READY after reserving the reference and summary blocks closing', async () => {
+    const doc = await seed({ prepaid: true });
+    payos.createPaymentLink.mockImplementationOnce(async ({ orderCode }) => {
+      const reserved = await col('paymentintents').findOne({ providerReference: String(orderCode) });
+      expect(reserved).toMatchObject({ state: 'PENDING', linkState: 'CREATING', version: 0 });
+      expect((await read(doc)).version).toBe(1);
+      const summary = await service.getSummary(actor, doc.id);
+      expect(summary).toMatchObject({ hasPendingVietQr: true, activeVietQr: { linkState: 'CREATING', qrCode: null } });
+      return { paymentLinkId: 'ready-link', qrCode: 'ready-qr', checkoutUrl: 'https://pay.payos.vn/web/ready-link' };
+    });
+    const intent = await qr(doc, { amountVnd: 0, tipVnd: 50000 });
+    expect(intent).toMatchObject({ state: 'PENDING', linkState: 'READY', qrCode: 'ready-qr' });
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) }))
+      .toMatchObject({ linkState: 'READY', version: 1, paymentLinkId: 'ready-link', qrCode: 'ready-qr' });
+    expect(await service.getSummary(actor, doc.id)).toMatchObject({ hasPendingVietQr: true, activeVietQr: { linkState: 'READY' } });
+  });
+
+  test('provider timeout keeps a cancelled reference for reconciliation and the same key returns MSG32 without another provider call', async () => {
+    const doc = await seed({ prepaid: true });
+    payos.createPaymentLink.mockRejectedValueOnce(new Error('Synthetic provider timeout'));
+    const key = 'leader-1-provider-timeout';
+    await expect(qr(doc, { tipVnd: 50000 }, key)).rejects.toMatchObject({ status: 502, code: 'GROOMING_VIETQR_UNAVAILABLE', details: { messageCode: 'MSG32' } });
+    const reserved = await col('paymentintents').findOne({ groomingAppointmentId: doc._id });
+    expect(reserved).toMatchObject({ state: 'CANCELLED', linkState: 'FAILED', cancelReason: 'PROVIDER_LINK_FAILED', amountVnd: 50000 });
+    expect(reserved.providerReference).toBe(String(payos.createPaymentLink.mock.calls[0][0].orderCode));
+    expect(reserved).not.toHaveProperty('qrCode');
+    await expect(qr(doc, { tipVnd: 50000 }, key)).rejects.toMatchObject({ status: 502, code: 'GROOMING_VIETQR_UNAVAILABLE', details: { messageCode: 'MSG32' } });
+    expect(payos.createPaymentLink).toHaveBeenCalledTimes(1);
+    const before = await read(doc);
+    const { input, result } = await webhook({ intentId: String(reserved._id) });
+    expect(result.status).toBe('RECONCILIATION_REQUIRED');
+    expect(await service.recordVietQrWebhook(input)).toMatchObject({ status: 'DUPLICATE' });
+    expect(await read(doc)).toEqual(before);
+    const refunds = await col('refunds').find({ sourceType: 'PAYOS_LATE_PAYMENT' }).toArray();
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({ amountVnd: 50000 });
+    expect(refunds[0].reason).not.toContain('đã thay');
+  });
+
+  test('same idempotency key while CREATING reports COMMAND_PENDING and never creates a second provider link', async () => {
+    const doc = await seed({ prepaid: true });
+    let signal, finish;
+    const started = new Promise(resolve => { signal = resolve; });
+    const providerResult = new Promise(resolve => { finish = resolve; });
+    payos.createPaymentLink.mockImplementationOnce(() => { signal(); return providerResult; });
+    const key = 'leader-1-creating-replay';
+    const first = qr(doc, { tipVnd: 50000 }, key);
+    try {
+      await started;
+      await expect(qr(doc, { tipVnd: 50000 }, key)).rejects.toMatchObject({ status: 409, code: 'COMMAND_PENDING',
+        message: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.' });
+      expect(payos.createPaymentLink).toHaveBeenCalledTimes(1);
+      expect(await col('paymentintents').countDocuments({ groomingAppointmentId: doc._id })).toBe(1);
+    } finally {
+      finish({ paymentLinkId: 'resumed-link', qrCode: 'resumed-qr' });
+      await first;
+    }
+  });
+});
+
+describe('UC-60 Leader 2 legacy collection ledger preservation', () => {
+  const oldDate = new Date('2026-12-02T03:00:00Z');
+  const legacySitter = oid();
+  const variants = ['CASH', 'VIETQR'].flatMap(method => [false, true].flatMap(emptyShop =>
+    [false, true].map(emptyTips => [method, emptyShop, emptyTips])));
+
+  async function legacy({ emptyShop = true, emptyTips = true, counter = false, partial = false, directReference = false } = {}) {
+    const doc = await seed();
+    const oldAmount = partial ? 40000 : counter ? 130000 : 100000;
+    const oldPayment = { method: 'VIETQR', amountVnd: oldAmount, tipVnd: 20000, paidAt: oldDate,
+      receivedBy: staffId, cashGivenVnd: 150000, changeVnd: 30000,
+      payosOrderCode: `legacy-${doc.id}`, tipSitterId: legacySitter,
+      ...(directReference ? { providerTransactionReference: `old-bank-${doc.id}` } : {}) };
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { payment: oldPayment, createdAt: new Date(+oldDate - 86400000), updatedAt: oldDate,
+        ...(emptyShop ? { shopPayments: [] } : {}), ...(emptyTips ? { tips: [] } : {}),
+        ...(counter ? { createdChannel: 'COUNTER', prepaid: { amountVnd: 100000, paidAt: new Date(+oldDate - 86400000), method: 'COUNTER_CASH' },
+          'pets.0.surchargeConsent': true, 'pets.0.surchargeVnd': 30000 } : {}),
+        ...(partial ? { status: 'NOT_PAID', handedBackAt: oldDate, outstandingAmountVnd: 60000 } : {}) },
+      ...(!emptyShop || !emptyTips ? { $unset: { ...(!emptyShop ? { shopPayments: '' } : {}), ...(!emptyTips ? { tips: '' } : {}) } } : {})
+    });
+    await col('payments').insertOne({ _id: oid(), provider: 'PAYOS', state: 'VERIFIED',
+      groomingAppointmentId: doc._id, providerEventId: `old-event-${doc.id}`,
+      providerTransactionReference: `old-bank-${doc.id}`, payosOrderCode: oldPayment.payosOrderCode,
+      receivedAt: oldDate, receiptMoney: { amountVnd: oldAmount + 20000, currency: 'VND' } });
+    return doc;
+  }
+
+  async function collect(method, doc, body) {
+    if (method === 'CASH') return cash(doc, { cashGivenVnd: (body.amountVnd ?? 0) + (body.tipVnd ?? 0), ...body });
+    const intent = await qr(doc, body);
+    expect((await webhook(intent)).result.status).toBe('APPLIED');
+    return service.getSummary(actor, doc.id);
+  }
+
+  async function paymentReportRows(bounds) {
+    const rows = [];
+    for (const source of reportSources(bounds).filter(source => source.tab === 'payments')) {
+      rows.push(...await col(source.collection).aggregate(source.pipeline).toArray());
+    }
+    return rows;
+  }
+
+  test.each(variants)('preserves old receipt and tip for %s with empty shop=%s and empty tips=%s', async (method, emptyShop, emptyTips) => {
+    const doc = await legacy({ emptyShop, emptyTips });
+    expect(calculateGroomingPayable(await read(doc))).toMatchObject({ paidVnd: 100000, remainingDueVnd: 0, tipVnd: 20000 });
+    await collect(method, doc, { amountVnd: 0, tipVnd: 50000 });
+    const stored = await read(doc);
+    expect(calculateGroomingPayable(stored)).toMatchObject({ paidVnd: 100000, remainingDueVnd: 0, tipVnd: 70000 });
+    expect(stored.shopPayments).toHaveLength(2);
+    expect(stored.shopPayments[0]).toMatchObject({ paymentId: `legacy:${doc.id}`, amountVnd: 100000, tipVnd: 20000,
+      method: 'VIETQR', paidAt: oldDate, receivedBy: staffId, cashGivenVnd: 150000, changeVnd: 30000,
+      payosOrderCode: `legacy-${doc.id}`, providerTransactionReference: `old-bank-${doc.id}` });
+    expect(stored.shopPayments[1]).toMatchObject({ amountVnd: 0, tipVnd: 50000 });
+    expect(stored.tips).toHaveLength(2);
+    expect(stored.tips[0]).toMatchObject({ tipId: `legacy-tip:${doc.id}`, amountVnd: 20000,
+      paidAt: oldDate, method: 'VIETQR', sitterId: legacySitter, paymentId: `legacy:${doc.id}` });
+    const receipt = await createBillingDocumentsService({ connection, clock: () => nowMs }).read(actor, 'GROOMING', doc.id);
+    expect(receipt.payments).toHaveLength(2);
+    expect(receipt.payments[0]).toMatchObject({
+      paymentId: `legacy:${doc.id}`, amountVnd: 100000, tipVnd: 20000,
+      paidAt: oldDate.toISOString(), transactionReference: `old-bank-${doc.id}`
+    });
+    expect(receipt.payments[1]).toMatchObject({ amountVnd: 0, tipVnd: 50000, paidAt: new Date(nowMs).toISOString() });
+    expect(receipt.payments.reduce((sum, item) => sum + item.tipVnd, 0)).toBe(70000);
+    expect(receipt.summary).toMatchObject({ totalCollectedVnd: 100000, remainingDueVnd: 0, tipVnd: 70000 });
+    const rows = await paymentReportRows({ $gte: new Date('2026-12-01T00:00:00Z'), $lt: new Date('2027-01-01T00:00:00Z') });
+    expect(rows).toHaveLength(2);
+    expect(rows.filter(row => +row.at === +oldDate)).toEqual([expect.objectContaining({ amountVnd: 120000, tipVnd: 20000 })]);
+    expect(rows.filter(row => +row.at === nowMs)).toEqual([expect.objectContaining({ amountVnd: 50000, tipVnd: 50000 })]);
+    expect(rows.reduce((sum, row) => sum + row.amountVnd, 0)).toBe(170000);
+    expect(rows.reduce((sum, row) => sum + row.tipVnd, 0)).toBe(70000);
+    const oldDayRows = await paymentReportRows({ $gte: new Date('2026-12-02T00:00:00Z'), $lt: new Date('2026-12-03T00:00:00Z') });
+    expect(oldDayRows).toEqual([expect.objectContaining({ amountVnd: 120000, tipVnd: 20000 })]);
+    const newDayRows = await paymentReportRows({ $gte: new Date('2026-12-11T00:00:00Z'), $lt: new Date('2026-12-12T00:00:00Z') });
+    expect(newDayRows).toEqual([expect.objectContaining({ amountVnd: 50000, tipVnd: 50000 })]);
+  });
+
+  test.each(['CASH', 'VIETQR'])('counter legacy %s keeps only shop additional amount outside prepaid', async method => {
+    const doc = await legacy({ counter: true });
+    expect(calculateGroomingPayable(await read(doc))).toMatchObject({ paidVnd: 30000, prepaidAppliedVnd: 100000, remainingDueVnd: 0 });
+    await collect(method, doc, { amountVnd: 0, tipVnd: 50000 });
+    const stored = await read(doc);
+    expect(stored.shopPayments[0]).toMatchObject({ amountVnd: 30000, tipVnd: 20000, paidAt: oldDate });
+    expect(calculateGroomingPayable(stored)).toMatchObject({ paidVnd: 30000, remainingDueVnd: 0, tipVnd: 70000 });
+    expect(stored.payment.amountVnd).toBe(130000);
+    const receipt = await createBillingDocumentsService({ connection, clock: () => nowMs }).read(actor, 'GROOMING', doc.id);
+    expect(receipt.payments).toHaveLength(3);
+    expect(receipt.payments[0]).toMatchObject({ amountVnd: 100000, tipVnd: 0 });
+    expect(receipt.payments[1]).toMatchObject({ paymentId: `legacy:${doc.id}`, amountVnd: 30000, tipVnd: 20000, paidAt: oldDate.toISOString() });
+    expect(receipt.payments[2]).toMatchObject({ amountVnd: 0, tipVnd: 50000, paidAt: new Date(nowMs).toISOString() });
+    expect(receipt.summary).toMatchObject({ totalCollectedVnd: 130000, remainingDueVnd: 0, tipVnd: 70000 });
+    const rows = await paymentReportRows({ $gte: new Date('2026-12-01T00:00:00Z'), $lt: new Date('2027-01-01T00:00:00Z') });
+    expect(rows).toHaveLength(2);
+    expect(rows.filter(row => +row.at === +oldDate)).toEqual([expect.objectContaining({ amountVnd: 50000, tipVnd: 20000 })]);
+    expect(rows.filter(row => +row.at === nowMs)).toEqual([expect.objectContaining({ amountVnd: 50000, tipVnd: 50000 })]);
+    expect(rows.reduce((sum, row) => sum + row.tipVnd, 0)).toBe(70000);
+  });
+
+  test.each(['CASH', 'VIETQR'])('NOT_PAID legacy %s settles debt without dropping the earlier partial collection', async method => {
+    const doc = await legacy({ partial: true });
+    await collect(method, doc, { amountVnd: 60000, tipVnd: 30000 });
+    const stored = await read(doc);
+    expect(stored).toMatchObject({ status: 'HANDED_BACK_PAID', outstandingAmountVnd: 0 });
+    expect(stored.shopPayments.map(row => row.amountVnd)).toEqual([40000, 60000]);
+    expect(stored.shopPayments[0].paidAt).toEqual(oldDate);
+    expect(calculateGroomingPayable(stored)).toMatchObject({ paidVnd: 100000, remainingDueVnd: 0, tipVnd: 50000 });
+    expect(await hasUnpaidGrooming(connection, doc.customerId)).toBe(false);
+  });
+
+  test.each(['handedBackAt', 'updatedAt', 'createdAt'])('legacy paidAt falls back to historical %s instead of collection time', async fallback => {
+    const doc = await legacy({ directReference: true });
+    const update = { $unset: { 'payment.paidAt': '', ...(fallback === 'createdAt' ? { updatedAt: '' } : {}) },
+      $set: { [fallback]: oldDate } };
+    await col('groomingappointments').updateOne({ _id: doc._id }, update);
+    await cash(doc, { amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 });
+    const stored = await read(doc);
+    expect(stored.shopPayments[0]).toMatchObject({ paidAt: oldDate, providerTransactionReference: `old-bank-${doc.id}` });
+    expect(stored.tips[0].paidAt).toEqual(oldDate);
+  });
+
+  test.each(['providerOrderCode', 'intentId', 'intentIdWithoutAppointmentField'])('legacy bank reference is recovered through the verified receipt %s', async field => {
+    const doc = await legacy();
+    const intentId = oid();
+    if (field === 'intentId' || field === 'intentIdWithoutAppointmentField') {
+      await col('paymentintents').insertOne({ _id: intentId, provider: 'PAYOS', providerReference: `legacy-${doc.id}`,
+        groomingAppointmentId: doc._id, state: 'PAID' });
+    }
+    await col('payments').updateOne({ groomingAppointmentId: doc._id }, {
+      $unset: { payosOrderCode: '', ...(field === 'intentIdWithoutAppointmentField' ? { groomingAppointmentId: '' } : {}) },
+      $set: { [field === 'providerOrderCode' ? 'providerOrderCode' : 'intentId']: field === 'providerOrderCode' ? `legacy-${doc.id}` : intentId }
+    });
+    await cash(doc, { amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 });
+    expect((await read(doc)).shopPayments[0].providerTransactionReference).toBe(`old-bank-${doc.id}`);
+  });
+
+  test.each(['CASH', 'VIETQR'])('legacy CASH receipt plus new %s collection shows each row once in billing documents and operational payment reports without double-counting old tip', async method => {
+    const doc = await legacy();
+    await col('payments').deleteMany({ groomingAppointmentId: doc._id });
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { 'payment.method': 'CASH', 'payment.paidAt': oldDate.toISOString() },
+      $unset: { 'payment.payosOrderCode': '', 'payment.providerTransactionReference': '' }
+    });
+    await collect(method, doc, { amountVnd: 0, tipVnd: 50000 });
+    const stored = await read(doc);
+    expect(stored.shopPayments[0].paidAt).toBeInstanceOf(Date);
+    expect(stored.shopPayments[0].paidAt).toEqual(oldDate);
+    const receipt = await createBillingDocumentsService({ connection, clock: () => nowMs }).read(actor, 'GROOMING', doc.id);
+    expect(receipt.payments).toHaveLength(2);
+    expect(receipt.payments[0]).toMatchObject({ paymentId: `legacy:${doc.id}`, method: 'CASH', amountVnd: 100000, tipVnd: 20000, paidAt: oldDate.toISOString() });
+    expect(receipt.payments[1]).toMatchObject({ method, amountVnd: 0, tipVnd: 50000, paidAt: new Date(nowMs).toISOString() });
+    expect(receipt.payments.reduce((sum, item) => sum + item.tipVnd, 0)).toBe(70000);
+    expect(receipt.summary).toMatchObject({ totalCollectedVnd: 100000, remainingDueVnd: 0, tipVnd: 70000 });
+    const rows = await paymentReportRows({ $gte: new Date('2026-12-01T00:00:00Z'), $lt: new Date('2027-01-01T00:00:00Z') });
+    expect(rows).toHaveLength(2);
+    expect(rows.filter(row => +row.at === +oldDate)).toEqual([expect.objectContaining({ method: 'CASH', amountVnd: 120000, tipVnd: 20000 })]);
+    expect(rows.filter(row => +row.at === nowMs)).toEqual([expect.objectContaining({ method, amountVnd: 50000, tipVnd: 50000 })]);
+    expect(rows.reduce((sum, row) => sum + row.tipVnd, 0)).toBe(70000);
+  });
+
+  test.each(['missing', 'ambiguous'])('legacy %s bank reference is left absent instead of guessed', async mode => {
+    const doc = await legacy();
+    if (mode === 'missing') await col('payments').deleteMany({ groomingAppointmentId: doc._id });
+    else {
+      await col('payments').insertOne({ _id: oid(), bookingId: oid(), groomingAppointmentId: doc._id,
+        provider: 'PAYOS', state: 'VERIFIED', providerEventId: `ambiguous-${doc.id}`,
+        payosOrderCode: `legacy-${doc.id}`, providerTransactionReference: `other-bank-${doc.id}`, receivedAt: oldDate });
+    }
+    await cash(doc, { amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 });
+    const stored = await read(doc);
+    expect(stored.shopPayments[0]).not.toHaveProperty('providerTransactionReference');
+    expect(calculateGroomingPayable(stored)).toMatchObject({ paidVnd: 100000, remainingDueVnd: 0, tipVnd: 70000 });
+  });
+
+  test('nonempty prior tip entries are preserved and remain authoritative when the legacy shop receipt is materialized', async () => {
+    const doc = await legacy();
+    const priorTip = { tipId: 'prior-tip-entry', amountVnd: 15000, method: 'CASH', paidAt: oldDate, sitterId: legacySitter };
+    await col('groomingappointments').updateOne({ _id: doc._id }, { $set: { tips: [priorTip] } });
+    await cash(doc, { amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 });
+    const stored = await read(doc);
+    expect(stored.tips[0]).toEqual(priorTip);
+    expect(stored.tips).toHaveLength(2);
+    expect(stored.shopPayments[0]).toMatchObject({ amountVnd: 100000, tipVnd: 15000, paidAt: oldDate });
+    expect(calculateGroomingPayable(stored)).toMatchObject({ paidVnd: 100000, tipVnd: 65000 });
+  });
+
+  test('a legacy receipt with no historical timestamp requires review and never fabricates the current payment date', async () => {
+    const doc = await legacy();
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $unset: { 'payment.paidAt': '', handedBackAt: '', updatedAt: '', createdAt: '' }
+    });
+    const before = await read(doc);
+    await expect(cash(doc, { amountVnd: 0, tipVnd: 50000, cashGivenVnd: 50000 }))
+      .rejects.toMatchObject({ status: 409, code: 'GROOMING_PAYMENT_REVIEW_REQUIRED' });
+    expect(await read(doc)).toEqual(before);
+  });
+});
+
+describe('UC-60 Leader 3 explicit VietQR cancellation', () => {
+  const cancel = async doc => service.cancelVietQrPayment(actor, doc.id, { expectedVersion: (await read(doc)).version });
+
+  test('pending provider cancellation releases summary and hand-back; later money is refunded exactly once', async () => {
+    const doc = await seed({ prepaid: true });
+    const intent = await qr(doc, { amountVnd: 0, tipVnd: 50000 });
+    const result = await cancel(doc);
+    expect(result).toMatchObject({ state: 'CANCELLED' });
+    expect(payos.getPaymentLink).toHaveBeenCalledWith(Number(intent.orderCode));
+    expect(payos.cancelPaymentLink).toHaveBeenCalledWith(Number(intent.orderCode), expect.any(String));
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) }))
+      .toMatchObject({ state: 'CANCELLED', cancelReason: 'STAFF_CANCELLED' });
+    expect(await service.getSummary(actor, doc.id)).toMatchObject({ hasPendingVietQr: false });
+    await service.completeHandBack(actor, doc.id, { expectedVersion: (await read(doc)).version });
+    const closed = await read(doc);
+    const { input, result: lateResult } = await webhook(intent);
+    expect(lateResult.status).toBe('RECONCILIATION_REQUIRED');
+    await service.recordVietQrWebhook(input);
+    await service.recordVietQrWebhook({ ...input, eventId: `${input.eventId}-new` });
+    expect(await read(doc)).toEqual(closed);
+    expect(await col('refunds').countDocuments({ sourceType: 'PAYOS_LATE_PAYMENT', amountVnd: 50000 })).toBe(1);
+  });
+
+  test('a PAID provider link refuses cancellation with a check-payment notice and preserves the pending intent', async () => {
+    const doc = await seed({ prepaid: true });
+    const intent = await qr(doc, { tipVnd: 50000 });
+    payos.getPaymentLink.mockResolvedValueOnce({ providerStatus: 'PAID', amountPaid: 50000, amount: 50000, orderCode: Number(intent.orderCode) });
+    await expect(cancel(doc)).rejects.toMatchObject({ status: 409, message: 'Khách đã thanh toán mã này. Bấm Kiểm tra thanh toán.' });
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) })).toMatchObject({ state: 'PENDING' });
+    expect(payos.cancelPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test.each(['lookup', 'cancel'])('provider %s timeout returns MSG32 and never cancels the intent in the database', async operation => {
+    const doc = await seed({ prepaid: true });
+    const intent = await qr(doc, { tipVnd: 50000 });
+    const before = await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) });
+    (operation === 'lookup' ? payos.getPaymentLink : payos.cancelPaymentLink).mockRejectedValueOnce(new Error('Synthetic timeout'));
+    await expect(cancel(doc)).rejects.toMatchObject({ status: 502, code: 'GROOMING_VIETQR_UNAVAILABLE', details: { messageCode: 'MSG32' } });
+    expect(await col('paymentintents').findOne({ _id: before._id })).toEqual(before);
+    if (operation === 'lookup') expect(payos.cancelPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test('a CREATING link confirmed absent at payOS may be cancelled locally while preserving the correlation reference', async () => {
+    const doc = await seed({ prepaid: true });
+    const intent = await qr(doc, { tipVnd: 50000 });
+    await col('paymentintents').updateOne({ _id: new Types.ObjectId(intent.intentId) }, {
+      $set: { linkState: 'CREATING', linkRequestedAt: new Date(nowMs - 61_000) },
+      $unset: { paymentLinkId: '', qrCode: '', checkoutUrl: '' }
+    });
+    payos.getPaymentLink.mockRejectedValueOnce(Object.assign(new Error('Synthetic missing link'), { code: 'PAYOS_LINK_NOT_FOUND' }));
+    await cancel(doc);
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) }))
+      .toMatchObject({ state: 'CANCELLED', cancelReason: 'STAFF_CANCELLED', providerReference: intent.orderCode });
+    expect(payos.cancelPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test('a CREATING link younger than 60 seconds returns COMMAND_PENDING without cancelling in the database', async () => {
+    const doc = await seed({ prepaid: true });
+    const intent = await qr(doc, { tipVnd: 50000 });
+    await col('paymentintents').updateOne({ _id: new Types.ObjectId(intent.intentId) }, {
+      $set: { linkState: 'CREATING', linkRequestedAt: new Date(nowMs - 10_000) },
+      $unset: { paymentLinkId: '', qrCode: '', checkoutUrl: '' }
+    });
+    const before = await col('paymentintents').findOne({ _id: new Types.ObjectId(intent.intentId) });
+    payos.getPaymentLink.mockRejectedValueOnce(Object.assign(new Error('Synthetic missing link'), { code: 'PAYOS_LINK_NOT_FOUND' }));
+    await expect(cancel(doc)).rejects.toMatchObject({
+      status: 409,
+      code: 'COMMAND_PENDING',
+      message: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.'
+    });
+    expect(await col('paymentintents').findOne({ _id: before._id })).toEqual(before);
+    expect(payos.cancelPaymentLink).not.toHaveBeenCalled();
+  });
+
+  test('cancelling while createPaymentLink is still in flight returns COMMAND_PENDING even past 60 seconds and lets creation finish READY', async () => {
+    const doc = await seed({ prepaid: true });
+    let currentMs = nowMs;
+    const liveService = createGroomingHandBack({ connection, clock: () => currentMs, payos });
+    let signal, finish;
+    const started = new Promise(resolve => { signal = resolve; });
+    const providerResult = new Promise(resolve => { finish = resolve; });
+    payos.createPaymentLink.mockImplementationOnce(() => { signal(); return providerResult; });
+    const creating = liveService.createVietQrPayment(actor, doc.id, { expectedVersion: 0, amountVnd: 0, tipVnd: 50000 }, 'cancel-inflight-key');
+    try {
+      await started;
+      currentMs = nowMs + 65_000;
+      await expect(liveService.cancelVietQrPayment(actor, doc.id, { expectedVersion: (await read(doc)).version }))
+        .rejects.toMatchObject({
+          status: 409,
+          code: 'COMMAND_PENDING',
+          message: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.'
+        });
+      expect(payos.cancelPaymentLink).not.toHaveBeenCalled();
+    } finally {
+      finish({ paymentLinkId: 'inflight-link', qrCode: 'inflight-qr', checkoutUrl: 'https://pay.payos.vn/web/inflight-link' });
+    }
+    const created = await creating;
+    expect(created).toMatchObject({ state: 'PENDING', linkState: 'READY', qrCode: 'inflight-qr' });
+    expect(await col('paymentintents').findOne({ _id: new Types.ObjectId(created.intentId) }))
+      .toMatchObject({ state: 'PENDING', linkState: 'READY', qrCode: 'inflight-qr', paymentLinkId: 'inflight-link' });
+  });
+
+  test('cancellation requires expectedVersion and refuses an obsolete appointment version before contacting payOS', async () => {
+    const doc = await seed({ prepaid: true });
+    await qr(doc, { tipVnd: 50000 });
+    await expect(service.cancelVietQrPayment(actor, doc.id, {}))
+      .rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED', details: { field: 'expectedVersion' } });
+    await expect(service.cancelVietQrPayment(actor, doc.id, { expectedVersion: 0 }))
+      .rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect(payos.getPaymentLink).not.toHaveBeenCalled();
   });
 });
