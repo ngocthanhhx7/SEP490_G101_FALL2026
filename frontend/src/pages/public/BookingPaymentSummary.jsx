@@ -1,6 +1,8 @@
 import { CreditCard, ShieldCheck } from 'lucide-react';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
+import { formatBookingAddress } from '../../utils/address-display.js';
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
 import './booking-payment-summary.css';
 
 const knownMoney = value => Number.isSafeInteger(value) && value >= 0;
@@ -55,7 +57,7 @@ export function BookingPaymentSummary({ booking, paymentAction, paymentDeadline,
         <dl className="uc49-payment__facts">
           <Row label="Dịch vụ">{unique(terms.map(row => row.serviceName))}</Row>
           <Row label="Thú cưng">{unique(pets)}</Row>
-          <Row label="Địa chỉ">{unique(terms.map(row => row.serviceAddress))}</Row>
+          <Row label="Địa chỉ">{unique(terms.map(row => formatBookingAddress({ location: row.serviceAddress, areaName: row.areaName, locationType: row.location })))}</Row>
           <Row label="Số buổi">{price.visitCount ?? terms.length} buổi{terms.length > 0 && terms.every(row => row.durationMinutes === terms[0].durationMinutes) && terms[0].durationMinutes > 0 ? ` · ${terms[0].durationMinutes} phút mỗi buổi` : ''}</Row>
         </dl>
       </section>
@@ -65,7 +67,7 @@ export function BookingPaymentSummary({ booking, paymentAction, paymentDeadline,
           <Row label="Giá cơ bản">{amount(price.baseVnd)}</Row>
           <Row label="Phụ phí thú cưng">{knownMoney(price.surchargeVnd) ? '+ ' + amount(price.surchargeVnd) : amount(price.surchargeVnd)}</Row>
           <Row label="Tạm tính trước ưu đãi" className="uc49-payment__subtotal">{amount(price.grossVnd)}</Row>
-          <Row label={'Giảm nhiều buổi' + percent(price.comboBps)} className="uc49-payment__discount">{discount(price.discountVnd)}</Row>
+          <Row label={comboDiscountLabel({ visitCount: price.visitCount ?? terms.length, comboPerVisitBps: price.comboPerVisitBps, comboMaxBps: price.comboMaxBps }) + percent(price.comboBps)} className="uc49-payment__discount">{discount(price.discountVnd)}</Row>
           <Row label={'Ưu đãi hạng' + (tiers[price.tierCode] ? ' ' + tiers[price.tierCode] : '') + percent(price.tierDiscountBps)} className="uc49-payment__discount">{discount(price.tierDiscountVnd)}</Row>
           {price.pickupFeeVnd > 0 && <Row label="Phí đón và trả tận nhà">{amount(price.pickupFeeVnd)}</Row>}
           {price.orderFeeVnd > 0 && <Row label="Phí đã lưu">{amount(price.orderFeeVnd)}</Row>}

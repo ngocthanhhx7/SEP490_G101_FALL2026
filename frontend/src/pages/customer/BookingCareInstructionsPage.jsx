@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Info, Lock, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Info, Pencil } from 'lucide-react';
 import { Button, Notice, Toast } from '../../components/ui/index.js';
+import { CareInstructionsEditor } from '../../components/care/CareInstructionsEditor.jsx';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { createVisitCareInstructionsApi } from '../../services/visit-care-instructions-api.js';
@@ -47,7 +48,7 @@ function buildDraftFromVisit(visit) {
     tasks: (visit?.tasks ?? []).map(task => ({
       itemId: task.itemId ?? null,
       label: task.label ?? '',
-      required: task.required === true,
+      required: task.locked === true ? task.required === true : false,
       locked: task.locked === true
     })),
     homeAccessNote: visit?.homeAccessNote ?? '',
@@ -95,6 +96,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
   const [dataOverride, setDataOverride] = useState(null);
   const [selectedVisitId, setSelectedVisitId] = useState(null);
   const [draft, setDraft] = useState(null);
+  const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [saveBlocked, setSaveBlocked] = useState('');
@@ -120,6 +122,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
     if (selectedVisit) {
       setSelectedVisitId(selectedVisit.visitId);
       setDraft(buildDraftFromVisit(selectedVisit));
+      setIsEditing(false);
       setFormError('');
     }
   }, [selectedVisit?.visitId, selectedVisit?.version, selectedVisit?.instructionVersion]);
@@ -147,42 +150,16 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
     if (saving || !visit) return;
     setSelectedVisitId(visit.visitId);
     setDraft(buildDraftFromVisit(visit));
+    setIsEditing(false);
     setFormError('');
     setSaveBlocked('');
-  }
-
-  function updatePet(petId, field, value) {
-    setDraft(current => ({
-      ...current,
-      pets: current.pets.map(pet => (pet.petId === petId ? { ...pet, [field]: value } : pet))
-    }));
-  }
-
-  function updateTask(index, patch) {
-    setDraft(current => ({
-      ...current,
-      tasks: current.tasks.map((task, idx) => (idx === index ? { ...task, ...patch } : task))
-    }));
-  }
-
-  function addTask() {
-    setDraft(current => ({
-      ...current,
-      tasks: [...current.tasks, { itemId: null, label: '', required: false, locked: false }]
-    }));
-  }
-
-  function removeTask(index) {
-    setDraft(current => ({
-      ...current,
-      tasks: current.tasks.filter((_, idx) => idx !== index)
-    }));
   }
 
   function discardChanges() {
     if (!selectedVisit) return;
     setDraft(buildDraftFromVisit(selectedVisit));
     setFormError('');
+    setIsEditing(false);
   }
 
   async function refreshScope() {
@@ -232,7 +209,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
         tasks: draft.tasks.map(task => ({
           ...(task.itemId ? { itemId: task.itemId } : {}),
           label: task.label.trim(),
-          required: task.required
+          required: task.locked === true ? task.required === true : false
         })),
         homeAccessNote: draft.homeAccessNote,
         applyToLater,
@@ -253,6 +230,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
           : refreshed;
         if (next) { setSelectedVisitId(next.visitId); setDraft(buildDraftFromVisit(next)); }
       }
+      setIsEditing(false);
       setToastMessage(MSG51_SAVED);
     } catch (error) {
       setFormError(errorMessage(error));
@@ -392,119 +370,26 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                 {formError}
               </Notice>}
 
-              <section aria-label="Hướng dẫn theo từng thú cưng">
-                <h2>Hướng dẫn theo thú cưng</h2>
-                {draft.pets.map(pet => (
-                  <div key={pet.petId} className="booking-care-page__pet-card">
-                    <h3>{pet.name}</h3>
-                    <div className="booking-care-page__field">
-                      <label htmlFor={`care-feeding-${pet.petId}`}>Cho ăn ({pet.name})</label>
-                      <textarea
-                        id={`care-feeding-${pet.petId}`}
-                        rows={3}
-                        maxLength={1000}
-                        disabled={readOnly || saving}
-                        value={pet.feeding}
-                        onChange={event => updatePet(pet.petId, 'feeding', event.target.value)}
-                      />
-                    </div>
-                    <div className="booking-care-page__field">
-                      <label htmlFor={`care-medicine-${pet.petId}`}>Thuốc ({pet.name})</label>
-                      <textarea
-                        id={`care-medicine-${pet.petId}`}
-                        rows={2}
-                        maxLength={1000}
-                        disabled={readOnly || saving}
-                        value={pet.medicine}
-                        onChange={event => updatePet(pet.petId, 'medicine', event.target.value)}
-                      />
-                      <p className="booking-care-page__hint">Chỉ để tham khảo. Người chăm sóc không cho thú cưng dùng thuốc.</p>
-                    </div>
-                    <div className="booking-care-page__field">
-                      <label htmlFor={`care-behavior-${pet.petId}`}>Hành vi ({pet.name})</label>
-                      <textarea
-                        id={`care-behavior-${pet.petId}`}
-                        rows={2}
-                        maxLength={1000}
-                        disabled={readOnly || saving}
-                        value={pet.behavior}
-                        onChange={event => updatePet(pet.petId, 'behavior', event.target.value)}
-                      />
-                    </div>
-                    <div className="booking-care-page__field">
-                      <label htmlFor={`care-requirements-${pet.petId}`}>Yêu cầu chăm sóc ({pet.name})</label>
-                      <textarea
-                        id={`care-requirements-${pet.petId}`}
-                        rows={2}
-                        maxLength={1000}
-                        disabled={readOnly || saving}
-                        value={pet.careRequirements}
-                        onChange={event => updatePet(pet.petId, 'careRequirements', event.target.value)}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </section>
+              <CareInstructionsEditor
+                mode={isEditing && !readOnly ? 'edit' : 'view'}
+                serviceName={selectedVisit.serviceName || ''}
+                location={selectedVisit.location || 'HOME'}
+                lockedTasks={draft.tasks.filter(task => task.locked)}
+                value={draft}
+                disabled={readOnly || saving}
+                onChange={nextVal => {
+                  const locked = draft.tasks.filter(task => task.locked);
+                  const custom = (nextVal.tasks ?? []).filter(task => !task.locked);
+                  setDraft(current => ({
+                    ...current,
+                    pets: nextVal.pets ?? current.pets,
+                    tasks: [...locked, ...custom],
+                    homeAccessNote: nextVal.homeAccessNote ?? ''
+                  }));
+                }}
+              />
 
-              <section className="booking-care-page__tasks" aria-label="Việc cần làm trong buổi">
-                <h2>Việc cần làm trong buổi</h2>
-                <p className="booking-care-page__hint">Việc mặc định của dịch vụ không thể sửa hoặc xoá. Không thêm nhiệm vụ cho thú cưng dùng thuốc.</p>
-                {draft.tasks.map((task, index) => (
-                  <div key={task.itemId ?? `new-${index}`} className="booking-care-page__task-row">
-                    {task.locked ? <div className="booking-care-page__locked-task"><Lock size={16} aria-hidden="true" /><span>{task.label}</span></div> : <textarea
-                      aria-label={`Việc cần làm ${index + 1}`}
-                      rows={2}
-                      maxLength={200}
-                      disabled={readOnly || saving || task.locked}
-                      value={task.label}
-                      placeholder="Nhập việc cần làm..."
-                      onChange={event => updateTask(index, { label: event.target.value })}
-                    />}
-                    <label className="booking-care-page__check">
-                      <input
-                        type="checkbox"
-                        checked={task.required}
-                        disabled={readOnly || saving || task.locked}
-                        onChange={event => updateTask(index, { required: event.target.checked })}
-                      />
-                      {task.locked ? (task.required ? 'Bắt buộc · Mặc định' : 'Mặc định') : 'Bắt buộc'}
-                    </label>
-                    {!task.locked && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        aria-label={`Xoá việc ${index + 1}`}
-                        disabled={readOnly || saving}
-                        onClick={() => removeTask(index)}
-                      >
-                        <Trash2 size={16} />
-                      </Button>
-                    )}
-                  </div>
-                ))}
-                {!readOnly && (
-                  <div>
-                    <Button type="button" variant="secondary" disabled={saving || draft.tasks.length >= 30} onClick={addTask}>
-                      <Plus size={16} /> Thêm việc
-                    </Button>
-                  </div>
-                )}
-              </section>
-
-              <section className="booking-care-page__field" aria-label="Ghi chú vào nhà">
-                <label htmlFor="care-home-access-note">Ghi chú vào nhà (tuỳ chọn)</label>
-                <textarea
-                  id="care-home-access-note"
-                  rows={2}
-                  maxLength={1000}
-                  disabled={readOnly || saving}
-                  value={draft.homeAccessNote}
-                  onChange={event => setDraft(current => ({ ...current, homeAccessNote: event.target.value }))}
-                />
-                <p className="booking-care-page__hint">Chỉ người chăm sóc của buổi thấy, từ 1 giờ trước buổi đến khi check-out.</p>
-              </section>
-
-              {laterEligibleVisits.length > 0 && !selectedVisit.cancelled && !selectedVisit.locked && (
+              {isEditing && !readOnly && laterEligibleVisits.length > 0 && !selectedVisit.cancelled && !selectedVisit.locked && (
                 <section className="booking-care-page__scope">
                 <label className="booking-care-page__check">
                   <input
@@ -515,7 +400,7 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
                   />
                   Áp dụng cho các buổi sau ({laterEligibleVisits.length} buổi đủ điều kiện)
                 </label>
-                <p className="booking-care-page__hint">Chỉ áp dụng cho buổi của cùng nhóm thú cưng, chưa bắt đầu và còn ít nhất 2 giờ.</p>
+                <p className="booking-care-page__hint">Chỉ áp dụng cho buổi của cùng thú cưng, chưa bắt đầu và còn ít nhất 2 giờ.</p>
                 {(draft.applyToLater || selectedVisit.withinTwoHours) && <ul aria-label="Các buổi sẽ cập nhật">
                   {laterEligibleVisits.map(visit => <li key={visit.visitId}>Buổi {visits.indexOf(visit) + 1} · {formatVisitTime(visit)}{visit.serviceName ? ' · ' + visit.serviceName : ''}</li>)}
                 </ul>}
@@ -524,12 +409,22 @@ export function BookingCareInstructionsPage({ api: suppliedApi, bookingId: suppl
 
               <div className="booking-care-page__actions">
                 <div className="booking-care-page__save-note"><Info size={18} aria-hidden="true" /><p>Thay đổi dưới 2 giờ trước buổi chăm chỉ áp dụng từ buổi sau đủ điều kiện. Nếu đã phân công, người chăm sóc phải đọc bản mới trước khi check-in.</p></div>
-                <Button type="button" variant="secondary" disabled={readOnly || saving || !!saveBlocked} onClick={discardChanges}>
-                  Huỷ thay đổi
-                </Button>
-                <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={readOnly || saving || !!saveBlocked}>
-                  Xác nhận hướng dẫn
-                </Button>
+                {isEditing && !readOnly ? (
+                  <>
+                    <Button type="button" variant="secondary" disabled={saving || !!saveBlocked} onClick={discardChanges}>
+                      Huỷ thay đổi
+                    </Button>
+                    <Button type="submit" loading={saving} loadingLabel="Đang lưu…" disabled={saving || !!saveBlocked}>
+                      Xác nhận hướng dẫn
+                    </Button>
+                  </>
+                ) : (
+                  !readOnly && (
+                    <Button type="button" onClick={() => setIsEditing(true)}>
+                      <Pencil size={16} aria-hidden="true" /> Cập nhật hướng dẫn
+                    </Button>
+                  )
+                )}
               </div>
             </form>
           )}

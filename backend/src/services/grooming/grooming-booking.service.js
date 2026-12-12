@@ -58,6 +58,7 @@ export function toGroomingAppointmentView(doc, hotline = null, extra = {}) {
     slot: { startAt: doc.slot.startAt.toISOString(), endAt: doc.slot.endAt.toISOString(), localDate: doc.slot.localDate, startLocalTime: doc.slot.startLocalTime },
     pets: doc.pets.map(pet => ({
       petId: String(pet.petId), name: pet.petSnapshot.name, status: pet.status, durationMinutes: pet.durationMinutes, finalPriceVnd: pet.finalPriceVnd,
+      ...(pet.careNote ? { careNote: pet.careNote } : {}),
       services: pet.services.map(service => ({ serviceId: String(service.serviceId), name: service.name, durationMinutes: service.durationMinutes,
         sizeLabel: service.sizeLabel ?? null, priceVnd: service.priceVnd })),
       ...(Number.isSafeInteger(pet.surchargeVnd) ? { surchargeVnd: pet.surchargeVnd } : {}),
@@ -182,16 +183,22 @@ export function createGroomingBooking({ connection, clock = Date.now, pricing, s
         throw new AppError(409, 'GROOMING_PRICE_CHANGED', 'Giá vừa thay đổi. Vui lòng xem lại giá cuối trước khi xác nhận.',
           { expectedTotalVnd: input.expectedTotalVnd, totalVnd: payableVnd });
       }
-      const pets = priced.pets.map(row => ({
-        petId: row.pet._id,
-        petSnapshot: { name: row.pet.name, species: row.pet.species, ...(row.pet.breedCode ? { breedCode: row.pet.breedCode } : {}),
-          ...(row.pet.weightKg === undefined ? {} : { weightKg: row.pet.weightKg }), petVersion: row.pet.version ?? 0, traits: row.pet.traits ?? [] },
-        services: row.lines.map(line => ({ serviceId: new Types.ObjectId(line.serviceId), serviceVersion: line.serviceVersion, name: line.label,
-          durationMinutes: line.durationMinutes, ...(line.sizeLabel ? { sizeLabel: line.sizeLabel } : {}), priceVnd: line.amountVnd,
-          priceVersion: line.priceVersion, policyVersion: line.policyVersion })),
-        answers: row.answers, finalPriceVnd: row.priceVnd, durationMinutes: row.durationMinutes,
-        slotKeys: groomingCoveredSlots(input.startAt, row.durationMinutes).map(groomingSlotKey)
-      }));
+      const careNoteByPet = new Map(input.pets.filter(row => row.careNote).map(row => [String(row.petId), row.careNote]));
+      const pets = priced.pets.map(row => {
+        const careNote = careNoteByPet.get(String(row.pet._id));
+        return {
+          petId: row.pet._id,
+          petSnapshot: { name: row.pet.name, species: row.pet.species, ...(row.pet.breedCode ? { breedCode: row.pet.breedCode } : {}),
+            ...(row.pet.weightKg === undefined ? {} : { weightKg: row.pet.weightKg }), petVersion: row.pet.version ?? 0, traits: row.pet.traits ?? [] },
+          services: row.lines.map(line => ({ serviceId: new Types.ObjectId(line.serviceId), serviceVersion: line.serviceVersion, name: line.label,
+            durationMinutes: line.durationMinutes, ...(line.sizeLabel ? { sizeLabel: line.sizeLabel } : {}), priceVnd: line.amountVnd,
+            priceVersion: line.priceVersion, policyVersion: line.policyVersion })),
+          answers: row.answers,
+          ...(careNote ? { careNote } : {}),
+          finalPriceVnd: row.priceVnd, durationMinutes: row.durationMinutes,
+          slotKeys: groomingCoveredSlots(input.startAt, row.durationMinutes).map(groomingSlotKey)
+        };
+      });
       const longestMinutes = Math.max(...pets.map(pet => pet.durationMinutes));
       const slot = { startAt: input.startAt, endAt: new Date(input.startAt.getTime() + longestMinutes * 60000),
         localDate: groomingLocalDate(input.startAt), startLocalTime: groomingLocalTime(input.startAt) };

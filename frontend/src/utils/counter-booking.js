@@ -58,7 +58,8 @@ export function normalizeCounterBookingService(service) {
   };
 }
 
-export function buildCounterBookingInput({ customer, draftId, petIds, lines, pickup, addressId, date, time, paymentMethod, answers }) {
+export function buildCounterBookingInput({ customer, draftId, petIds, lines, pickup, addressId, date, time, paymentMethod, answers, careNote }) {
+  const normalizedCareNote = typeof careNote === 'string' ? careNote.trim() : '';
   return {
     customerId: customer.id,
     ...(draftId ? { draftId } : {}),
@@ -78,7 +79,8 @@ export function buildCounterBookingInput({ customer, draftId, petIds, lines, pic
       })
     })),
     pickup: pickup ? { enabled: true, addressId } : { enabled: false },
-    ...(answers ? { answers } : {})
+    ...(answers ? { answers } : {}),
+    ...(normalizedCareNote ? { careNote: normalizedCareNote } : {})
   };
 }
 

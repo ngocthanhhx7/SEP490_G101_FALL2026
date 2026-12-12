@@ -237,6 +237,7 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
     }
     const internal = { session, counter: { staffId, receiptId: receipt.id, method: input.paymentMethod, paidAt: receipt.paidAt,
       phase: receipt.phase ?? 'PAID', ...(receipt.expiresAt ? { expiresAt: receipt.expiresAt } : {}),
+      ...(input.careNote ? { careNote: input.careNote } : {}),
       ...(receipt.providerReceipt ? { providerReceipt: receipt.providerReceipt } : {}),
       ...(receipt.responsibilityConsent ? { responsibilityConsent: receipt.responsibilityConsent } : {}) } };
     const customerActor = { userId: customerId, state: 'ACTIVE', roles: ['CUSTOMER'] };
@@ -258,7 +259,8 @@ export function createCounterCheckout({ connection, clock = Date.now, pricing, c
       const startAt = new Date(instantForShop(input));
       if (+startAt < clock() + 2 * 3600000) fail('VALIDATION_FAILED', 'Counter appointment must start at least two hours later');
       appointment = await grooming.booking.book(customerId, {
-        startAt: startAt.toISOString(), pets: spaPets,
+        startAt: startAt.toISOString(),
+        pets: input.careNote ? spaPets.map(pet => ({ ...pet, careNote: input.careNote })) : spaPets,
         expectedTotalVnd: shopQuote.totalVnd + (selectedPickup?.expectedFeeVnd ?? 0),
         ...(selectedPickup ? { pickup: selectedPickup } : {})
       }, 'counter:' + receipt.id, internal);

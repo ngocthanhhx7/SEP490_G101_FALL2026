@@ -238,6 +238,7 @@ export function SitterGroomingWorkPage({ api }) {
           <div className="grooming-work__card-head">
             <div>
               <h2 className="grooming-work__pet-name">{item.petName}</h2>
+              {item.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {item.careNote}</p>}
               {subtitle && <p className="grooming-work__pet-sub">{subtitle}</p>}
             </div>
             <span className={`grooming-work__status grooming-work__status--${item.status}`}>

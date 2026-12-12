@@ -10,7 +10,7 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
   const doc = { id: appointmentId, code: 'GR-1234', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
     version: 2, startAt: '2026-11-30T03:00:00.000Z',
     hasPickup: pickup, paymentRecorded: true,
-    pets: [{ id: petId, name: 'Bông', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
+    pets: [{ id: petId, name: 'Bông', careNote: 'Sợ tiếng máy sấy', status: checkedIn ? 'CHECKED_IN' : 'BOOKED',
       assignedSitterId: null }] };
   const api = {
     search: jest.fn().mockResolvedValue(doc),
@@ -30,6 +30,7 @@ function fixture({ checkedIn = false, pickup = false } = {}) {
 test('GBR-45 Staff cancels a checked-in pet only after confirming customer call and entering reason', async () => {
   const api = fixture({ checkedIn: true, pickup: true });
   expect(await screen.findByText('Bông')).toBeVisible();
+  expect(screen.getByText('Sợ tiếng máy sấy')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Huỷ không tính phí' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Huỷ không tính phí' }));

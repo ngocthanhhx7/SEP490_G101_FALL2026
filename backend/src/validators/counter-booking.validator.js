@@ -1,6 +1,8 @@
 import { exact, fail, id, instant, number } from './pet-care.validator.js';
 import { isGroomingDate } from '../utils/grooming-slot-time.js';
 import { GROOMING_BITE_ANSWERS, GROOMING_SKIN_ANSWERS } from '../constants/grooming.js';
+import { AppError } from '../utils/app-error.js';
+import { isMedicationTask } from '../utils/medication-task.js';
 
 function petIds(value) {
   if (!Array.isArray(value) || !value.length || value.length > 10 || new Set(value).size !== value.length)
@@ -15,7 +17,7 @@ export function counterDraftId(value) {
 }
 
 export function counterBookingInput(body) {
-  exact(body, ['customerId', 'petIds', 'date', 'slot', 'paymentMethod', 'lines', 'pickup', 'answers', 'draftId'],
+  exact(body, ['customerId', 'petIds', 'date', 'slot', 'paymentMethod', 'lines', 'pickup', 'answers', 'draftId', 'careNote'],
     ['customerId', 'date', 'slot', 'paymentMethod', 'lines', 'pickup']);
   const customerId = id(body.customerId);
   if (body.petIds !== undefined) petIds(body.petIds);
@@ -53,5 +55,17 @@ export function counterBookingInput(body) {
       !GROOMING_SKIN_ANSWERS.includes(answer.skinCondition)) fail('VALIDATION_FAILED', 'Complete each pet grooming answer');
     seen.add(answer.petId);
   }
-  return { customerId, ...(body.draftId === undefined ? {} : { draftId: counterDraftId(body.draftId) }), date: body.date, slot: body.slot, paymentMethod: body.paymentMethod, lines, pickup, answers };
+  let careNote;
+  if (body.careNote !== undefined) {
+    if (typeof body.careNote !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(body.careNote)) {
+      fail('VALIDATION_FAILED', 'Invalid counter care note');
+    }
+    const trimmed = body.careNote.trim();
+    if (trimmed.length > 500) fail('VALIDATION_FAILED', 'Care note must be at most 500 characters');
+    if (trimmed && isMedicationTask(trimmed)) {
+      throw new AppError(422, 'MEDICATION_TASK_NOT_ALLOWED', 'Medication is informational only');
+    }
+    if (trimmed) careNote = trimmed;
+  }
+  return { customerId, ...(body.draftId === undefined ? {} : { draftId: counterDraftId(body.draftId) }), ...(careNote ? { careNote } : {}), date: body.date, slot: body.slot, paymentMethod: body.paymentMethod, lines, pickup, answers };
 }

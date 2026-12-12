@@ -2,6 +2,7 @@ import { canRecoverUnpublishedAttempt, runPaymentLinkAttempt } from './booking-p
 import { DEFAULT_BOOKING_LIMITS, PUBLISHED_VISIT_PRICING_SERVICE_CODES } from '../../constants/booking-policy.js';
 import { createBookingPolicyService } from './booking-policy.service.js';
 import { createServiceAreaCatalog } from '../service-area-catalog.service.js';
+import { isAddressWithinOperationalCoverage } from '../../utils/service-area-bounds.js';
 import { hasPreviousPetSitter, listPreviousPetSitters } from '../customer-care-history.service.js';
 import { findOverlappingGroomingPet, findOverlappingPetVisit } from '../pet-schedule-occupancy.service.js';
 import { createHash, randomInt } from 'node:crypto';
@@ -34,6 +35,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { assertFinanceSourceStorage } from '../settlements/source-provisioning.js';
 import { checkoutVisitMoney, CHECKOUT_POLICY_VERSION, PREPAY_WINDOW_MS } from './checkout-snapshot.service.js';
 import { assertMatchSelection } from './match-selection.service.js';
+import { CARE_INSTRUCTIONS_LIMITS } from '../../validators/visit-care-instructions.validator.js';
 import { extractVisitCareInstructions } from '../care/visit-care-instructions.service.js';
 import { captureServiceWorkflow } from '../care/workflow-snapshot.service.js';
 import { boardingCarePlan } from './boarding-care-plan.service.js';
@@ -140,6 +142,7 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
       return { recommendationAllowed: false, facilityAddress: facilityAddress ?? null, sitters,
         groomingPaymentOutstanding: await hasUnpaidGrooming(connection, actor.userId),
         ...(responsibility && { responsibilityPolicyVersionId: policy?.versionId ?? null }),
+        serverNow: now().toISOString(),
         paymentWindowMinutes: paymentWindowMs / 60000, policyVersion: CHECKOUT_POLICY_VERSION,
         bookingLimits: { noticeHours: limits.noticeHours, maxSpanDays: limits.maxSpanDays,
           ...(demoWindow ? { noticeMinutes: limits.noticeMinutes } : {}) } };
@@ -239,6 +242,12 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           fail('CARE_INSTRUCTIONS_CONSENT_REQUIRED', 'Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.', 422);
         const bookingId = new Types.ObjectId(), visits = [], seenPets = new Set(), seenAddresses = new Set();
         const inputIndex = new Map(input.visits.map((row, index) => [row, index])), visitInputs = [];
+        const preCare = input.careInstructions ?? null;
+        if (onlineCheckout && !counter && preCare?.confirmed === false && (preCare.pets.length || preCare.tasks.length || preCare.homeAccessNote)) {
+          fail('CARE_INSTRUCTIONS_CONSENT_REQUIRED', 'Xác nhận hướng dẫn chăm sóc trước khi đặt lịch.', 422);
+        }
+        const preCarePetMap = new Map((preCare?.pets ?? []).map(entry => [entry.petId, entry]));
+        const profileField = val => val ? { status: 'KNOWN', value: val } : { status: 'NOT_PROVIDED' };
         for (let itemIndex = 0; itemIndex < selections.length; itemIndex++) {
           const selection = selections[itemIndex], quoted = result.items[itemIndex];
           const filter = { serviceId: oid(selection.serviceId), effectiveAt: { $lte: at } };
@@ -262,6 +271,10 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
           if (pricing.billingMode === 'PER_VISIT' && selection.durationMinutes !== presentation?.durationMinutes)
             fail('QUOTE_CHANGED', 'Use the published service duration', 409);
           const pets = await Pet.find({ _id: { $in: selection.petIds }, ownerId: actor.userId, state: 'ACTIVE' }).session(session).lean();
+          const selectedPetIdSet = new Set(selection.petIds.map(idValue => String(idValue).toLowerCase()));
+          if (preCare && [...preCarePetMap.keys()].some(pid => !selectedPetIdSet.has(pid))) {
+            fail('CARE_PET_MISMATCH', 'Pet does not belong to the selected visit', 422);
+          }
           if (careConsent && pets.length === 1
             && (String(pets[0]._id) !== careConsent.petId || (pets[0].version ?? 0) !== careConsent.petVersion))
             fail('CARE_INSTRUCTIONS_PROFILE_CHANGED', 'Hồ sơ của bé đã thay đổi. Hãy kiểm tra và xác nhận lại hướng dẫn chăm sóc.', 409);
@@ -311,6 +324,11 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 throw error;
               }
               if (!address.pointConfirmedAt) fail(onlineCheckout && !counter ? 'CHECKOUT_ADDRESS_UNAVAILABLE' : 'RESOURCE_NOT_FOUND', 'Owned confirmed address unavailable', 404);
+              if (!isAddressWithinOperationalCoverage(address)) {
+                throw new AppError(422, 'ADDRESS_OUT_OF_SERVICE_AREA', 'Địa chỉ này nằm ngoài khu vực Hà Nội đang phục vụ.', {
+                  fields: { addressId: row.addressId }
+                });
+              }
               point = address.point;
               privateAccessNotes = address.privateAccessNotes ?? '';
               selectedAddress = address;
@@ -338,6 +356,35 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
                 throw error;
               }
             }
+            const canAttachAccessNote = row.location !== 'FACILITY' || Boolean(pickupSnapshot);
+            const effectivePrivateAccessNotes = canAttachAccessNote && preCare?.homeAccessNote !== undefined
+              ? (preCare.homeAccessNote || privateAccessNotes)
+              : (canAttachAccessNote ? privateAccessNotes : '');
+            const versionedTasks = version.tasks?.length
+              ? [...version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
+                { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }]
+              : null;
+            const legacyChecklistItems = [
+              { itemId: 'service-scope', label: version.scope },
+              { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }
+            ];
+            const customPreCareTasks = (preCare?.tasks ?? []).map((task, idx) => ({
+              itemId: `custom-task-${idx + 1}`,
+              label: task.label,
+              required: false
+            }));
+            const checklistItems = [...(versionedTasks ?? legacyChecklistItems), ...customPreCareTasks];
+            if (checklistItems.length > CARE_INSTRUCTIONS_LIMITS.maxTasks) {
+              const available = CARE_INSTRUCTIONS_LIMITS.maxTasks - (versionedTasks ?? legacyChecklistItems).length;
+              fail('VALIDATION_FAILED', `Dịch vụ này cho phép tối đa ${available} dặn dò bổ sung mỗi buổi.`, 422);
+            }
+            const checklistItemIds = versionedTasks
+              ? versionedTasks.filter(task => task.required).map(task => task.itemId)
+              : ['service-scope', 'pet-condition'];
+            const customerNotesFallback = preCare?.pets?.map(p => p.careRequirements).filter(Boolean).join('\n')
+              || row.careRequirements
+              || counter?.careNote
+              || '';
             visitInputs.push(row);
             visits.push({ _id: new Types.ObjectId(), bookingId, customerId: oid(actor.userId), serviceId: oid(selection.serviceId),
               petIds: pets.map(p => p._id), sitterId: null, state: 'SCHEDULED', version: 0, sequence: visits.length,
@@ -348,24 +395,34 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
               evidenceRefs: [], snapshots: { ...amounts[index], ...(pickupSnapshot ? { pickup: pickupSnapshot } : {}), ...(workflow ? { workflow } : {}), boarding, serviceName: version.name, serviceAddress, ...(point ? { point } : {}),
                 serviceScope: version.scope,
                 ...(version.tasks?.length ? {
-                  serviceTasks: version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
-                  checklistItemIds: [...version.tasks.filter(task => task.required).map(task => task.taskId), 'pet-condition'],
-                  checklistItems: [...version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required })),
-                    { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true }]
-                } : {
-                  checklistItemIds: ['service-scope', 'pet-condition'],
-                  checklistItems: [{ itemId: 'service-scope', label: version.scope }, { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc' }]
-                }),
+                  serviceTasks: version.tasks.map(({ taskId, label, required }) => ({ itemId: taskId, label, required }))
+                } : {}),
+                checklistItemIds,
+                checklistItems,
                 serviceVersion: version.version, servicePolicyVersion: policy.version, priceVersion: price.version, pricingPolicyVersion: pricing.version,
                 careMinutes: selection.durationMinutes, ...(selection.dayCount ? { dayCount: selection.dayCount } : {}),
-                care: { schemaVersion: 1, capturedAt: at, privateAccessNotes,
-                  ...(row.careRequirements ? { customerInstructions: row.careRequirements } : {}),
-                  pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
-                    ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
-                    careNeedsConfirmed: p.careNeedsConfirmed === true,
-                    vaccinationStatus: p.vaccinationStatus ?? 'UNKNOWN',
-                    lastVaccinationDate: p.lastVaccinationDate ?? null,
-                    careProfile: p.careProfile ?? {} })) },
+                care: { schemaVersion: 1, capturedAt: at, privateAccessNotes: effectivePrivateAccessNotes,
+                  ...(customerNotesFallback ? { customerInstructions: customerNotesFallback } : {}),
+                  pets: pets.map(p => {
+                    const supplied = preCarePetMap.get(String(p._id).toLowerCase());
+                    const baseProfile = p.careProfile ?? {};
+                    return {
+                      id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg,
+                      ageMonths: p.ageMonths ?? null, sex: p.sex ?? 'UNKNOWN', traits: p.traits, version: p.version,
+                      careNeedsConfirmed: p.careNeedsConfirmed === true,
+                      vaccinationStatus: p.vaccinationStatus ?? 'UNKNOWN',
+                      lastVaccinationDate: p.lastVaccinationDate ?? null,
+                      careProfile: supplied ? {
+                        ...baseProfile,
+                        feeding: profileField(supplied.feeding),
+                        medication: profileField(supplied.medicine),
+                        handling: profileField(supplied.behavior),
+                        ...(supplied.careRequirements !== undefined
+                          ? { careRequirements: profileField(supplied.careRequirements) }
+                          : {})
+                      } : baseProfile
+                    };
+                  }) },
                 ...(selection.distanceMeters ? { distanceMeters: selection.distanceMeters } : {}),
                 pets: pets.map(p => ({ id: String(p._id), name: p.name, species: p.species, weightKg: p.weightKg, traits: p.traits, version: p.version })) } });
           }
@@ -416,9 +473,18 @@ export function createBookingCheckoutService({ connection, clock = Date.now, pro
         visits.sort((a, b) => a.startAt - b.startAt || a.sequence - b.sequence);
         visits.forEach((visit, sequence) => {
           visit.sequence = sequence;
-          if (careConsent) {
+          if (careConsent || preCare || counter?.careNote) {
             const { version, pets, tasks, homeAccessNote } = extractVisitCareInstructions(visit, at);
-            visit.careInstructions = { version, confirmedAt: at, confirmedBy: oid(actor.userId), pets, tasks, homeAccessNote };
+            visit.careInstructions = {
+              version,
+              confirmedAt: at,
+              confirmedBy: oid(counter?.staffId ?? actor.userId),
+              source: counter ? 'COUNTER_STAFF_ASSISTED' : 'CUSTOMER_PRE_CHECKOUT',
+              updatedAfterAssigned: false,
+              pets,
+              tasks,
+              homeAccessNote
+            };
           }
         });
         const pickupFeeVnd = visits.reduce((total, visit) => total + (visit.snapshots.pickup?.feeVnd ?? 0), 0);

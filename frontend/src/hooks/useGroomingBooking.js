@@ -4,7 +4,7 @@ import { apiErrorFeedback } from '../utils/api-error-feedback.js';
 import { isUncertainOutcome } from '../utils/product-format.js';
 import { GROOMING_DEBT_BLOCKS_BOOKING } from '../constants/booking-messages.js';
 import { MSG64 } from '../constants/grooming-messages.js';
-import { groomingOrderIssue, quotePets, slotPets } from '../utils/grooming-booking.js';
+import { bookPets, groomingOrderIssue, quotePets, slotPets } from '../utils/grooming-booking.js';
 
 const UNCERTAIN = 'Chưa nhận được xác nhận lịch hẹn. Bạn có thể bấm "Xác nhận đặt lịch" lần nữa: một lịch đã đặt sẽ không bị đặt hai lần.';
 const blank = { status: 'idle' };
@@ -66,7 +66,7 @@ export function useGroomingBooking({ api, serviceId }) {
   const togglePet = pet => { changed(); setPicked(current => {
     if (current[pet.id]) return without(current, pet.id);
     const first = options.services.find(row => row.id === serviceId && row.bookable && row.species.includes(pet.species));
-    return { ...current, [pet.id]: { serviceIds: first ? [first.id] : [], answers: { biteOrScratch: null, skinCondition: null } } };
+    return { ...current, [pet.id]: { serviceIds: first ? [first.id] : [], answers: { biteOrScratch: null, skinCondition: null }, careNote: '' } };
   }); };
   const toggleService = (petId, id) => { changed(); setPicked(current => {
     const ids = current[petId].serviceIds;
@@ -74,12 +74,14 @@ export function useGroomingBooking({ api, serviceId }) {
   }); };
   const answer = (petId, code, value) => { changed(); setPicked(current => ({ ...current,
     [petId]: { ...current[petId], answers: { ...current[petId].answers, [code]: value } } })); };
+  const setCareNote = (petId, careNote) => { changed(); setPicked(current => ({ ...current,
+    [petId]: { ...current[petId], careNote } })); };
   const chooseDate = value => { changed(); setDate(value); setTime(''); };
   const chooseTime = value => { if (busy || pending) return; setNotice(''); setTime(value); };
 
   async function confirm(pickup, onPickupBlocked) {
     if (locked.current || !canConfirm) return;
-    const body = pending ? command.current.body : { startAt: selectedSlot.startAt, pets: quotePets(picked),
+    const body = pending ? command.current.body : { startAt: selectedSlot.startAt, pets: bookPets(picked),
       expectedTotalVnd: quote.data.totalVnd + (pickup?.expectedFeeVnd ?? 0), ...(pickup ? { pickup } : {}) };
     // The same key is reused for an unchanged request, so a retry after an uncertain reply can never book twice.
     const fingerprint = JSON.stringify(body);
@@ -121,6 +123,6 @@ export function useGroomingBooking({ api, serviceId }) {
 
   return { setup, options, pets, picked, date, time, slots, quote, priceReady, selectedSlot, orderIssue, canConfirm, notice, busy, pending, booked,
     noShowBlocked, noShowHotline,
-    togglePet, toggleService, answer, chooseDate, chooseTime, confirm,
+    togglePet, toggleService, answer, setCareNote, chooseDate, chooseTime, confirm,
     reloadSlots: () => setSlotRevision(value => value + 1), reloadQuote: () => setQuoteRevision(value => value + 1) };
 }

@@ -169,6 +169,7 @@ export function createGroomingStaffResolution({
           id: petSubId,
           petRecordId,
           name: pet.petSnapshot?.name ?? 'Thú cưng',
+          ...(pet.careNote ? { careNote: pet.careNote } : {}),
           species: pet.petSnapshot?.species ?? null,
           breedCode,
           breedName: breedCode && ctx?.breedNames ? (ctx.breedNames.get(breedCode) ?? null) : null,

@@ -67,7 +67,7 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
       {
         appointmentId: appId, appointmentCode: 'GR-5001', version: 1, localDate: '2026-12-03',
         startAt: '2026-12-03T02:00:00.000Z', startLocalTime: '09:00', checkInAt: '2026-12-03T02:05:00.000Z',
-        customerName: 'Trần Văn Minh', petId: petWaitingId, petName: 'Milo', species: 'DOG',
+        customerName: 'Trần Văn Minh', petId: petWaitingId, petName: 'Milo', careNote: 'Sợ tiếng máy sấy', species: 'DOG',
         breedName: 'Corgi', weightKg: 12, services: [{ name: 'Tắm và vệ sinh thú cưng', durationMinutes: 60 }],
         status: 'CHECKED_IN', answers: { biteOrScratch: 'NO', skinCondition: 'NO' },
         checkInCondition: 'Lông hơi rối ở đuôi', groomingNotes: []
@@ -100,6 +100,7 @@ test('UC-91 SitterGroomingWorkPage runs Start, Ready (MSG144), Safety Stop (MSG0
   );
 
   expect(await screen.findByText('Milo')).toBeVisible();
+  expect(screen.getByText('Sợ tiếng máy sấy')).toBeVisible();
   expect(screen.getByText('Bơ')).toBeVisible();
   expect(screen.getByText('Chờ làm')).toBeVisible();
   expect(screen.getByText('Đang làm')).toBeVisible();
