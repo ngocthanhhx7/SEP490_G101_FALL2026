@@ -114,7 +114,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   }), [personal.emergencyContact, savedEmergency]);
   const emergencyChanged = Object.hasOwn(personal, 'emergencyContact');
   const emergencyValidation = useMemo(() => validateEmergencyContact(emergency), [emergency]);
-  const emergencyErrors = emergencySubmitted
+  const emergencyErrors = emergencySubmitted || emergencyChanged
     ? { ...emergencyValidation.errors, ...serverEmergencyErrors }
     : serverEmergencyErrors;
   const relationshipOptions = useMemo(() => (
@@ -347,13 +347,15 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           onChange={event => editEmergency('phone', event.target.value)}
           error={emergencyErrors.phone}
         />
-        <Input
+        <Select
           label="Mối quan hệ"
           value={emergency.relationship}
-          maxLength={40}
           onChange={event => editEmergency('relationship', event.target.value)}
           error={emergencyErrors.relationship}
-        />
+        >
+          <option value="">Chọn quan hệ</option>
+          {relationshipOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </Select>
       </div>
       <p className="customer-profile-hint">
         Thông tin này chỉ dùng để liên hệ khi Paw World Care không thể liên lạc với bạn trong lúc cung cấp dịch vụ.

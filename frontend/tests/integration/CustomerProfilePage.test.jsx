@@ -241,8 +241,8 @@ test('validates emergency contact fields and preserves the draft until corrected
   fireEvent.change(family, { target: { value: 'Nguyễn' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Mai Lan' } });
   fireEvent.change(phone, { target: { value: '123' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Mối quan hệ' }), { target: { value: 'Mẹ' } });
-  expect(screen.getByText('Nhập số điện thoại Việt Nam hợp lệ.')).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Mối quan hệ' }), { target: { value: 'PARENT' } });
+  expect(screen.getByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
   expect(apiRequest.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
 
@@ -250,7 +250,8 @@ test('validates emergency contact fields and preserves the draft until corrected
   expect(family).toHaveValue('Linh');
   expect(screen.getByRole('textbox', { name: 'Họ tên' })).toHaveValue('');
   expect(phone).toHaveValue('');
-  expect(screen.queryByText('Nhập số điện thoại Việt Nam hợp lệ.')).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Mối quan hệ' })).toHaveValue('');
+  expect(screen.queryByText('Vui lòng nhập số điện thoại hợp lệ (10 số, bắt đầu bằng 0).')).not.toBeInTheDocument();
 });
 
 test('keeps a valid emergency contact draft after a recoverable server error', async () => {
@@ -262,13 +263,13 @@ test('keeps a valid emergency contact draft after a recoverable server error', a
   renderProfile(apiRequest);
   fireEvent.change(await screen.findByRole('textbox', { name: 'Họ tên' }), { target: { value: 'Mai Lan' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Số điện thoại' }), { target: { value: '0912345678' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Mối quan hệ' }), { target: { value: 'Mẹ' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Mối quan hệ' }), { target: { value: 'PARENT' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
 
   expect(await screen.findByRole('heading', { name: 'Chưa xác nhận thay đổi' })).toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Họ tên' })).toHaveValue('Mai Lan');
   expect(screen.getByRole('textbox', { name: 'Số điện thoại' })).toHaveValue('0912345678');
-  expect(screen.getByRole('textbox', { name: 'Mối quan hệ' })).toHaveValue('Mẹ');
+  expect(screen.getByRole('combobox', { name: 'Mối quan hệ' })).toHaveValue('PARENT');
 });
 
 test('shows forbidden and server-pending states without fake profile data', async () => {
@@ -332,7 +333,7 @@ test.each([
   expect(name).toHaveAccessibleDescription('Liên hệ Quản trị viên để sửa họ tên.');
   expect(screen.queryByRole('textbox', { name: 'Họ và tên đệm' })).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Tên' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Ngày sinh' }), { target: { value: '29/02/2000' } });
+  fireEvent.change(screen.getByLabelText('Ngày sinh'), { target: { value: '2000-02-29' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(await screen.findByRole('heading', { name: 'Đã lưu thay đổi' })).toBeVisible();
   expect(await screen.findByRole('textbox', { name: 'Họ tên' })).toHaveValue('Trần Hoài');
@@ -430,9 +431,9 @@ test('UC-11 validates emergency contact as an optional group and saves with MSG5
   });
   renderProfile(apiRequest);
 
-  const nameInput = await screen.findByRole('textbox', { name: 'Họ tên người liên hệ' });
+  const nameInput = await screen.findByRole('textbox', { name: 'Họ tên' });
   const phoneInput = screen.getByRole('textbox', { name: 'Số điện thoại' });
-  const relSelect = screen.getByRole('combobox', { name: 'Quan hệ với bạn' });
+  const relSelect = screen.getByRole('combobox', { name: 'Mối quan hệ' });
 
   fireEvent.change(nameInput, { target: { value: 'Nguyễn An' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -462,7 +463,7 @@ test('UC-11 displays legacy FAMILY emergency contact option and hides emergency 
     data: { ...initialProfile, emergencyContact: { name: 'Trần Bình', phone: '0987654321', relationship: 'FAMILY' } },
     meta: { schemaVersion: 1 }
   }));
-  const relSelect = await screen.findByRole('combobox', { name: 'Quan hệ với bạn' });
+  const relSelect = await screen.findByRole('combobox', { name: 'Mối quan hệ' });
   expect(relSelect).toHaveValue('FAMILY');
   expect(screen.getByRole('option', { name: 'Người thân' })).toBeInTheDocument();
   view.unmount();
@@ -472,5 +473,5 @@ test('UC-11 displays legacy FAMILY emergency contact option and hides emergency 
     { status: 'authenticated', user: { roles: ['STAFF'] } }
   );
   expect(await screen.findByRole('textbox', { name: 'Họ tên' })).toBeVisible();
-  expect(screen.queryByRole('textbox', { name: 'Họ tên người liên hệ' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Mối quan hệ' })).not.toBeInTheDocument();
 });
