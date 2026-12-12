@@ -271,7 +271,7 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-flow--single-pet .booking-steps { padding-block: 1rem; margin: 0; gap: 1.5rem; border-color: #e5e0e3; }
 .booking-flow--single-pet .booking-steps [aria-current] span { background: var(--booking-purple); border-color: var(--booking-purple); }
 .service-booking .booking-flow--single-pet h2 { color: var(--booking-purple); margin: 1.5rem 0; }
-.booking-flow.booking-flow--single-pet .booking-compose { grid-template-columns: minmax(0, 3.25fr) minmax(16.5rem, 1fr); gap: 1.35rem; }
+.booking-flow.booking-flow--single-pet .booking-compose { grid-template-columns: minmax(0, 2.7fr) minmax(19.5rem, 1fr); gap: 1.35rem; }
 .booking-flow--single-pet fieldset.booking-compose__schedule { padding: 1.25rem; border-color: var(--booking-line); border-radius: 16px; }
 .booking-flow--single-pet .booking-compose__schedule legend { float: left; width: 100%; padding: 0; margin: 0 0 .6rem; }
 .booking-flow--single-pet .booking-schedule-hint { clear: both; font-size: .85rem; }
@@ -281,7 +281,52 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-flow--single-pet .booking-visit-fields__row { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
 .booking-flow--single-pet .booking-fields label { font-size: .9rem; gap: .35rem; }
 .booking-flow--single-pet .booking-compose :is(input:not([type=checkbox]):not([type=radio]), select) { border-color: #9c969f; border-radius: 10px; color: #29252c; padding: .7rem .8rem; }
-.booking-flow--single-pet .booking-compose select { appearance: none; background-image: none; }
+.booking-flow--single-pet .booking-compose select { appearance: none; -webkit-appearance: none; -moz-appearance: none; background-image: none; }
+.booking-flow--single-pet .booking-compose select::-ms-expand { display: none; }
+.booking-care-toggle-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  width: 100%; min-height: 48px; padding: .55rem .85rem;
+  border: 1.5px solid var(--booking-purple); border-radius: 10px;
+  background: var(--booking-purple); color: #ffffff;
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.booking-care-toggle-btn:hover:not(:disabled) { background: #472d83; }
+.booking-care-panel {
+  margin-top: 1.15rem; padding: 1rem 1.15rem;
+  border: 1.5px solid #d5cbe8; border-radius: 14px; background: #fbf9ff;
+  display: grid; gap: .9rem;
+}
+.booking-care-panel__head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem;
+}
+.booking-care-panel__head h3 { margin: 0; color: var(--booking-purple); }
+.booking-care-panel__sub { margin: .25rem 0 0; font-size: .875rem; color: #5f5670; }
+.booking-care-panel__btn,
+.booking-care-panel__edit-link {
+  min-height: 44px; padding: .45rem .9rem; border-radius: 10px;
+  border: 1.5px solid var(--booking-purple); background: #ffffff; color: var(--booking-purple);
+  font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.booking-care-panel__btn:hover:not(:disabled),
+.booking-care-panel__edit-link:hover:not(:disabled) { background: #eee7f8; }
+.booking-care-confirm-box {
+  border: 1px solid #dfd7ef; border-radius: 12px; background: #ffffff; padding: .85rem 1rem;
+}
+.booking-care-confirm-box__summary { margin: 0; max-width: none; }
+.booking-care-reconfirm {
+  margin: .6rem 0 0; padding: .5rem .75rem; border-radius: 8px;
+  background: #fff8e1; border: 1px solid #eed288; color: #6e4b00; font-size: .85rem; font-weight: 600;
+}
+.booking-care-review__head {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .5rem;
+}
+.booking-care-review__head h3 { margin: 0; }
+.booking-care-review__badge {
+  display: inline-flex; align-items: center; padding: .25rem .65rem; border-radius: 999px;
+  font-size: .8rem; font-weight: 700; margin: 0 0 .5rem;
+}
+.booking-care-review__badge[data-confirmed="true"] { background: #e3f5ec; color: #16653d; }
+.booking-care-review__badge[data-confirmed="false"] { background: #fff3d6; color: #7c5200; }
 .booking-flow--single-pet .booking-compose__details .booking-fields label { font-size: .875rem; color: #29252c; gap: .3rem; }
 .booking-flow--single-pet .booking-compose__details :is(input:not([type=checkbox]):not([type=radio]), select) { min-height: 44px; padding: .55rem .65rem; }
 .booking-flow--single-pet .booking-compose__details .booking-detail-actions { margin: .85rem 0 0; }
@@ -321,20 +366,23 @@ details[open] > summary .booking-disclosure-action--closed { display: none; }
 .booking-flow--single-pet .pwc-calendar-timeline__event { white-space: normal; line-height: 1.2; }
 /* Give short visits room for one text line without stretching individual time blocks. */
 @media (min-width: 721px) {
-  .booking-flow--single-pet[data-short-visits] .pwc-calendar-timeline { --calendar-hour: 64px; }
+  .booking-flow--single-pet[data-short-visits] .pwc-calendar-timeline { --calendar-hour: 84px; }
 }
 .booking-flow--single-pet[data-short-visits] .pwc-week-calendar .pwc-calendar-timeline__event {
   padding-block: 0; padding-inline: 2px; white-space: nowrap;
   font-size: 11px; line-height: 1; align-content: center;
+  min-height: 24px;
 }
 .booking-flow--single-pet[data-short-visits] .pwc-calendar-timeline__event small { display: none; }
 /* UC25 only: keep the time-scaled event with two sibling actions, not nested buttons. */
 .booking-flow--single-pet .uc25-booking-calendar .pwc-calendar-timeline {
-  --calendar-hour: var(--uc25-desktop-hour, 50px);
+  --calendar-hour: var(--uc25-desktop-hour, 54px);
+  max-height: 24rem;
 }
 .booking-flow--single-pet .uc25-booking-calendar .pwc-week-calendar .uc25-calendar-event {
-  display: grid; grid-template-columns: minmax(0, 1fr) 24px; grid-template-rows: minmax(0, 1fr); align-items: stretch; align-content: stretch;
+  display: grid; grid-template-columns: minmax(0, 1fr) 20px; grid-template-rows: minmax(0, 1fr); align-items: stretch; align-content: stretch;
   padding: 0; pointer-events: auto; overflow: hidden;
+  min-height: 24px;
 }
 .booking-flow--single-pet .uc25-booking-calendar .uc25-calendar-event > button {
   min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0;

@@ -7,6 +7,8 @@ import {
 } from '../constants/grooming.js';
 import { isGroomingDate } from '../utils/grooming-slot-time.js';
 import { pickupSelection } from './pickup.validator.js';
+import { AppError } from '../utils/app-error.js';
+import { isMedicationTask } from '../utils/medication-task.js';
 
 function serviceIds(value) {
   if (!Array.isArray(value) || !value.length || value.length > GROOMING_MAX_SERVICES_PER_PET || new Set(value).size !== value.length) {
@@ -53,9 +55,22 @@ export function groomingQuoteInput(body) {
   };
 }
 
+const cleanCareNote = value => {
+  if (typeof value !== 'string' || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(value)) {
+    fail('VALIDATION_FAILED', 'Invalid care note');
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > 500) fail('VALIDATION_FAILED', 'Care note must be at most 500 characters');
+  if (trimmed && isMedicationTask(trimmed)) {
+    throw new AppError(422, 'MEDICATION_TASK_NOT_ALLOWED', 'Medication is informational only');
+  }
+  return trimmed;
+};
+
 const priced = row => {
-  exact(row, ['petId', 'serviceIds', 'answers'], ['petId', 'serviceIds', 'answers']);
-  return { petId: id(row.petId), serviceIds: serviceIds(row.serviceIds), answers: answers(row.answers) };
+  exact(row, ['petId', 'serviceIds', 'answers', 'careNote'], ['petId', 'serviceIds', 'answers']);
+  const careNote = row.careNote !== undefined ? cleanCareNote(row.careNote) : undefined;
+  return { petId: id(row.petId), serviceIds: serviceIds(row.serviceIds), answers: answers(row.answers), ...(careNote ? { careNote } : {}) };
 };
 
 // The start must be the exact ISO string the slots endpoint returned (an hour boundary in UTC is one in +07:00 too).

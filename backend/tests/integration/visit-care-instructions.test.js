@@ -283,28 +283,36 @@ test.each(['legacy', 'versioned'])('UC-44 sitter thực hiện đúng việc b�
   await col('visits').updateOne({ _id: visitId }, { $set: {
     checkInAt: startAt,
     careInstructions: { version: 1, tasks: [...serviceTaskSnapshot, petConditionTask,
-      { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: true }] }
+      { itemId: 'custom-task-1', label: 'Lau đồ chơi', required: false }] }
   } });
   const versioned = mode === 'versioned';
   if (versioned) await seedWorkflow(visitId);
   const execution = await request(app).get(`/api/v1/visits/${visitId}/execution`).set(authHeaders(sitterSession)).expect(200);
-  expect(execution.body.data.checklistItemIds).toEqual(versioned ? ['custom-task-1'] : ['service-task-1', 'pet-condition']);
-  if (versioned) expect(execution.body.data.checklistItems.map(task => task.itemId)).toEqual(['custom-task-1']);
-  const partialItems = versioned ? [] : [{ itemId: 'service-task-2', status: 'DONE' }, { itemId: 'pet-condition', status: 'DONE' }];
-  const failedSave = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-partial'))
-    .send({ expectedVersion: 0, items: partialItems }).expect(422);
-  expect(failedSave.body.error.code).toBe('CHECKLIST_INVALID');
-  const mediaId = '4'.repeat(64);
-  await seedEvidence(sitterSession.user.id, mediaId);
-  const failedCheckout = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-blocked'))
-    .send({ expectedVersion: 0, mediaId, customerNote: 'Bé ăn uống bình thường.' }).expect(409);
-  expect(failedCheckout.body.error.code).toBe('CHECKLIST_REQUIRED');
-  const requiredIds = versioned ? ['custom-task-1'] : ['service-task-1', 'pet-condition'];
-  const saved = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-complete'))
-    .send({ expectedVersion: 0, items: requiredIds.map(itemId => ({ itemId, status: 'DONE' })), customerNote: 'Bé ăn uống bình thường.' }).expect(200);
-  const completed = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-checkout'))
-    .send({ expectedVersion: saved.body.data.version, mediaId }).expect(200);
-  expect(completed.body.data.state).toBe('COMPLETED');
+  expect(execution.body.data.checklistItemIds).toEqual(versioned ? [] : ['service-task-1', 'pet-condition']);
+  if (!versioned) {
+    const partialItems = [{ itemId: 'service-task-2', status: 'DONE' }, { itemId: 'pet-condition', status: 'DONE' }];
+    const failedSave = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-partial'))
+      .send({ expectedVersion: 0, items: partialItems }).expect(422);
+    expect(failedSave.body.error.code).toBe('CHECKLIST_INVALID');
+    const mediaId = '4'.repeat(64);
+    await seedEvidence(sitterSession.user.id, mediaId);
+    const failedCheckout = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-blocked'))
+      .send({ expectedVersion: 0, mediaId, customerNote: 'Bé ăn uống bình thường.' }).expect(409);
+    expect(failedCheckout.body.error.code).toBe('CHECKLIST_REQUIRED');
+    const saved = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-complete'))
+      .send({ expectedVersion: 0, items: ['service-task-1', 'pet-condition'].map(itemId => ({ itemId, status: 'DONE' })), customerNote: 'Bé ăn uống bình thường.' }).expect(200);
+    const completed = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-checkout'))
+      .send({ expectedVersion: saved.body.data.version, mediaId }).expect(200);
+    expect(completed.body.data.state).toBe('COMPLETED');
+  } else {
+    const mediaId = '4'.repeat(64);
+    await seedEvidence(sitterSession.user.id, mediaId);
+    const saved = await request(app).patch(`/api/v1/visits/${visitId}/checklists`).set(authHeaders(sitterSession, 'service-tasks-complete-v'))
+      .send({ expectedVersion: 0, customerNote: 'Bé ăn uống bình thường.' }).expect(200);
+    const completed = await request(app).post(`/api/v1/visits/${visitId}/check-outs`).set(authHeaders(sitterSession, 'service-tasks-checkout-v'))
+      .send({ expectedVersion: saved.body.data.version, mediaId }).expect(200);
+    expect(completed.body.data.state).toBe('COMPLETED');
+  }
 });
 
 async function seedVisitServiceTasks(visitId) {
@@ -391,7 +399,17 @@ test.each(['legacy', 'versioned'])('ST-BKG-26 full flow: customer edits, sitter 
   });
   expect(initial.body.data.visits[0].pets[0].feeding).toBe('Ăn hạt 2 lần/ngày');
 
-  // Customer updates feeding + adds custom required & optional tasks
+  // Customer updates feeding + rejects custom required=true + saves optional custom tasks
+  await request(app)
+    .put(`/api/v1/checkout/bookings/${booking._id}/visits/${visitId}/care-instructions`)
+    .set(authHeaders(customerSession))
+    .send({
+      expectedVersion: 0,
+      pets: [{ petId, feeding: 'Trộn 1 thìa pate gà với hạt' }],
+      tasks: [{ label: 'Chải lông nhẹ', required: true }]
+    })
+    .expect(422);
+
   const updated = await request(app)
     .put(`/api/v1/checkout/bookings/${booking._id}/visits/${visitId}/care-instructions`)
     .set(authHeaders(customerSession))
@@ -401,7 +419,7 @@ test.each(['legacy', 'versioned'])('ST-BKG-26 full flow: customer edits, sitter 
       tasks: [
         { itemId: 'service-scope', label: 'Cho ăn và vệ sinh cơ bản', required: true },
         { itemId: 'pet-condition', label: 'Ghi nhận tình trạng thú cưng sau chăm sóc', required: true },
-        { label: 'Chải lông nhẹ', required: true },
+        { label: 'Chải lông nhẹ', required: false },
         { label: 'Chơi bóng 5 phút', required: false }
       ],
       homeAccessNote: 'Mật khẩu cửa mới 2468',
@@ -513,66 +531,60 @@ test.each(['legacy', 'versioned'])('ST-BKG-26 full flow: customer edits, sitter 
     })
     .expect(409);
 
-  // Checklist requires service-scope, pet-condition, and required custom task (optional task may be omitted)
-  const requiredCustom = execAfterAck.body.data.checklistItems.find(item => item.label === 'Chải lông nhẹ');
-  expect(requiredCustom.required).toBe(true);
+  // Custom customer tasks remain optional and NEVER required; locked service tasks govern execution completion
+  const optionalHairTask = execAfterAck.body.data.checklistItems.find(item => item.label === 'Chải lông nhẹ');
+  expect(optionalHairTask.required).toBe(false);
   const optionalCustom = execAfterAck.body.data.checklistItems.find(item => item.label === 'Chơi bóng 5 phút');
   expect(optionalCustom.required).toBe(false);
 
   const defaults = versioned ? [] : ['service-scope', 'pet-condition'].map(itemId => ({ itemId, status: 'DONE' }));
   if (versioned) {
     expect(execAfterAck.body.data.workflow).toMatchObject({ mode: 'VERSIONED', completed: 3 });
-    expect(execAfterAck.body.data.checklistItemIds).toEqual([requiredCustom.itemId]);
+    expect(execAfterAck.body.data.checklistItemIds).toEqual([]);
   }
 
-  // An optional completed item cannot satisfy the missing required task.
-  await request(app)
-    .patch(`/api/v1/visits/${visitId}/checklists`)
-    .set(authHeaders(sitterSession, 'checklist-partial-01'))
-    .send({
-      expectedVersion: checkedIn.body.data.version,
-      items: [...defaults, { itemId: optionalCustom.itemId, status: 'DONE' }]
-    })
-    .expect(422);
   let versionAfterNote = checkedIn.body.data.version;
-  if (versioned) {
+  if (!versioned) {
+    // Legacy locked tasks still block completion until marked DONE
+    await request(app)
+      .patch(`/api/v1/visits/${visitId}/checklists`)
+      .set(authHeaders(sitterSession, 'checklist-partial-01'))
+      .send({
+        expectedVersion: checkedIn.body.data.version,
+        items: [{ itemId: optionalCustom.itemId, status: 'DONE' }]
+      })
+      .expect(422);
+    const blocked = await request(app)
+      .post(`/api/v1/visits/${visitId}/check-outs`)
+      .set(authHeaders(sitterSession, 'checkout-blocked-01'))
+      .send({ expectedVersion: versionAfterNote, mediaId: checkOutMedia })
+      .expect(409);
+    expect(blocked.body.error.code).toBe('CHECKLIST_REQUIRED');
+  } else {
     const note = await request(app).patch(`/api/v1/visits/${visitId}/checklists`)
       .set(authHeaders(sitterSession, 'synthetic-versioned-care-note'))
       .send({ expectedVersion: versionAfterNote, customerNote: 'Milo đã uống nước.' }).expect(200);
     versionAfterNote = note.body.data.version;
-    const progress = await request(app).get(`/api/v1/visits/${visitId}/execution`)
-      .set(authHeaders(sitterSession)).expect(200);
-    expect(progress.body.data).toMatchObject({ customerNote: 'Milo đã uống nước.',
-      checklist: [], checklistSaved: false });
   }
-  const blocked = await request(app)
-    .post(`/api/v1/visits/${visitId}/check-outs`)
-    .set(authHeaders(sitterSession, 'checkout-blocked-01'))
-    .send({ expectedVersion: versionAfterNote, mediaId: checkOutMedia })
-    .expect(409);
-  expect(blocked.body.error.code).toBe('CHECKLIST_REQUIRED');
 
-  const savedChecklist = await request(app)
-    .patch(`/api/v1/visits/${visitId}/checklists`)
-    .set(authHeaders(sitterSession, 'checklist-complete-01'))
-    .send({
-      expectedVersion: versionAfterNote,
-      items: [...defaults, { itemId: requiredCustom.itemId, status: 'DONE' }],
-      ...(versioned ? {} : { customerNote: 'Milo đã uống nước.' })
-    })
-    .expect(200);
-
-  if (versioned) {
-    const progress = await request(app).get(`/api/v1/visits/${visitId}/execution`)
-      .set(authHeaders(sitterSession)).expect(200);
-    expect(progress.body.data).toMatchObject({ customerNote: 'Milo đã uống nước.',
-      checklist: [{ itemId: requiredCustom.itemId, status: 'DONE' }] });
+  let versionForCheckout = versionAfterNote;
+  if (!versioned) {
+    const savedChecklist = await request(app)
+      .patch(`/api/v1/visits/${visitId}/checklists`)
+      .set(authHeaders(sitterSession, 'checklist-complete-01'))
+      .send({
+        expectedVersion: versionAfterNote,
+        items: defaults,
+        customerNote: 'Milo đã uống nước.'
+      })
+      .expect(200);
+    versionForCheckout = savedChecklist.body.data.version;
   }
 
   const checkedOut = await request(app)
     .post(`/api/v1/visits/${visitId}/check-outs`)
     .set(authHeaders(sitterSession, 'checkout-ok-01'))
-    .send({ expectedVersion: savedChecklist.body.data.version, mediaId: checkOutMedia })
+    .send({ expectedVersion: versionForCheckout, mediaId: checkOutMedia })
     .expect(200);
   expect(checkedOut.body.data.state).toBe('COMPLETED');
 });
@@ -589,18 +601,18 @@ test('bulk care instructions reject a stale target and require confirmation when
     .put(`/api/v1/checkout/bookings/${booking._id}/visits/${id}/care-instructions`)
     .set(authHeaders(customerSession)).send({ expectedVersion: 0, pets: [], tasks: [], ...body });
 
-  await put(laterId, { tasks: [{ label: 'Việc riêng của buổi sau', required: true }] }).expect(200);
+  await put(laterId, { tasks: [{ label: 'Việc riêng của buổi sau', required: false }] }).expect(200);
   const outdated = await put(firstId, {
     applyToLater: true, targetVersions: [{ visitId: laterId, version: 0 }]
   }).expect(409);
   expect(outdated.body.error.code).toBe('VERSION_CONFLICT');
   expect((await col('visits').findOne({ _id: visits[1]._id })).careInstructions.tasks)
-    .toContainEqual(expect.objectContaining({ label: 'Việc riêng của buổi sau' }));
+    .toContainEqual(expect.objectContaining({ label: 'Việc riêng của buổi sau', required: false }));
 
   nowMs += 3600000 + 1;
   const payload = {
     applyToLater: true, targetVersions: [{ visitId: laterId, version: 1 }],
-    tasks: [{ label: 'Đã xác nhận phạm vi mới', required: true }]
+    tasks: [{ label: 'Đã xác nhận phạm vi mới', required: false }]
   };
   const crossesCutoff = await put(firstId, payload).expect(409);
   expect(crossesCutoff.body.error.code).toBe('CARE_INSTRUCTIONS_SCOPE_CHANGED');
@@ -628,7 +640,7 @@ test('applies customer tasks across services while preserving each visit’s loc
   const updated = await request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${first._id}/care-instructions`)
     .set(authHeaders(customerSession)).send({
       expectedVersion: 0, applyToLater: true, targetVersions: [{ visitId: String(later._id), version: 0 }],
-      pets: [], tasks: [...tasks('Dắt chó đi dạo'), { label: 'Thay nước sạch', required: true }]
+      pets: [], tasks: [...tasks('Dắt chó đi dạo'), { label: 'Thay nước sạch', required: false }]
     }).expect(200);
   expect(updated.body.data.visits[0].tasks[0].label).toBe('Dắt chó đi dạo');
   expect(updated.body.data.visits[1]).toMatchObject({ serviceName: 'Cho ăn tại nhà' });
@@ -646,7 +658,7 @@ test('a replacement sitter sees updated customer tasks before acknowledging a ve
   await request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${visit._id}/care-instructions`)
     .set(authHeaders(customerSession)).send({
       expectedVersion: 0, pets: [], tasks: [
-        { label: 'Thay nước sạch', required: true }, { label: 'Chơi bóng 5 phút', required: false }
+        { label: 'Thay nước sạch', required: false }, { label: 'Chơi bóng 5 phút', required: false }
       ]
     }).expect(200);
   nowMs = +startAt - 20 * 60000;
@@ -660,7 +672,7 @@ test('a replacement sitter sees updated customer tasks before acknowledging a ve
   const { care, version } = handover.body.data;
   expect(care.tasks).toContain('Việc trong quy trình');
   expect(care.additionalTasks).toEqual([
-    expect.objectContaining({ label: 'Thay nước sạch', required: true }),
+    expect.objectContaining({ label: 'Thay nước sạch', required: false }),
     expect.objectContaining({ label: 'Chơi bóng 5 phút', required: false })
   ]);
   const confirm = expectedVersion => request(app).post(root + '/handover-confirmations')
@@ -726,14 +738,14 @@ test('UC-40 accepts exactly two hours, rejects medication tasks and unknown pet 
   const put = body => request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${visits[0]._id}/care-instructions`)
     .set(authHeaders(customerSession)).send({ expectedVersion: 0, pets: [], tasks: [], ...body });
   for (const label of ['Cho bé uống thuốc lúc 9h', 'Tiem thuoc cho be', 'Give medication after feeding']) {
-    const result = await put({ tasks: [{ label, required: true }] }).expect(422);
+    const result = await put({ tasks: [{ label, required: false }] }).expect(422);
     expect(result.body.error.code).toBe('MEDICATION_TASK_NOT_ALLOWED');
   }
   const wrongPet = await put({ pets: [{ petId: String(oid()), feeding: 'Ăn hạt' }] }).expect(422);
   expect(wrongPet.body.error.code).toBe('CARE_PET_MISMATCH');
   expect((await col('visits').findOne({ _id: visits[0]._id })).version).toBe(0);
   const result = await put({ pets: [{ petId: String(petId), medicine: 'Đang dùng thuốc theo đơn thú y' }],
-    tasks: [{ label: 'Thay nước sạch', required: true }] }).expect(200);
+    tasks: [{ label: 'Thay nước sạch', required: false }] }).expect(200);
   expect(result.body.data.visits[0]).toMatchObject({ instructionVersion: 2, withinTwoHours: false });
 });
 
@@ -754,7 +766,7 @@ test('UC-40 bulk updates exclude later visits belonging to another pet', async (
   } });
   const put = targetVersions => request(app).put(`/api/v1/checkout/bookings/${booking._id}/visits/${first._id}/care-instructions`)
     .set(authHeaders(customerSession)).send({ expectedVersion: 0, applyToLater: true, targetVersions,
-      pets: [{ petId: String(petId), feeding: 'Khẩu phần mới' }], tasks: [{ label: 'Thay nước sạch', required: true }] });
+      pets: [{ petId: String(petId), feeding: 'Khẩu phần mới' }], tasks: [{ label: 'Thay nước sạch', required: false }] });
   await put([{ visitId: String(other._id), version: 0 }, { visitId: String(same._id), version: 0 }]).expect(409);
   const updated = await put([{ visitId: String(same._id), version: 0 }]).expect(200);
   expect(updated.body.data.updatedVisitIds).toEqual([String(first._id), String(same._id)]);
@@ -762,7 +774,7 @@ test('UC-40 bulk updates exclude later visits belonging to another pet', async (
   const savedSame = await col('visits').findOne({ _id: same._id });
   expect(savedSame.careInstructions.tasks).toEqual(expect.arrayContaining([
     expect.objectContaining({ itemId: 'service-scope', label: 'Dắt chó đi dạo theo lịch', locked: true, required: true }),
-    expect.objectContaining({ label: 'Thay nước sạch', required: true })
+    expect.objectContaining({ label: 'Thay nước sạch', required: false })
   ]));
 });
 

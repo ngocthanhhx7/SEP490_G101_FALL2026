@@ -7,6 +7,7 @@ import { VISIT_AWAITING_PAYMENT } from '../../constants/booking-messages.js';
 import { bookingMoney, bookingStatus } from '../../utils/booking-presentation.js';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { googleMapsDirections } from '../../utils/maps.js';
+import { formatBookingAddress } from '../../utils/address-display.js';
 import './booking-details.css';
 
 const zone = { timeZone: 'Asia/Ho_Chi_Minh' };
@@ -45,8 +46,9 @@ const channelLabels = {
 };
 const visitLocations = { HOME: 'Tại nhà', FACILITY: 'Tại cửa hàng', OUTDOOR: 'Ngoài trời' };
 const paymentStatus = { PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán' };
-const progressSteps = ['Đã đặt', 'Đã nhận ca', 'Check-in', 'Đang chăm sóc', 'Hoàn tất'];
-const finishedVisitStates = new Set(['COMPLETED', 'STAFF_CLOSED', 'CLOSED', 'CANCELLED']);
+const progressStepsAssigned = ['Đã đặt', 'Đã nhận ca', 'Check-in', 'Đang chăm sóc', 'Hoàn tất'];
+const progressStepsUnassigned = ['Đã đặt', 'Tìm người chăm sóc', 'Check-in', 'Đang chăm sóc', 'Hoàn tất'];
+const completedVisitStates = new Set(['COMPLETED', 'STAFF_CLOSED', 'CLOSED']);
 const refundSourceLabels = {
   BOOKING_CANCELLATION: 'Huỷ lịch đặt',
   PAYOS_LATE_PAYMENT: 'Thanh toán đến sau hạn',
@@ -77,18 +79,22 @@ function BookingCareProgress({ booking, visits }) {
   const [pickedVisitId, setPickedVisitId] = useState(null);
   if (booking.paymentState !== 'PAID' || ['AWAITING_PAYMENT', 'PAYMENT_EXPIRED', 'CANCELLED'].includes(booking.state)) return null;
   const currentVisits = visits.filter(visit => visit.state !== 'SUPERSEDED');
-  const active = currentVisits.find(visit => !finishedVisitStates.has(visit.state) && !visit.checkOutAt
+  const active = currentVisits.find(visit => !completedVisitStates.has(visit.state) && visit.state !== 'CANCELLED' && !visit.checkOutAt
     && (visit.checkInAt || visit.state === 'IN_PROGRESS'));
-  const next = currentVisits.find(visit => !finishedVisitStates.has(visit.state));
-  const defaultVisit = active ?? next ?? currentVisits.at(-1);
+  const next = currentVisits.find(visit => !completedVisitStates.has(visit.state) && visit.state !== 'CANCELLED');
+  const lastCompleted = [...currentVisits].reverse().find(visit => visit.state !== 'CANCELLED');
+  const defaultVisit = active ?? next ?? lastCompleted ?? currentVisits.at(-1);
   const selected = currentVisits.find(visit => visit.id === pickedVisitId) ?? defaultVisit;
   if (!selected) return null;
 
-  const complete = finishedVisitStates.has(selected.state) || Boolean(selected.checkOutAt) || !next;
-  const checkedIn = Boolean(selected.checkInAt) || ['IN_PROGRESS', 'CHECKED_IN'].includes(selected.state);
-  const hasSitter = checkedIn || ['ASSIGNED', 'ARRIVED'].includes(selected.state) || Boolean(selected.sitterName);
-  const completedCount = complete ? progressSteps.length : checkedIn ? 3 : hasSitter ? 2 : 1;
-  const current = complete ? progressSteps.length : completedCount;
+  const cancelled = selected.state === 'CANCELLED';
+  const complete = !cancelled && (completedVisitStates.has(selected.state) || Boolean(selected.checkOutAt));
+  const checkedIn = !cancelled && (Boolean(selected.checkInAt) || ['IN_PROGRESS', 'CHECKED_IN'].includes(selected.state));
+  const hasSitter = !cancelled && (checkedIn || complete || ['ASSIGNED', 'ARRIVED'].includes(selected.state) || Boolean(selected.sitterName));
+  const progressSteps = hasSitter ? progressStepsAssigned : progressStepsUnassigned;
+  const completedCount = cancelled ? 0 : complete ? progressSteps.length : checkedIn ? 3 : hasSitter ? 2 : 1;
+  const current = cancelled ? -1 : complete ? progressSteps.length : completedCount;
+  const waitingAssignmentNotice = !cancelled && !complete && !hasSitter;
   const stepTimestamps = [
     booking.details?.consentAt ? `Đặt: ${time(booking.details.consentAt)} ${date(booking.details.consentAt)}` : null,
     selected.acceptedAt || selected.assignedAt
@@ -116,7 +122,21 @@ function BookingCareProgress({ booking, visits }) {
         </div>
       )}
     </div>
-    <CareProgressSteps steps={progressSteps} current={current} completedCount={completedCount} complete={complete} />
+    {cancelled ? (
+      <div className="booking-details__cancelled-progress" role="status">
+        <strong>Buổi chăm sóc đã huỷ</strong>
+        <p>Buổi này đã được huỷ và không ghi nhận hoàn thành dịch vụ.</p>
+      </div>
+    ) : (
+      <>
+        <CareProgressSteps steps={progressSteps} current={current} completedCount={completedCount} complete={complete} />
+        {waitingAssignmentNotice && (
+          <p className="booking-details__waiting-notice" role="status">
+            Đơn đã được xác nhận thanh toán, hệ thống đang sắp xếp người chăm sóc phù hợp.
+          </p>
+        )}
+      </>
+    )}
     {stepTimestamps.length > 0 && (
       <p className="booking-details__step-timestamps">{stepTimestamps.join(' · ')}</p>
     )}
@@ -146,7 +166,7 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
     const raw = typeof row?.serviceAddress === 'string' ? row.serviceAddress.trim() : '';
     if (!raw || seenAddresses.has(raw)) continue;
     seenAddresses.add(raw);
-    const display = [raw, row.areaName && `(${row.areaName})`].filter(Boolean).join(' ');
+    const display = formatBookingAddress({ location: raw, areaName: row.areaName, locationType: row.location });
     addressEntries.push({ address: raw, display, mapsUrl: googleMapsDirections(raw) });
   }
   if (addressEntries.length === 0) {
@@ -215,48 +235,55 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
     </header>
     <BookingCareProgress booking={booking} visits={visits} />
     <div className="booking-details__grid">
-      <section className="booking-details__card booking-details__terms">
-        <h3>Thông tin lịch đặt</h3>
-        <dl>
-          {booking.createdChannel && (
-            <Row label="Kênh đặt">{channelLabels[booking.createdChannel] ?? booking.createdChannel}</Row>
-          )}
-          <Row label="Dịch vụ">{summary(terms.map(row => row.serviceName &&
-            [row.serviceName, row.durationMinutes && `${row.durationMinutes} phút`].filter(Boolean).join(', ')))}</Row>
-          <Row label="Thú cưng">{summary(terms.flatMap(row => row.petNames))}</Row>
-          <Row label="Địa chỉ">{addressEntries.length ? (
-            <div className="booking-details__addresses">
-              {addressEntries.map(entry => (
-                <div key={entry.address} className="booking-details__address-item">
-                  <span>{entry.display}</span>
-                  {entry.mapsUrl && (
-                    <a className="pwc-button pwc-button--secondary booking-details__maps-link"
-                      href={entry.mapsUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
-                      Chỉ đường bằng Google Maps
-                    </a>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : '—'}</Row>
-          <Row label="Ngày">{days.length > 1 ? `${days[0]} – ${days.at(-1)}` : days[0] ?? '—'}</Row>
-          <Row label="Giờ chăm sóc">{summary(terms.map(row => row.startAt && time(row.startAt)))}</Row>
-          <Row label="Người chăm sóc mong muốn">{requestedSitters.length ? requestedSitters.join(' · ') : <Placeholder>Không chọn trước</Placeholder>}</Row>
-          <Row label="Người chăm sóc được phân công">{assignedSitters.length ? assignedSitters.join(' · ') : <Placeholder>{bookingEnded ? 'Không áp dụng' : 'Chưa phân công'}</Placeholder>}</Row>
-          <Row label="Yêu cầu chăm sóc">{careRequirements.length ? careRequirements.join(' · ') : <Placeholder>Không có yêu cầu</Placeholder>}</Row>
-          <Row label="Xác nhận điều kiện">{consentAt
-            ? `Xác nhận đặt lịch lúc ${time(consentAt)} ngày ${date(consentAt)}`
-            : '—'}</Row>
-        </dl>
-        <details className="booking-details__saved-policies">
-          <summary>Điều kiện áp dụng cho lịch này</summary>
-          {servicePolicies?.length ? servicePolicies.map(policy => <section key={policy.item}>
-            <h4>{policy.title}</h4>
-            <p>Phiên bản {policy.version}{policy.visitCount && <> · {policy.visitCount} buổi trong báo giá đã xác nhận</>}</p>
-            <p className="booking-details__policy-body">{policy.body}</p>
-          </section>) : <p>Lịch này chưa có bản nội dung điều kiện được lưu để đọc lại.</p>}
-        </details>
-      </section>
+      <div className="booking-details__left-col">
+        <section className="booking-details__card booking-details__terms">
+          <h3>Thông tin lịch đặt</h3>
+          <dl>
+            {booking.createdChannel && (
+              <Row label="Kênh đặt">{channelLabels[booking.createdChannel] ?? booking.createdChannel}</Row>
+            )}
+            <Row label="Dịch vụ">{summary(terms.map(row => row.serviceName &&
+              [row.serviceName, row.durationMinutes && `${row.durationMinutes} phút`].filter(Boolean).join(', ')))}</Row>
+            <Row label="Thú cưng">{summary(terms.flatMap(row => row.petNames))}</Row>
+            <Row label="Địa chỉ">{addressEntries.length ? (
+              <div className="booking-details__addresses">
+                {addressEntries.map(entry => (
+                  <div key={entry.address} className="booking-details__address-item">
+                    <span>{entry.display}</span>
+                    {entry.mapsUrl && (
+                      <a className="pwc-button pwc-button--secondary booking-details__maps-link"
+                        href={entry.mapsUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+                        Chỉ đường bằng Google Maps
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : '—'}</Row>
+            <Row label="Ngày">{days.length > 1 ? `${days[0]} – ${days.at(-1)}` : days[0] ?? '—'}</Row>
+            <Row label="Giờ chăm sóc">{summary(terms.map(row => row.startAt && time(row.startAt)))}</Row>
+            <Row label="Người chăm sóc mong muốn">{requestedSitters.length ? requestedSitters.join(' · ') : <Placeholder>Không chọn trước</Placeholder>}</Row>
+            <Row label="Người chăm sóc được phân công">{assignedSitters.length ? assignedSitters.join(' · ') : <Placeholder>{bookingEnded ? 'Không áp dụng' : 'Chưa phân công'}</Placeholder>}</Row>
+            <Row label="Yêu cầu chăm sóc">{careRequirements.length ? careRequirements.join(' · ') : <Placeholder>Không có yêu cầu</Placeholder>}</Row>
+            <Row label="Xác nhận điều kiện">{consentAt
+              ? `Xác nhận đặt lịch lúc ${time(consentAt)} ngày ${date(consentAt)}`
+              : '—'}</Row>
+          </dl>
+          <details className="booking-details__saved-policies">
+            <summary>Điều kiện áp dụng cho lịch này</summary>
+            {servicePolicies?.length ? servicePolicies.map(policy => <section key={policy.item}>
+              <h4>{policy.title}</h4>
+              <p>Phiên bản {policy.version}{policy.visitCount && <> · {policy.visitCount} buổi trong báo giá đã xác nhận</>}</p>
+              <p className="booking-details__policy-body">{policy.body}</p>
+            </section>) : <p>Lịch này chưa có bản nội dung điều kiện được lưu để đọc lại.</p>}
+          </details>
+        </section>
+        {visitActions?.booking && (
+          <section className="booking-details__card booking-details__management">
+            {visitActions.booking}
+          </section>
+        )}
+      </div>
       <section className="booking-details__card booking-details__payment">
         <h3>Giá và thanh toán</h3>
         <dl>
@@ -271,6 +298,9 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
         <PriceBreakdown
           compact
           breakdown={{
+            visitCount: price.visitCount,
+            comboPerVisitBps: price.comboPerVisitBps,
+            comboMaxBps: price.comboMaxBps,
             baseVnd,
             surchargeVnd,
             grossVnd,
@@ -318,7 +348,6 @@ export function BookingDetailsContent({ booking, visitActions, initialReportVisi
             </li>)}
           </ul>
         </div>}
-        {visitActions?.booking}
       </section>
       <section className="booking-details__card booking-details__visits">
         <div className="booking-details__visits-header">

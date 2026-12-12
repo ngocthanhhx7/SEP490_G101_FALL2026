@@ -26,7 +26,10 @@ function Booked({ appointment, onAnother }) {
     <dl className="grooming-done-list">
       <div><dt>Giờ hẹn</dt><dd>{appointmentLabel(slot.localDate, slot.startLocalTime)}</dd></div>
       {shop.address && <div><dt>Cửa hàng</dt><dd>{shop.address}</dd></div>}
-      {appointment.pets.map(pet => <div key={pet.petId}><dt>{pet.name}</dt><dd>{pet.services.map(service => service.name).join(', ')} · {formatVnd(pet.finalPriceVnd)}</dd></div>)}
+      {appointment.pets.map(pet => <div key={pet.petId}><dt>{pet.name}</dt><dd>
+        {pet.services.map(service => service.name).join(', ')} · {formatVnd(pet.finalPriceVnd)}
+        {pet.careNote && <span className="grooming-pet-care-note">Dặn dò: {pet.careNote}</span>}
+      </dd></div>)}
       {pricing.tierDiscountVnd > 0 && <div><dt>Ưu đãi hạng {GROOMING_TIERS[appointment.tier?.code] ?? ''}</dt><dd>− {formatVnd(pricing.tierDiscountVnd)}</dd></div>}
       {appointment.pickup && <div><dt>Đón và trả tận nhà</dt><dd>{(appointment.pickup.distanceMeters / 1000).toFixed(1)} km · {formatVnd(appointment.pickup.feeVnd)}</dd></div>}
       <div className="grooming-grand"><dt>Tổng</dt><dd>{formatVnd(pricing.totalVnd)}</dd></div>
@@ -97,7 +100,7 @@ function GroomingBooking({ api, serviceId, onAnother }) {
     <fieldset className="grooming-steps" disabled={flow.busy || flow.pending || bookingBlocked} aria-label="Thông tin lịch hẹn">
       <GroomingPetsSection pets={flow.pets} options={options} picked={flow.picked} onTogglePet={flow.togglePet}
         onToggleService={flow.toggleService} disabled={flow.busy || flow.pending || bookingBlocked} />
-      <GroomingQuestionsSection pets={flow.pets} options={options} picked={flow.picked} hotline={options.shop.hotline} onAnswer={flow.answer} />
+      <GroomingQuestionsSection pets={flow.pets} options={options} picked={flow.picked} hotline={options.shop.hotline} onAnswer={flow.answer} onCareNote={flow.setCareNote} />
       <GroomingSlotsSection options={options} date={flow.date} time={flow.time} slots={flow.slots} hasPets={hasPets}
         onDate={flow.chooseDate} onTime={flow.chooseTime} onRetry={flow.reloadSlots} />
       {api.pickupQuote && <GroomingPickupSection addresses={addresses} api={api} value={pickup} block={pickupBlock} onChange={setPickup} />}

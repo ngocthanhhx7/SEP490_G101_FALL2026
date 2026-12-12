@@ -2071,10 +2071,10 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     const actorA = registerSitterActor(sitterA);
     const actorB = registerSitterActor(sitterB);
 
-    const booked = (await bookFor([
-      row(pets.Milo, ['pet-bathing']),
-      row(pets.Bo, ['pet-bathing'])
-    ], { startAt: startOf('10:00') }).expect(201)).body.data;
+    const rows = [row(pets.Milo, ['pet-bathing']), row(pets.Bo, ['pet-bathing'])];
+    const total = await totalOf(rows);
+    const bookingPets = [{ ...rows[0], careNote: 'Sợ tiếng máy sấy' }, rows[1]];
+    const booked = (await book(payload(bookingPets, total, startOf('10:00'))).expect(201)).body.data;
     const initial = await APPOINTMENTS().findById(booked.id).lean();
     const miloSubId = String(initial.pets[0]._id);
     const boSubId = String(initial.pets[1]._id);
@@ -2095,6 +2095,11 @@ describe('UC-59 & UC-91: pickup, per-pet check-in, approved surcharges, reassign
     const listB = (await call('get', `/sitter/work?date=${TODAY}`, actorB).expect(200)).body.data;
     expect(listA.items.map(item => item.petId)).toEqual([miloSubId]);
     expect(listB.items.map(item => item.petId)).toEqual([boSubId]);
+
+    expect(listA.items[0].careNote).toBe('Sợ tiếng máy sấy');
+    expect(listB.items[0]).not.toHaveProperty('careNote');
+    const detail = (await call('get', `/staff/appointments/${booked.id}`, 'STAFF').expect(200)).body.data;
+    expect(detail.pets.find(p => p.id === miloSubId).careNote).toBe('Sợ tiếng máy sấy');
 
     // IT-FE22-UC91-08: sitterA cannot start/ready/stop/note sitterB's pet (403).
     await call('post', `/sitter/appointments/${booked.id}/pets/${boSubId}/start`, actorA).send({}).expect(403);

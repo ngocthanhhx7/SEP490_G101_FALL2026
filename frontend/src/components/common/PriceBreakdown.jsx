@@ -1,4 +1,5 @@
 import './price-breakdown.css';
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
 
 const vndFormatter = new Intl.NumberFormat('vi-VN');
 
@@ -61,7 +62,7 @@ export function PriceBreakdown({
 
         {comboDiscountVnd > 0 && (
           <div className="pwc-price-breakdown__row pwc-price-breakdown__row--discount">
-            <dt>Giảm giá nhiều buổi</dt>
+            <dt>{comboDiscountLabel({ visitCount: breakdown.visitCount, comboPerVisitBps: breakdown.comboPerVisitBps, comboMaxBps: breakdown.comboMaxBps, multiLabel: 'Giảm giá nhiều buổi' })}</dt>
             <dd>{formatDeltaVnd(comboDiscountVnd)}</dd>
           </div>
         )}

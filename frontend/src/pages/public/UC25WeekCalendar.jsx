@@ -13,6 +13,7 @@ export function UC25WeekCalendar({ value, onChange, min, max, today = vietnamDat
   const home = min && today < min ? min : max && today > max ? max : today;
   const [week, setWeek] = useState(() => mondayOf(value || home));
   const [focusedDay, setFocusedDay] = useState('');
+  const [showMonth, setShowMonth] = useState(true);
   useEffect(() => {
     if (value) { setWeek(mondayOf(value)); setFocusedDay(value); }
   }, [value]);
@@ -33,10 +34,17 @@ export function UC25WeekCalendar({ value, onChange, min, max, today = vietnamDat
     setFocusedDay(day);
     if (day !== value) onChange(day);
   }
+  const monthVisible = monthOverview && showMonth;
   return <div className="pwc-week-calendar" role="group" aria-label={label} data-timeline={timeline ? true : undefined}>
     {!recurring && <div className="pwc-week-calendar__toolbar">
       <strong aria-live="polite">{month === endMonth ? month : `${month} – ${endMonth}`}</strong>
       <div className="pwc-week-calendar__navigation">
+        {monthOverview && (
+          <button type="button" className="pwc-week-calendar__month-toggle" aria-expanded={showMonth}
+            onClick={() => setShowMonth(open => !open)}>
+            {showMonth ? 'Ẩn lịch tháng' : 'Lịch tháng'}
+          </button>
+        )}
         <button type="button" onClick={() => choose(today)} disabled={activeDate === today || today !== home}>Hôm nay</button>
         <button type="button" aria-label="Tuần trước" disabled={Boolean(min && addCalendarDays(previous, 6) < min)}
           onClick={() => moveWeek(-7)}><ChevronLeft size={18} aria-hidden="true" /></button>
@@ -45,8 +53,8 @@ export function UC25WeekCalendar({ value, onChange, min, max, today = vietnamDat
       </div>
     </div>}
     {legend}
-    <div className={monthOverview ? 'pwc-week-calendar__layout' : undefined}>
-      {monthOverview && <CalendarMonth week={week} activeDate={activeDate} today={today} min={min} max={max} choose={choose} />}
+    <div className={monthVisible ? 'pwc-week-calendar__layout' : 'pwc-week-calendar__layout pwc-week-calendar__layout--collapsed'}>
+      {monthVisible && <CalendarMonth week={week} activeDate={activeDate} today={today} min={min} max={max} choose={choose} />}
       <div className="pwc-week-calendar__week">
         <div className="pwc-week-calendar__days" role="group" aria-label="Các ngày trong tuần">
           {dayNames.map((name, index) => {

@@ -1010,7 +1010,7 @@ test.each([false, true])('UC25 displays the server price breakdown in draft and 
     expect(scope.queryByText('Milo · Chó · 4 kg')).not.toBeInTheDocument();
     expect(scope.queryByText(/BEHAVIOUR_HEALTH/)).not.toBeInTheDocument();
     expect(scope.queryByText(/200\.000 ₫ ×/)).not.toBeInTheDocument();
-    expect(scope.getByText('Giảm nhiều buổi (1%)').parentElement).toHaveTextContent('2.000');
+    expect(scope.getByText('Ưu đãi đặt lịch (1%)').parentElement).toHaveTextContent('2.000');
     expect(scope.getByText('Giảm giá hạng Member (0%)').parentElement).toHaveTextContent('0 ₫');
     expect(scope.getByText('Tổng số tiền được giảm').parentElement).toHaveTextContent('2.000');
     expect(scope.getByText('Tổng thanh toán').parentElement).toHaveTextContent('238.000');

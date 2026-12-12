@@ -1,4 +1,5 @@
-.pwc-week-calendar {
+.pwc-week-calendar,
+.pwc-calendar-mobile-slots {
   --calendar-text: #24363b;
   --calendar-muted: #51646a;
   --calendar-rule: #dce4e6;
@@ -94,10 +95,103 @@
 }
 .pwc-week-calendar__week { min-width: 0; }
 .pwc-week-calendar__layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.pwc-week-calendar__layout--collapsed { grid-template-columns: minmax(0, 1fr) !important; }
 .pwc-calendar-month { display: none; }
 @media (min-width: 1100px) {
   .pwc-week-calendar__layout { grid-template-columns: 10.5rem minmax(0, 1fr); }
   .pwc-calendar-month { display: block; align-self: start; padding: .5rem .3rem; }
+}
+.pwc-week-calendar .pwc-calendar-timeline__column > button[data-slot] {
+  display: block; width: 100%; min-width: 0; min-height: 0; height: calc(var(--calendar-hour) / var(--calendar-slots-per-hour, 2));
+  border: 0; border-radius: 0; padding: 0; background: transparent;
+}
+.pwc-week-calendar .pwc-calendar-timeline__column > button[data-slot]:not(:disabled):hover { background: var(--calendar-blue-wash); }
+.pwc-week-calendar .pwc-calendar-timeline__column > button[data-slot]:focus-visible { outline-offset: -2px; }
+.pwc-week-calendar .pwc-calendar-timeline__column > button[data-slot]:disabled {
+  opacity: 1; background: repeating-linear-gradient(135deg, #f4f6f7 0 4px, #e4e9eb 4px 5px);
+}
+@media (hover: hover) {
+  .pwc-week-calendar .pwc-calendar-timeline__column button[data-slot]:enabled:hover:not([aria-pressed="true"])::after {
+    content: attr(data-pick-label); color: #215aa8; font-size: .72rem;
+  }
+}
+.pwc-week-calendar .pwc-calendar-timeline__column button[data-slot][aria-pressed="true"] { background: transparent; }
+.pwc-week-calendar .pwc-calendar-timeline__column button[data-slot][aria-pressed="true"]:focus-visible { outline: none; }
+.pwc-calendar-timeline__column:has(button[data-slot][aria-pressed="true"]:focus-visible) [data-kind="selected"] {
+  outline: 2px solid #174b70; outline-offset: 1px;
+}
+
+.pwc-calendar-mobile-slots {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+.pwc-calendar-mobile-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.pwc-calendar-mobile-days button {
+  min-width: 0;
+  min-height: 52px;
+  padding: 0.25rem 0.1rem;
+  display: grid;
+  place-items: center;
+  gap: 0.1rem;
+  border: 1px solid var(--calendar-rule);
+  border-radius: 0.65rem;
+  background: var(--pwc-surface);
+  color: var(--calendar-text);
+  font-variant-numeric: tabular-nums;
+}
+.pwc-calendar-mobile-days button span { font-size: 0.7rem; color: var(--calendar-muted); }
+.pwc-calendar-mobile-days button time { font-size: 0.92rem; font-weight: 800; }
+.pwc-calendar-mobile-days button[aria-pressed="true"]:enabled {
+  background: var(--calendar-blue);
+  border-color: var(--calendar-blue);
+  color: #fff;
+}
+.pwc-calendar-mobile-days button[aria-pressed="true"] span { color: inherit; }
+.pwc-calendar-mobile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 0.45rem;
+}
+.pwc-calendar-mobile-grid button {
+  min-height: 44px;
+  border: 1px solid var(--calendar-rule);
+  border-radius: 0.65rem;
+  background: var(--pwc-surface);
+  color: var(--calendar-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0.35rem 0.45rem;
+}
+.pwc-calendar-mobile-grid button[aria-pressed="true"] {
+  background: #0c695b;
+  border-color: #0c695b;
+  color: #fff;
+}
+.pwc-calendar-mobile-grid button:disabled {
+  background: #f1f3f5;
+  color: #88959a;
+  cursor: not-allowed;
+}
+.pwc-calendar-availability-note {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--calendar-muted);
+}
+.booking-repeat select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  min-height: 44px;
+}
+.booking-repeat select::-ms-expand {
+  display: none;
 }
 .pwc-calendar-month__heading { display: flex; gap: .1rem; align-items: center; margin-bottom: .4rem; }
 .pwc-calendar-month__heading strong { flex: 1; font-size: .78rem; }

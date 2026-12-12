@@ -321,6 +321,7 @@ export function StaffGroomingDetailPanel({
                 <div className="staff-grooming__pet-card-head">
                   <div>
                     <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                    {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                     {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
                   </div>
                   {canCancelPet && pets.length > 1 && <button
@@ -394,6 +395,7 @@ export function StaffGroomingDetailPanel({
             <div className="staff-grooming__pet-card-head">
               <div>
                 <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                 {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
               </div>
               {canCancelPet
@@ -533,6 +535,7 @@ export function StaffGroomingDetailPanel({
             return <li key={pet.id} className="staff-grooming__pet-summary-item">
               <div>
                 <strong className="staff-grooming__pet-name">{pet.name}</strong>
+                {pet.careNote && <p style={{ overflowWrap: 'anywhere' }}><strong>Dặn dò của khách</strong> {pet.careNote}</p>}
                 {subtitle && <span className="staff-grooming__pet-subtitle">{subtitle}</span>}
                 <p className="staff-grooming-resolution__hint">
                   {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác định'}

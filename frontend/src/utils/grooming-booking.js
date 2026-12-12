@@ -21,6 +21,12 @@ export const orderedPets = picked => Object.entries(picked).filter(([, choice]) 
 export const slotPets = picked => orderedPets(picked).filter(([, choice]) => choice.serviceIds.length > 0)
   .map(([petId, choice]) => ({ petId, serviceIds: choice.serviceIds }));
 export const quotePets = picked => orderedPets(picked).map(([petId, choice]) => ({ petId, serviceIds: choice.serviceIds, answers: choice.answers }));
+export const bookPets = picked => orderedPets(picked).map(([petId, choice]) => ({
+  petId,
+  serviceIds: choice.serviceIds,
+  answers: choice.answers,
+  ...(typeof choice.careNote === 'string' && choice.careNote.trim() ? { careNote: choice.careNote.trim() } : {})
+}));
 // Every pet of the order needs a service and both answers before the price can be asked.
 export function groomingOrderIssue(picked) {
   const rows = orderedPets(picked);
