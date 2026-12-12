@@ -849,3 +849,42 @@ test('UC-12/UC-13 per-resource active booking lookup is not truncated after 200 
     await connection.models.CustomerAddress.deleteMany({ _id: { $in: [addrAOid, addrBOid, addrFreeOid] } });
   }
 });
+
+test('GBR-10: Hanoi open-ward addresses named "12 phố Huế, Hai Bà Trưng" and "12 phố Hải Phòng" without "Hà Nội" save and report served=true', async () => {
+  const createdIds = [];
+  try {
+    const cases = [
+      { key: 'gbr10-pho-hue', label: 'Nhà phố Huế', location: '12 phố Huế, Hai Bà Trưng', contactPhone: '0911223344' },
+      { key: 'gbr10-pho-hai-phong', label: 'Nhà phố Hải Phòng', location: '12 phố Hải Phòng', contactPhone: '0911223355' }
+    ];
+    for (const item of cases) {
+      const res = await request(app).post('/api/v1/pet-care/addresses').set(headers(owner, item.key)).send({
+        label: item.label,
+        location: item.location,
+        areaCode: 'DISTRICT_HAI_BA_TRUNG',
+        coordinates: [105.852, 21.015],
+        pointConfirmed: true,
+        contactName: 'Nguyễn Minh',
+        contactPhone: item.contactPhone
+      }).expect(201);
+      createdIds.push(res.body.data.id);
+    }
+
+    const publicList = await request(app).get('/api/v1/pet-care/addresses').set(headers(owner)).expect(200);
+    const manageList = await request(app).get('/api/v1/pet-care/addresses/manage').set(headers(owner)).expect(200);
+    for (const id of createdIds) {
+      expect(publicList.body.data.find(row => String(row._id ?? row.id) === id)).toMatchObject({
+        served: true,
+        outOfServiceBounds: false
+      });
+      expect(manageList.body.data.find(row => row.id === id)).toMatchObject({
+        served: true,
+        outOfServiceBounds: false
+      });
+    }
+  } finally {
+    if (createdIds.length) {
+      await connection.models.CustomerAddress.deleteMany({ _id: { $in: createdIds.map(id => new mongoose.Types.ObjectId(id)) } });
+    }
+  }
+});

@@ -287,7 +287,7 @@
 .cb-cart-heading h2 { margin: 0; }
 .cb-count-chip { display: inline-flex; align-items: center; background: var(--cb-lavender); color: var(--cb-purple); font-size: .82rem; font-weight: 800; border-radius: 999px; padding: .3rem .75rem; }
 .cb-cart-lines { display: grid; gap: .8rem; }
-.cb-cart-line { border: 1px solid var(--cb-line); border-radius: .75rem; padding: .85rem; position: relative; }
+.cb-cart-line { min-width: 0; border: 1px solid var(--cb-line); border-radius: .75rem; padding: .85rem; position: relative; }
 .cb-cart-line-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; padding-right: 2.75rem; }
 .cb-cart-line-head > div { min-width: 0; }
 .cb-cart-line-head strong,
