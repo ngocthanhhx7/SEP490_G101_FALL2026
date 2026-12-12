@@ -42,50 +42,40 @@ function fixture() {
   return { state, bookings, paymentIntents, postpayEligibility, bills, createPrepaymentIntent, command };
 }
 
-// SRS: UC-25 Description/Postconditions; III.7.1; UC-49 Preconditions — chỉ trả sau booking.
-test("BILL-02-UTCID01 [A] Không tạo intent trả trước cho booking một lượt còn đang thực hiện", async () => {
-  const f = fixture();
-
-  let error = null;
-  try {
-    await f.createPrepaymentIntent(f.command);
-  } catch (caught) {
-    error = caught;
-  }
-
-  expect({ rejected: error?.name === 'AppError', intents: f.state.intents.length, bills: f.state.bills.length }).toEqual({
-    rejected: true, intents: 0, bills: 0,
-  });
-});
-
-// SRS: UC-25 Description/Postconditions; GBR-17; UC-49 — nhiều lượt vẫn trả sau.
-test("BILL-02-UTCID02 [A] Không tạo intent trả trước cho booking hai lượt còn đang thực hiện", async () => {
-  const f = fixture();
-  f.state.context.paymentTerms.originalVisitCount = 2;
-  let error = null;
-  try {
-    await f.createPrepaymentIntent(f.command);
-  } catch (caught) {
-    error = caught;
-  }
-
-  expect({ rejected: error?.name === 'AppError', intents: f.state.intents.length, bills: f.state.bills.length }).toEqual({
-    rejected: true, intents: 0, bills: 0,
-  });
-});
-
-// SRS: GBR-17/18; approved-decisions: booking nhiều lượt ở trạng thái AWAITING_PAYMENT còn hạn được tạo intent trả trước.
-test("BILL-02-UTCID03 [N] Tạo intent trả trước hợp lệ cho booking nhiều lượt đang chờ thanh toán", async () => {
-  const f = fixture();
+// R3 UC-25/49 and GBR-17/18: all online bookings are prepaid within 15 minutes.
+function awaitingPayment(f, visits) {
   f.state.context.bookingState = 'AWAITING_PAYMENT';
-  f.state.context.paymentTerms.originalVisitCount = 2;
-  f.state.context.paymentTerms.paymentMode = 'PREPAY';
-  f.state.context.paymentTerms.paymentDeadlineAt = new Date(NOW + HOUR);
-  const actual = await f.createPrepaymentIntent(f.command);
-  expect(actual).toMatchObject({ paymentMode: 'PREPAY', intent: { state: 'PENDING' } });
-  expect({ intents: f.state.intents.length, bills: f.state.bills.length }).toEqual({
-    intents: 1, bills: 0,
+  Object.assign(f.state.context.paymentTerms, {
+    originalVisitCount: visits, paymentMode: 'PREPAY',
+    paymentDeadlineAt: new Date(NOW + 15 * 60 * 1000)
   });
+}
+test('BILL-02-UTCID01 creates a 300000 VND pending intent for one visit', async () => {
+  const f = fixture();
+  awaitingPayment(f, 1);
+  const actual = await f.createPrepaymentIntent(f.command);
+  expect(actual).toMatchObject({ paymentMode: 'PREPAY', dispatchAllowed: false,
+    intent: { state: 'PENDING', amountVnd: 300000, originalVisitCount: 1 } });
+  expect(f.state.intents).toHaveLength(1);
+  expect(f.state.bills).toEqual([]);
+});
+test('BILL-02-UTCID02 creates a single pending intent for two visits', async () => {
+  const f = fixture();
+  awaitingPayment(f, 2);
+  expect(await f.createPrepaymentIntent(f.command)).toMatchObject({
+    paymentMode: 'PREPAY', dispatchAllowed: false,
+    intent: { state: 'PENDING', amountVnd: 300000, originalVisitCount: 2 } });
+  expect(f.state.intents).toHaveLength(1);
+  expect(f.state.bills).toEqual([]);
+});
+test('BILL-02-UTCID03 creates the pending intent within the 15-minute deadline', async () => {
+  const f = fixture();
+  awaitingPayment(f, 2);
+  expect(await f.createPrepaymentIntent(f.command)).toMatchObject({
+    paymentMode: 'PREPAY', dispatchAllowed: false,
+    intent: { state: 'PENDING', amountVnd: 300000, expiresAt: new Date(NOW + 15 * 60 * 1000) } });
+  expect(f.state.intents).toHaveLength(1);
+  expect(f.state.bills).toEqual([]);
 });
 
 // SRS: I.4.4 — Customer chỉ thao tác booking/bill của mình; GBR-02; UC-49 actor.

@@ -143,14 +143,16 @@ test("EXEC-VISIT-04-UTCID06 [A] Chưa check-in thì không checkout", async () =
   expect(f.writes).toEqual([]);
 });
 
-// SRS: III.14.1.1/2; UC-44; MSG84
-// DEF_EXEC_CHECKLIST_PHOTO_GUARD: giữ kỳ vọng SRS, không sửa runtime để chạy xanh.
-test("EXEC-VISIT-04-UTCID07 [A] Checklist không có ảnh và không có lý do phải chặn checkout", async () => {
-  const f = fixture({ started: true, clock: '11:00' }); f.state().visits[0].checklist = done();
-  // Contract probe: không có checklist photo/reason ở bất kỳ evidence row nào của visit.
-  f.state().visits[0].checklistPhotoIds = []; f.state().visits[0].evidenceRefs = [];
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ status: 409 });
-  expect(f.state().visits[0].checkOutAt).toBeUndefined();
+// R3 GBR-16: a complete saved checklist, checkout photo and note suffice.
+test('EXEC-VISIT-04-UTCID07 completes a visit without separate task photos', async () => {
+  const f = fixture({ started: true, clock: '11:00' });
+  Object.assign(f.state().visits[0], {
+    checklist: done(), checklistFinalizedAt: at('10:45'),
+    checklistPhotoIds: [], evidenceRefs: []
+  });
+  expect(await f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' }))
+    .toMatchObject({ visitId: VISIT, state: 'COMPLETED', version: 1 });
+  expect(f.state().visits[0].checkOutAt).toEqual(at('11:00'));
 });
 
 test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {

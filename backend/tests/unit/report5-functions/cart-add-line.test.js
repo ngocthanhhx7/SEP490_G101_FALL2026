@@ -43,3 +43,14 @@ test("CART-02-UTCID03 [A] Hàng không còn lượng bán không được thêm"
   const f = fixture(); f.product.stockOnHand = f.product.quantityHeld;
   await expect(f.service.addLine(f.actor, { productId: PRODUCT, quantity: 1 })).rejects.toMatchObject({ code: 'PRODUCT_OUT_OF_STOCK', status: 409 });
 });
+
+test('CART-IN-01-UTCID07 permits 100 available units without a fixed 99 cap', async () => {
+  const f = fixture();
+  f.product.stockOnHand = 102;
+  f.product.quantityHeld = 2;
+  f.cart.lines = [];
+  const result = await f.service.addLine(f.actor, { productId: PRODUCT, quantity: 100 });
+  expect(result.lines[0]).toMatchObject({ productId: PRODUCT, quantity: 100, available: 100 });
+  expect(f.product.quantityHeld).toBe(2);
+  expect(f.Product.updateOne).not.toHaveBeenCalled();
+});
