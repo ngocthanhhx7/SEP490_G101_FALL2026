@@ -7,6 +7,7 @@ import { useSession } from '../../contexts/SessionContext.jsx';
 import { createServiceBasketApi } from '../../services/service-basket-api.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { canBookOnline, onlineLocations } from '../../utils/shop-grooming.js';
+import { comboDiscountLabel } from '../../utils/pricing-labels.js';
 import { BookingCheckoutForm, BookingConfirmation } from './BookingCheckout.jsx';
 
 const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(value);
@@ -74,7 +75,7 @@ function CustomerBasket({ services, session, compact }) {
       </div>)}
       <dl>{[
         ['Tạm tính', result.baseVnd + result.surchargeVnd],
-        ['Giảm nhiều buổi', -result.discountVnd],
+        [comboDiscountLabel({ visitCount: result.items.reduce((sum, item) => sum + (item.visitCount ?? 0), 0), comboPerVisitBps: result.comboPerVisitBps, comboMaxBps: result.comboMaxBps }), -result.discountVnd],
         [`Giảm giá hạng ${({ MEMBER: 'Member', SILVER: 'Silver', GOLD: 'Gold' })[result.tier?.code] ?? ''}`, -(result.tierDiscountVnd ?? 0)],
         ['Tổng thanh toán', result.totalVnd]
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>

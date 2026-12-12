@@ -97,8 +97,22 @@ and explicitly confirm again. Unstructured transport errors still require
 idempotent reconciliation.
 
 The checkout body includes versioned `careInstructionsConsent: {petId,
-petVersion}` (UC-40) and responsibility policy consent; optional
+petVersion}` (UC-40), optional pre-checkout `careInstructions` (`{pets, tasks,
+homeAccessNote, confirmed: true}`), and responsibility policy consent; optional
 `visits[].careRequirements` is separate from the pet-profile instructions.
+Custom customer tasks inside `careInstructions.tasks` are strictly optional
+(`required: false`); submitting `required: true` on non-reserved custom task IDs
+is rejected with `422 VALIDATION_FAILED`, and medication directives return
+`422 MEDICATION_TASK_NOT_ALLOWED`. When `careInstructions` contains notes or
+custom tasks, `confirmed: true` is enforced (`422 CARE_INSTRUCTIONS_CONSENT_REQUIRED`),
+persisting `visit.careInstructions` v1 atomically in the checkout transaction
+before payment (`homeAccessNote` is cleared when all visit locations are
+`FACILITY` without pickup). Addresses outside Hanoi operational bounds or
+contradicting Hanoi `areaCode` return `422 ADDRESS_OUT_OF_SERVICE_AREA`.
+`GET /options` also exposes `serverNow` for server-clock cutoff synchronization,
+while optional `careNote` (<=500 chars, medication-guarded) is accepted for
+Shop Grooming (`UC-58`) and Counter Checkout (`UC-96`, tagged with
+`source: 'COUNTER_STAFF_ASSISTED'` and `confirmedBy: counter.staffId`).
 A stale quote returns 409 `QUOTE_CHANGED` (MSG153); the customer must review a
 fresh total and reconfirm before anything is saved. For a previous sitter
 who cannot take a visit, 409 `SITTER_AVAILABILITY_CONSENT_REQUIRED` (MSG162)

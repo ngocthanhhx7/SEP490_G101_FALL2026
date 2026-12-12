@@ -2179,3 +2179,37 @@ test('ST-BKG-56: counter checkout returns 409 RESPONSIBILITY_POLICY_UNAVAILABLE 
     if (saved.length) await db.collection('publicpolicyversions').insertMany(saved);
   }
 });
+
+test('BR-07/BR-14: counter and grooming optional careNote records staff actor safely and rejects medication directive', async () => {
+  await sitter();
+  const counter = createCounterCheckout({
+    connection, clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02] }),
+    grooming: counterGrooming
+  });
+  const date = addDays(TODAY, 1), boId = String(pets.Bo._id);
+  const preview = await counter.preview(actors.ADMIN, {
+    customerId: actors.CUSTOMER.userId, date, slot: '10:00', paymentMethod: 'COUNTER_CASH',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [boId] }],
+    pickup: { enabled: false },
+    answers: [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }],
+    careNote: 'Bé nhạy cảm với máy sấy công suất lớn, xin giữ gió nhẹ.'
+  });
+  const confirmed = await counter.checkout(actors.ADMIN, {
+    previewId: preview.previewId,
+    acceptResponsibilityPolicy: true,
+    responsibilityPolicyVersionId: preview.responsibilityPolicy.versionId,
+    responsibilityPolicyContentHash: preview.responsibilityPolicy.contentHash
+  }, 'counter-care-note-ok');
+  const savedAppointment = await db.collection('groomingappointments').findOne({ counterCheckoutId: confirmed.receiptId });
+  expect(savedAppointment.pets[0].careNote).toBe('Bé nhạy cảm với máy sấy công suất lớn, xin giữ gió nhẹ.');
+
+  await expect(counter.preview(actors.ADMIN, {
+    customerId: actors.CUSTOMER.userId, date, slot: '11:00', paymentMethod: 'COUNTER_CASH',
+    lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [boId] }],
+    pickup: { enabled: false },
+    answers: [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }],
+    careNote: 'Cho bé uống thuốc kháng sinh sau tắm'
+  })).rejects.toMatchObject({ status: 422, code: 'MEDICATION_TASK_NOT_ALLOWED' });
+});

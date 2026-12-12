@@ -288,6 +288,7 @@ export function CustomerGroomingDetailDialog({ appointment, open, onClose }) {
                         {pet.assignedSitterName ? ` · Nhân viên: ${pet.assignedSitterName}` : ''}
                       </small>
                       {pet.checkInCondition && <small>Tình trạng check-in: {pet.checkInCondition}</small>}
+                      {pet.careNote && <small>Dặn dò chăm sóc: {pet.careNote}</small>}
                     </li>
                   ))}
                 </ul>

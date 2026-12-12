@@ -2097,3 +2097,115 @@ test.each([['PER_KM', 'km', { distanceMeters: 2500 }, 25000], ['PER_DAY', 'ngày
       await Price.collection.updateOne({_id:price._id},{$set:{amountVnd:price.amountVnd,unitLabel:price.unitLabel}});
     }
   });
+
+test('BOOK-02 rejects out-of-bounds Dak Lak address at checkout with 422 ADDRESS_OUT_OF_SERVICE_AREA', async () => {
+  const outsideId = oid();
+  await connection.collection('customeraddresses').insertOne({
+    _id: outsideId, ownerId: new mongoose.Types.ObjectId(owner.userId), label: 'Nhà trọ',
+    location: 'Quầy Thuốc Dũng Thúy Thôn 7, Phường Buôn Ma Thuột, Tỉnh Đắk Lắk',
+    areaCode: 'HANOI_CAU_GIAY', areaLabel: 'Hà Nội', point: { type: 'Point', coordinates: [108.0378, 12.6667] },
+    pointConfirmedAt: at, version: 0, state: 'ACTIVE'
+  });
+  const q = await quote('home-care', 1);
+  const body = {
+    ...input(q, 'HOME'),
+    visits: [{ ...input(q, 'HOME').visits[0], addressId: String(outsideId) }]
+  };
+  const res = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'dak-lak-out-of-bounds').send(body).expect(422);
+  expect(res.body.error.code).toBe('ADDRESS_OUT_OF_SERVICE_AREA');
+  expect(await connection.collection('bookings').countDocuments()).toBe(0);
+});
+
+test('BR-03/04/11 persists pre-checkout careInstructions snapshot v1 before payment and rejects custom required/medication tasks', async () => {
+  const q = await quote('home-care', 1);
+  const badRequired = {
+    ...input(q, 'HOME'),
+    careInstructions: {
+      pets: [{ petId: String(pet._id), feeding: 'Ăn tối lúc 18h' }],
+      tasks: [{ label: 'Ép làm việc bắt buộc', required: true }],
+      homeAccessNote: 'Mật khẩu 9988'
+    }
+  };
+  const resReq = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-bad-required').send(badRequired).expect(422);
+  expect(resReq.body.error.code).toBe('VALIDATION_FAILED');
+
+  const badMed = {
+    ...input(q, 'HOME'),
+    careInstructions: {
+      pets: [{ petId: String(pet._id) }],
+      tasks: [{ label: 'Cho bé uống thuốc kháng sinh', required: false }]
+    }
+  };
+  const resMed = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-bad-med').send(badMed).expect(422);
+  expect(resMed.body.error.code).toBe('MEDICATION_TASK_NOT_ALLOWED');
+
+  const unconfirmedHome = {
+    ...input(q, 'HOME'),
+    careInstructions: {
+      confirmed: false,
+      pets: [{ petId: String(pet._id), feeding: 'Hạt + pate lúc 18h' }]
+    }
+  };
+  const resUnconfirmed = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-unconfirmed').send(unconfirmedHome).expect(422);
+  expect(resUnconfirmed.body.error.code).toBe('CARE_INSTRUCTIONS_CONSENT_REQUIRED');
+
+  const validHome = {
+    ...input(q, 'HOME'),
+    careInstructions: {
+      confirmed: true,
+      pets: [{ petId: String(pet._id), feeding: 'Hạt + pate lúc 18h', behavior: 'Hiền, sợ tiếng máy sấy', medicine: 'Theo dõi nhẹ (tham khảo)' }],
+      tasks: [{ label: 'Lau bát nước sau khi ăn', required: false }],
+      homeAccessNote: 'Chìa khóa gửi bảo vệ'
+    }
+  };
+  const created = await request(app).post('/api/v1/checkout/bookings')
+    .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+    .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-valid-home').send(validHome).expect(201);
+  expect(created.body.data.state).toBe('AWAITING_PAYMENT');
+  const savedVisit = await connection.collection('visits').findOne({ bookingId: new mongoose.Types.ObjectId(created.body.data.id) });
+  expect(savedVisit.careInstructions).toMatchObject({
+    version: 1,
+    source: 'CUSTOMER_PRE_CHECKOUT',
+    homeAccessNote: 'Chìa khóa gửi bảo vệ',
+    pets: [expect.objectContaining({ feeding: 'Hạt + pate lúc 18h' })],
+    tasks: expect.arrayContaining([
+      expect.objectContaining({ label: 'Lau bát nước sau khi ăn', required: false, locked: false })
+    ])
+  });
+  expect(savedVisit.snapshots.checklistItemIds).not.toContain('custom-task-1');
+
+  // FACILITY without pickup strips homeAccessNote cleanly
+  const facilityService = services.find(row => row.code === 'pet-massage');
+  const origDoc = await connection.models.Service.findById(facilityService._id).lean();
+  await connection.models.Service.updateOne({ _id: facilityService._id }, { $set: { 'presentation.locations': ['FACILITY'], 'presentation.durationMinutes': 30 } });
+  try {
+    const qFac = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true });
+    const facBase = input(qFac, 'FACILITY');
+    const facBody = {
+      ...facBase,
+      visits: facBase.visits.map(v => ({ ...v, startAt: new Date(at.getTime() + 48 * 3600000).toISOString() })),
+      careInstructions: {
+        confirmed: true,
+        pets: [{ petId: String(pet._id), feeding: 'Khẩu phần tại cửa hàng' }],
+        tasks: [{ label: 'Giữ khăn riêng của bé', required: false }],
+        homeAccessNote: 'Cổng nhà riêng'
+      }
+    };
+    const resFac = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'precare-valid-facility').send(facBody).expect(201);
+    const facVisit = await connection.collection('visits').findOne({ bookingId: new mongoose.Types.ObjectId(resFac.body.data.id) });
+    expect(facVisit.careInstructions.homeAccessNote).toBe('');
+    expect(facVisit.careInstructions.tasks).toContainEqual(expect.objectContaining({ label: 'Giữ khăn riêng của bé', required: false }));
+  } finally {
+    await connection.models.Service.updateOne({ _id: facilityService._id }, { $set: { presentation: origDoc.presentation } });
+  }
+});

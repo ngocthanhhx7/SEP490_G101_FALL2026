@@ -24,6 +24,8 @@ export function boardingCarePlan(booking, shiftMinutes) {
         bookingMode: visit.bookingMode,
         ...(visit.dispatchReview ? { dispatchReview: visit.dispatchReview } : {}),
         ...(visit.sitterAvailabilityConsentAt ? { sitterAvailabilityConsentAt: visit.sitterAvailabilityConsentAt } : {}),
+        ...(Number.isInteger(visit.currentInstructionVersion) ? { currentInstructionVersion: visit.currentInstructionVersion } : {}),
+        ...(Number.isInteger(visit.acknowledgedInstructionVersion) ? { acknowledgedInstructionVersion: visit.acknowledgedInstructionVersion } : {}),
         ...(visit.careInstructions ? { careInstructions: visit.careInstructions } : {}),
         ...(visit.recommendationRef ? { recommendationRef: visit.recommendationRef } : {}),
         ...(visit.addressId ? { addressId: visit.addressId } : {}), startAt: start, endAt: end, snapshots: { ...visit.snapshots,

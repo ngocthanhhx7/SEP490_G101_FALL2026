@@ -24,14 +24,10 @@ test('Khách thấy đúng nhãn và cờ bắt buộc của việc khoá bắt 
     confirmVisitCareInstructions: jest.fn().mockResolvedValue({ pending: true }) };
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
   await screen.findByText('Chơi cùng bé');
-  const optional = screen.getByRole('checkbox', { name: 'Mặc định', exact: true });
-  expect(optional).not.toBeChecked();
-  expect(optional).toBeDisabled();
-  for (const required of screen.getAllByRole('checkbox', { name: 'Bắt buộc · Mặc định' })) {
-    expect(required).toBeChecked();
-    expect(required).toBeDisabled();
-  }
-  expect(screen.queryByRole('button', { name: 'Xoá việc 2' })).not.toBeInTheDocument();
+  expect(screen.getByText('Mặc định theo dịch vụ')).toBeVisible();
+  expect(screen.getAllByText('Bắt buộc theo dịch vụ')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Xoá dặn dò 2' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
   await waitFor(() => expect(api.confirmVisitCareInstructions).toHaveBeenCalledWith(BOOKING_ID, VISIT_1,
     expect.objectContaining({ tasks: expect.arrayContaining([{ itemId: 'service-task-2', label: 'Chơi cùng bé', required: false }]) })));
@@ -148,23 +144,29 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
   };
 
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
-  const feedingBox = await screen.findByLabelText('Cho ăn (Milo)');
+  await screen.findByText('Chải lông nhẹ');
   const back = screen.getByRole('link', { name: 'Quay lại chi tiết lịch đặt' });
   expect(back).toHaveClass('pwc-action-link');
   expect(back).toHaveAttribute('href', `/account/bookings/${BOOKING_ID}`);
   expect(back).toHaveAttribute('data-page-back');
-  expect(feedingBox).toHaveValue('Ăn hạt');
-  expect(screen.getByLabelText('Yêu cầu chăm sóc (Milo)')).toHaveValue('Chải lông nhẹ');
   expect(screen.getByText('Đã huỷ')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
+  const feedingBox = await screen.findByLabelText('Cho ăn (Milo)');
+  expect(feedingBox).toHaveValue('Ăn hạt');
+  expect(screen.getByDisplayValue('Chải lông nhẹ')).toBeVisible();
 
   fireEvent.change(feedingBox, { target: { value: 'Bản nháp không lưu' } });
   fireEvent.click(screen.getByRole('button', { name: 'Huỷ thay đổi' }));
-  expect(screen.getByLabelText('Cho ăn (Milo)')).toHaveValue('Ăn hạt');
+  await screen.findByRole('button', { name: /Cập nhật hướng dẫn/ });
   expect(api.confirmVisitCareInstructions).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Cho ăn (Milo)'), { target: { value: 'Pate gà' } });
-  fireEvent.click(screen.getByRole('button', { name: /Thêm việc/i }));
-  const newTaskInput = screen.getByLabelText('Việc cần làm 3');
-  fireEvent.change(newTaskInput, { target: { value: 'Chải lông' } });
+
+  fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
+  fireEvent.change(await screen.findByLabelText('Cho ăn (Milo)'), { target: { value: 'Pate gà' } });
+  fireEvent.click(screen.getByRole('button', { name: /Thêm dặn dò riêng/i }));
+  const customInputs = screen.getAllByLabelText(/Dặn dò bổ sung \d+/);
+  fireEvent.change(customInputs.at(-1), { target: { value: 'Chải lông' } });
+  expect(screen.queryByRole('checkbox', { name: /Bắt buộc/i })).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
   await waitFor(() => expect(api.confirmVisitCareInstructions).toHaveBeenCalledTimes(1));
@@ -199,6 +201,7 @@ test('crossing the cutoff requires rereading the affected visits and confirming 
       .mockResolvedValueOnce({ data: { visits } })
   };
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Cập nhật hướng dẫn/ }));
   fireEvent.change(await screen.findByLabelText('Cho ăn (Milo)'), { target: { value: 'Pate gà' } });
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Tải lại phạm vi' }));
@@ -266,6 +269,7 @@ test('UC-40 shows the selected visit, lists matching-pet targets and keeps other
   expect(screen.getByText('04/12/2026 · 09:00–09:30')).toBeVisible();
   expect(screen.getByText('Người chăm sóc: Sitter A')).toBeVisible();
   expect(screen.getByText('Thực hiện dịch vụ chăm sóc đầy đủ')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
   fireEvent.click(screen.getByLabelText(/Áp dụng cho các buổi sau/));
   expect(screen.getByRole('list', { name: 'Các buổi sẽ cập nhật' })).toHaveTextContent('05/12/2026');
   expect(screen.getByRole('list', { name: 'Các buổi sẽ cập nhật' })).not.toHaveTextContent('06/12/2026');

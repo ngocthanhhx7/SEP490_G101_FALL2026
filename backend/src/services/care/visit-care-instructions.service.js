@@ -65,9 +65,13 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
   const snapshotPets = Array.isArray(snapshotCare?.pets) ? snapshotCare.pets : [];
   const savedPets = new Map((saved?.pets ?? []).map(row => [String(row.petId), row]));
 
-  const pets = snapshotPets.map(pet => {
+  const pets = snapshotPets.map((pet, index) => {
     const petId = String(pet.id);
     const existing = savedPets.get(petId);
+    const profileCareReq = knownProfileText(pet.careProfile?.careRequirements);
+    const legacyBookingNote = !existing && !profileCareReq && index === 0 && typeof snapshotCare?.customerInstructions === 'string'
+      ? snapshotCare.customerInstructions
+      : '';
     return {
       petId,
       name: pet.name ?? 'Thú cưng',
@@ -77,7 +81,7 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
       behavior: existing ? existing.behavior ?? '' : knownProfileText(pet.careProfile?.handling),
       careRequirements: existing?.careRequirements !== undefined
         ? existing.careRequirements ?? ''
-        : knownProfileText(pet.careProfile?.careRequirements)
+        : (profileCareReq || legacyBookingNote)
     };
   });
 
@@ -92,11 +96,11 @@ export function extractVisitCareInstructions(visit, bookingConsentAt = null) {
       required: item.required !== undefined ? item.required === true : baseRequiredIds.has(item.itemId)
     }));
 
-  // Tên và cờ bắt buộc của việc dịch vụ luôn lấy từ bản sao chốt lúc đặt.
+  // Tên và cờ bắt buộc của việc dịch vụ luôn lấy từ bản sao chốt lúc đặt; việc khách thêm luôn là tuỳ chọn.
   const tasks = [...lockedTasks(visit), ...rawTasks.filter(task => !lockedIds.has(task.itemId)).map(task => ({
     itemId: task.itemId,
     label: task.label,
-    required: task.required === true,
+    required: false,
     locked: false
   }))];
 
@@ -134,6 +138,9 @@ function buildNormalizedTasks(visit, inputTasks) {
   const customTasks = [];
   for (const row of inputTasks) {
     if (lockedIds.has(row.itemId)) continue;
+    if (row.required === true) {
+      fail(422, 'VALIDATION_FAILED', 'Khách hàng không thể đánh dấu dặn dò bổ sung là công việc bắt buộc.');
+    }
     let itemId = row.itemId && !usedIds.has(row.itemId) ? row.itemId : null;
     while (!itemId || usedIds.has(itemId)) {
       itemId = `custom-task-${customCounter++}`;
@@ -142,7 +149,7 @@ function buildNormalizedTasks(visit, inputTasks) {
     customTasks.push({
       itemId,
       label: row.label,
-      required: row.required === true,
+      required: false,
       locked: false
     });
   }
@@ -178,8 +185,12 @@ function sameCarePets(left, right) {
 // Published workflow tasks keep their immutable definition and their own results.
 export function additionalCareChecklist(visit) {
   const lockedIds = new Set(lockedTaskIds(visit));
-  return (visit.careInstructions?.tasks ?? []).filter(item => !lockedIds.has(item.itemId));
+  return (visit.careInstructions?.tasks ?? [])
+    .filter(item => !lockedIds.has(item.itemId))
+    .map(item => ({ ...item, required: false }));
 }
+
+export { lockedTasks };
 
 export function createVisitCareInstructionsService({ connection, clock = Date.now }) {
   const col = name => connection.db.collection(name);
@@ -366,7 +377,7 @@ export function createVisitCareInstructionsService({ connection, clock = Date.no
 
           const normalizedTasks = buildNormalizedTasks(target, customInputTasks);
           const checklistItems = normalizedTasks.map(({ itemId, label, required }) => ({ itemId, label, required }));
-          const checklistItemIds = normalizedTasks.filter(item => item.required).map(item => item.itemId);
+          const checklistItemIds = lockedTasks(target).filter(item => item.required).map(item => item.itemId);
 
           const isAssigned = Boolean(target.sitterId) && target.state === 'ASSIGNED';
           const priorAckVersion = Number.isInteger(target.acknowledgedInstructionVersion)
