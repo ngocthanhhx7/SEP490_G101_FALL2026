@@ -3,13 +3,30 @@ on:
   pull_request:
     branches: [develop, main]
   push:
-    branches: [develop, main]
+    branches: [develop, main, feature/r51-thanh-1212]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  r51:
+    name: Report 5.1 - ThanhNN - Round 3
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/r51-thanh-1212'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - run: node .github/workflows/r51.mjs
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
