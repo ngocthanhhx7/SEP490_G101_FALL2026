@@ -147,7 +147,7 @@ export const GROOMING_HAND_BACK_ERROR_MESSAGES = Object.freeze({
   GROOMING_ALREADY_DELIVERED: 'Lịch hẹn này đã được xác nhận trả tận nhà.',
   GROOMING_NO_PICKUP: 'Lịch hẹn này không sử dụng dịch vụ đón và trả tận nhà.',
   GROOMING_PAYMENT_REVIEW_REQUIRED: 'Khoản thu của lịch cần được kiểm tra trước khi thao tác tiếp.',
-  VERSION_CONFLICT: 'Lịch hẹn vừa thay đổi. Màn hình đã tải lại, vui lòng kiểm tra rồi thao tác lại.',
+  VERSION_CONFLICT: 'Lịch hẹn vừa thay đổi. Vui lòng tải lại lịch và kiểm tra trước khi thao tác lại.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
   RESOURCE_NOT_FOUND: 'Không tìm thấy lịch hẹn. Vui lòng tải lại danh sách.',
   UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',

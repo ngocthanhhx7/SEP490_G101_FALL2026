@@ -1367,7 +1367,7 @@ describe('UC-60 hand-back API error messages (real ApiError)', () => {
     fireEvent.change(await screen.findByLabelText(/Khách đưa/), { target: { value: '130000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Lịch hẹn vừa thay đổi. Màn hình đã tải lại, vui lòng kiểm tra rồi thao tác lại.'
+      'Lịch hẹn vừa thay đổi. Vui lòng tải lại lịch và kiểm tra trước khi thao tác lại.'
     );
     expect(container.textContent).not.toContain('VERSION_CONFLICT');
   });

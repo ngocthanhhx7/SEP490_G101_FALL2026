@@ -25,7 +25,10 @@ import { productSalesModels } from '../../src/models/product.model.js';
 import { serviceModel } from '../../src/models/service.model.js';
 import { publicPolicyVersionModel } from '../../src/models/public-policy-version.model.js';
 import { groomingLocalDate, groomingSlotKey } from '../../src/utils/grooming-slot-time.js';
+import { createGroomingBooking } from '../../src/services/grooming/grooming-booking.service.js';
+import { createGroomingAppointmentCode } from '../../src/services/grooming/grooming-appointment-code.service.js';
 import { createCounterCheckout } from '../../src/services/counter-booking/counter-checkout.service.js';
+import { createCounterPickupService } from '../../src/services/counter-booking/counter-pickup.service.js';
 import { createBookingRefundBilling } from '../../src/services/complaints/booking-refund-billing.service.js';
 import { createBookingCancellationService } from '../../src/services/booking-proposals/booking-cancellation.service.js';
 import { createBookingCheckoutService } from '../../src/services/booking-proposals/booking-checkout.service.js';
@@ -2212,4 +2215,104 @@ test('BR-07/BR-14: counter and grooming optional careNote records staff actor sa
     answers: [{ petId: boId, biteOrScratch: 'NO', skinCondition: 'NO' }],
     careNote: 'Cho bé uống thuốc kháng sinh sau tắm'
   })).rejects.toMatchObject({ status: 422, code: 'MEDICATION_TASK_NOT_ALLOWED' });
+});
+
+test('GBR-53: UC-58 online grooming and UC-96 counter pickup evaluate road distance without blocking by service-area bounds', async () => {
+  await sitter();
+  const outsideAddr = await repository.models.CustomerAddress.create({
+    ownerId: actors.CUSTOMER.userId,
+    label: 'Nhà ngoại thành',
+    location: '99 Khu đô thị Ecopark, Văn Giang',
+    point: { type: 'Point', coordinates: [106.25, 21.05] },
+    pointConfirmedAt: new Date(NOW),
+    areaCode: 'DISTRICT_GIA_LAM',
+    version: 0
+  });
+  let distance = 2500;
+  const pickup = createCounterPickupService({
+    connection,
+    facilityCoordinates: [105.81, 21.02],
+    routeDistance: async () => distance,
+    settings: {
+      current: async () => ({
+        version: 1,
+        maxKm: 5,
+        tiers: [
+          { fromKm: 0, toKm: 3, feeVnd: 20000 },
+          { fromKm: 3, toKm: 5, feeVnd: 35000 }
+        ]
+      })
+    }
+  });
+  const groomingWithPickup = {
+    pricing: counterGrooming.pricing,
+    booking: createGroomingBooking({
+      connection,
+      clock: () => NOW,
+      pricing: counterGrooming.pricing,
+      shiftSource: createShopShiftSource({ connection, clock: () => NOW }),
+      codes: createGroomingAppointmentCode({ connection }),
+      facilityAddress: ADDRESS,
+      pickup
+    })
+  };
+  const counter = createCounterCheckout({
+    connection,
+    clock: () => NOW,
+    pricing: createPricingService({ repository, clock: () => NOW }),
+    checkout: createBookingCheckoutService({ connection, clock: () => NOW, facilityAddress: ADDRESS, facilityCoordinates: [105.81, 21.02], pickup }),
+    grooming: groomingWithPickup,
+    pickup
+  });
+  try {
+    const date = addDays(TODAY, 1), boId = String(pets.Bo._id), miloId = String(pets.Milo._id);
+    const fare = await pickup.quoteForCustomer(actors.CUSTOMER.userId, String(outsideAddr._id));
+    expect(fare).toMatchObject({ allowed: true, feeVnd: 20000, distanceKm: 2.5 });
+
+    // UC-58 online grooming booking with pickup outside Hanoi bounds succeeds by road distance
+    const qOnline = await groomingWithPickup.pricing.price(actors.CUSTOMER.userId, {
+      pets: [{ petId: boId, serviceIds: [sid('pet-bathing')], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }]
+    });
+    const bookedOnline = await groomingWithPickup.booking.book(actors.CUSTOMER.userId, {
+      startAt: at(date, '09:00').toISOString(),
+      expectedTotalVnd: qOnline.totalVnd + 20000,
+      pickup: { addressId: String(outsideAddr._id), policyVersion: 1, expectedFeeVnd: 20000 },
+      pets: [{ petId: boId, serviceIds: [sid('pet-bathing')], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }]
+    }, 'gbr53-uc58-pickup-ok');
+    expect(bookedOnline.pickup).toMatchObject({ feeVnd: 20000, distanceMeters: 2500 });
+
+    // UC-96 counter preview & checkout with same outside-bounds pickup address succeeds by road distance
+    const counterPreview = await counter.preview(actors.ADMIN, {
+      customerId: actors.CUSTOMER.userId, date, slot: '10:00', paymentMethod: 'COUNTER_CASH',
+      lines: [{ serviceId: sid('pet-bathing'), location: 'FACILITY', petIds: [miloId] }],
+      pickup: { enabled: true, addressId: String(outsideAddr._id) },
+      answers: [{ petId: miloId, biteOrScratch: 'NO', skinCondition: 'NO' }]
+    });
+    expect(counterPreview.pickupFeeVnd).toBe(20000);
+    const counterDone = await counter.checkout(actors.ADMIN, {
+      previewId: counterPreview.previewId,
+      ...counterPolicyConsent(counterPreview)
+    }, 'gbr53-uc96-pickup-ok');
+    expect(counterDone.status).toBe('PAID');
+
+    // Distance > maxKm -> MSG172 (PICKUP_DISTANCE_EXCEEDED)
+    distance = 6200;
+    await expect(groomingWithPickup.booking.book(actors.CUSTOMER.userId, {
+      startAt: at(date, '11:00').toISOString(),
+      expectedTotalVnd: qOnline.totalVnd + 20000,
+      pickup: { addressId: String(outsideAddr._id), policyVersion: 1, expectedFeeVnd: 20000 },
+      pets: [{ petId: boId, serviceIds: [sid('pet-bathing')], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }]
+    }, 'gbr53-uc58-pickup-far')).rejects.toMatchObject({ status: 422, code: 'PICKUP_DISTANCE_EXCEEDED' });
+
+    // Distance unavailable -> MSG173 (PICKUP_DISTANCE_UNAVAILABLE)
+    distance = NaN;
+    await expect(groomingWithPickup.booking.book(actors.CUSTOMER.userId, {
+      startAt: at(date, '11:00').toISOString(),
+      expectedTotalVnd: qOnline.totalVnd + 20000,
+      pickup: { addressId: String(outsideAddr._id), policyVersion: 1, expectedFeeVnd: 20000 },
+      pets: [{ petId: boId, serviceIds: [sid('pet-bathing')], answers: { biteOrScratch: 'NO', skinCondition: 'NO' } }]
+    }, 'gbr53-uc58-pickup-err')).rejects.toMatchObject({ status: 503, code: 'PICKUP_DISTANCE_UNAVAILABLE' });
+  } finally {
+    await repository.models.CustomerAddress.deleteOne({ _id: outsideAddr._id });
+  }
 });

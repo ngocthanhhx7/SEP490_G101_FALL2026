@@ -2221,3 +2221,137 @@ test('BR-03/04/11 persists pre-checkout careInstructions snapshot v1 before paym
     await connection.models.Service.updateOne({ _id: facilityService._id }, { $set: { presentation: origDoc.presentation } });
   }
 });
+
+test('GBR-10: Hanoi open-ward addresses "12 phố Huế, Hai Bà Trưng" and "12 phố Hải Phòng" (without "Hà Nội") pass availability and home checkout', async () => {
+  const hueId = oid(), haiPhongId = oid();
+  await connection.collection('customeraddresses').insertMany([
+    {
+      _id: hueId, ownerId: new mongoose.Types.ObjectId(owner.userId), label: 'Nhà phố Huế',
+      location: '12 phố Huế, Hai Bà Trưng', areaCode: 'DISTRICT_HAI_BA_TRUNG',
+      point: { type: 'Point', coordinates: [105.852, 21.015] }, pointConfirmedAt: at, version: 0, state: 'ACTIVE'
+    },
+    {
+      _id: haiPhongId, ownerId: new mongoose.Types.ObjectId(owner.userId), label: 'Nhà phố Hải Phòng',
+      location: '12 phố Hải Phòng', areaCode: 'DISTRICT_HAI_BA_TRUNG',
+      point: { type: 'Point', coordinates: [105.852, 21.015] }, pointConfirmedAt: at, version: 0, state: 'ACTIVE'
+    }
+  ]);
+  try {
+    for (const [index, addrId] of [[0, hueId], [1, haiPhongId]]) {
+      const q = await quote('home-care', 1);
+      const base = input(q, 'HOME');
+      const body = {
+        ...base,
+        visits: [{
+          ...base.visits[0],
+          startAt: new Date(at.getTime() + (72 + index * 24) * 3600000).toISOString(),
+          addressId: String(addrId)
+        }]
+      };
+      await expect(availability.search(owner, { quoteId: q.quoteId, visit: body.visits[0] }))
+        .resolves.toMatchObject({ complete: true });
+      const res = await request(app).post('/api/v1/checkout/bookings')
+        .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+        .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', `gbr10-hanoi-street-${index}`).send(body).expect(201);
+      expect(res.body.data.id).toBeTruthy();
+    }
+  } finally {
+    await connection.collection('customeraddresses').deleteMany({ _id: { $in: [hueId, haiPhongId] } });
+  }
+});
+
+test('GBR-53: pickup quotes and confirms by road distance even when confirmed coordinates fall outside the Hanoi bounding box', async () => {
+  const service = services.find(row => row.code === 'pet-massage');
+  const original = await connection.models.Service.findById(service._id).lean();
+  const outsideBoundsId = oid();
+  await connection.collection('customeraddresses').insertOne({
+    _id: outsideBoundsId, ownerId: new mongoose.Types.ObjectId(owner.userId), label: 'Nhà ngoại thành',
+    location: '99 Khu đô thị Ecopark, Văn Giang', areaCode: 'DISTRICT_GIA_LAM',
+    point: { type: 'Point', coordinates: [106.25, 21.05] }, pointConfirmedAt: at, version: 0, state: 'ACTIVE'
+  });
+  let distance = 2500, routeFailure = null;
+  const pickup = createCounterPickupService({
+    connection,
+    facilityCoordinates: [105.85, 21.02],
+    routeDistance: async () => {
+      if (routeFailure) throw routeFailure;
+      return distance;
+    },
+    settings: {
+      current: async () => ({
+        version: 1,
+        maxKm: 5,
+        tiers: [
+          { fromKm: 0, toKm: 3, feeVnd: 20000 },
+          { fromKm: 3, toKm: 5, feeVnd: 35000 }
+        ]
+      })
+    }
+  });
+  const online = createBookingCheckoutService({
+    connection, clock: () => +at, selectionGuard: availability.guard,
+    provider, webOrigin: 'http://127.0.0.1:5188', facilityAddress: 'Synthetic facility address', pickup, onlineCheckout: true
+  });
+  try {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { 'presentation.locations': ['FACILITY'], 'presentation.durationMinutes': 30 } });
+    const q = await pricing.basket(owner.userId, { items: [{ ...item('pet-massage'), durationMinutes: 30 }] }, { onlineBooking: true });
+    const body = input(q, 'FACILITY');
+
+    // Within distance band -> quotes fee for both online and counter, and confirms UC-25 booking
+    const quotedOnline = await pickup.quoteForCustomer(owner.userId, String(outsideBoundsId));
+    expect(quotedOnline).toMatchObject({ allowed: true, distanceKm: 2.5, feeVnd: 20000, policyVersion: 1 });
+    const quotedCounter = await pickup.quote({ state: 'ACTIVE', roles: ['SALE_STAFF'] }, { customerId: owner.userId, addressId: String(outsideBoundsId) });
+    expect(quotedCounter).toMatchObject({ allowed: true, distanceKm: 2.5, feeVnd: 20000 });
+    body.visits[0].pickup = { addressId: String(outsideBoundsId), policyVersion: quotedOnline.policyVersion, expectedFeeVnd: quotedOnline.feeVnd };
+
+    // Beyond longest band -> MSG172 (PICKUP_DISTANCE_EXCEEDED)
+    distance = 7200;
+    const farQuote = await pickup.quoteForCustomer(owner.userId, String(outsideBoundsId));
+    expect(farQuote).toMatchObject({ allowed: false, distanceKm: 7.2, maxKm: 5 });
+    await expect(online.confirm(owner, body, 'gbr53-outside-bounds-far')).rejects.toMatchObject({
+      status: 422, code: 'PICKUP_DISTANCE_EXCEEDED', details: { distanceKm: 7.2, maxKm: 5 }
+    });
+
+    // Route calculation error -> MSG173 (PICKUP_DISTANCE_UNAVAILABLE)
+    routeFailure = new Error('OSRM timeout');
+    await expect(pickup.quoteForCustomer(owner.userId, String(outsideBoundsId))).rejects.toThrow('OSRM timeout');
+    routeFailure = null;
+    distance = NaN;
+    await expect(online.confirm(owner, body, 'gbr53-outside-bounds-unavailable')).rejects.toMatchObject({
+      status: 503, code: 'PICKUP_DISTANCE_UNAVAILABLE'
+    });
+
+    // Back within distance band -> confirms UC-25 booking with pickup fee
+    distance = 2500;
+    const booked = await online.confirm(owner, body, 'gbr53-outside-bounds-ok');
+    const stored = await connection.collection('bookings').findOne({ _id: new mongoose.Types.ObjectId(booked.id) });
+    expect(stored.paymentSnapshot.amountVnd).toBe(q.totalVnd + 20000);
+  } finally {
+    await connection.models.Service.updateOne({ _id: service._id }, { $set: { presentation: original.presentation } });
+    await connection.collection('customeraddresses').deleteOne({ _id: outsideBoundsId });
+  }
+});
+
+test('GBR-10: home visit remains blocked with MSG18 when Admin pauses the address service area', async () => {
+  await connection.collection('serviceareas').insertMany([
+    { _id: 'coverage-policy', level: 'CONTROL', enabled: false, version: 1, guardVersion: 1, sourceVersion: 'test' },
+    { _id: 'DISTRICT_HAI_BA_TRUNG', level: 'DISTRICT', label: 'Khu vực Hai Bà Trưng', enabled: false, version: 1, sourceVersion: 'test' }
+  ]);
+  try {
+    const q = await quote('home-care', 1);
+    const body = input(q, 'HOME');
+    await expect(availability.search(owner, { quoteId: q.quoteId, visit: body.visits[0] }))
+      .rejects.toMatchObject({
+        status: 422,
+        code: 'ADDRESS_OUT_OF_SERVICE_AREA',
+        message: 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.'
+      });
+    const res = await request(app).post('/api/v1/checkout/bookings')
+      .set('Host', 'localhost').set('Origin', 'http://localhost').set('x-test-actor', 'owner')
+      .set('x-csrf-token', 'synthetic-csrf').set('Idempotency-Key', 'gbr10-admin-paused-area').send(body).expect(422);
+    expect(res.body.error.code).toBe('ADDRESS_OUT_OF_SERVICE_AREA');
+    expect(res.body.error.message).toBe('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  } finally {
+    await connection.collection('serviceareas').deleteMany({ _id: { $in: ['coverage-policy', 'DISTRICT_HAI_BA_TRUNG'] } });
+  }
+});

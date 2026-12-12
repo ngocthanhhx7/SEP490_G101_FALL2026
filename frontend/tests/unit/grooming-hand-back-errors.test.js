@@ -60,7 +60,7 @@ describe('groomingHandBackErrorMessage', () => {
     ['GROOMING_ALREADY_DELIVERED', 409, 'delivered', 'Lịch hẹn này đã được xác nhận trả tận nhà.'],
     ['GROOMING_NO_PICKUP', 409, 'delivered', 'Lịch hẹn này không sử dụng dịch vụ đón và trả tận nhà.'],
     ['GROOMING_PAYMENT_REVIEW_REQUIRED', 409, 'cash', 'Khoản thu của lịch cần được kiểm tra trước khi thao tác tiếp.'],
-    ['VERSION_CONFLICT', 409, 'cash', 'Lịch hẹn vừa thay đổi. Màn hình đã tải lại, vui lòng kiểm tra rồi thao tác lại.'],
+    ['VERSION_CONFLICT', 409, 'cash', 'Lịch hẹn vừa thay đổi. Vui lòng tải lại lịch và kiểm tra trước khi thao tác lại.'],
     ['VALIDATION_FAILED', 422, 'cash', 'Số tiền thu, tip hoặc tiền khách đưa không hợp lệ. Vui lòng kiểm tra lại.'],
     ['VALIDATION_FAILED', 422, 'createQr', 'Số tiền thu, tip hoặc tiền khách đưa không hợp lệ. Vui lòng kiểm tra lại.'],
     ['VALIDATION_FAILED', 422, 'markPet', GROOMING_HAND_BACK_FALLBACK_ERRORS.markPet],
