@@ -3,7 +3,6 @@ import { matchPath } from 'react-router-dom';
 // Matrix IDs trace compact presentation only. AppRoutes owns route guards.
 const metadata = [
   ["M01","/account","Tài khoản","account","root",["CUSTOMER","PET_SITTER"]],
-  ["M02","/account/settings","Liên hệ & bảo mật","account","detail",["CUSTOMER","PET_SITTER"]],
   ["M03","/account/notifications","Thông báo","account","detail",["CUSTOMER","PET_SITTER"]],
   ["M04","/customer","Trang chủ","home","root",["CUSTOMER"]],
   ["M05","/sitters","Tìm Pet Sitter","services","detail",["CUSTOMER"]],

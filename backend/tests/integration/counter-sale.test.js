@@ -281,7 +281,7 @@ test('IT-FE24-UC68-06 records cash once and moves the order to Paid', async () =
   expect(await models.Product.findById(p.id).lean()).toMatchObject({ stockOnHand: 10, quantityHeld: 2 });
 });
 
-test('IT-FE25-UC71-15 shows reduced stock after UC-68 completes a counter sale', async () => {
+test('IT-FE24-UC68-10 / IT-FE25-UC71-15 completes only a paid counter sale and reduces stock once', async () => {
   const p = await product(), order = (await save(body(p)).expect(201)).body.data;
   expect((await act(order, 'complete').expect(409)).body.error.code).toBe('ORDER_NOT_PAID');
   const paid = (await act(order, 'record-cash').expect(200)).body.data;

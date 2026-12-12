@@ -45,3 +45,6 @@
 @media(max-width:600px) { .pet-cover-link .pet-card-cover { height:220px; }.pet-card-grid { grid-template-columns:minmax(0,1fr); }.pet-add-card { min-height:220px; } }
 
 .pet-record-import { padding:16px; margin-bottom:20px; border:1px solid #ded5eb; border-radius:12px; background:#faf8ff; }.pet-record-import summary { font-weight:700; cursor:pointer; min-height:32px; }.pet-record-import p { font-size:.875rem; line-height:1.6; }.pet-record-file { display:grid; gap:10px; font-size:.9rem; }.pet-record-file input { max-width:100%; min-width:0; }.pet-record-check { display:flex; gap:10px; align-items:start; margin:16px 0; line-height:1.6; font-size:.875rem; }.pet-record-check input { flex:0 0 18px; width:18px; height:18px; margin-top:4px; }.pet-record-entry { padding:12px 0; border-top:1px solid #ded5eb; }.pet-record-entry textarea { width:100%; min-height:96px; box-sizing:border-box; resize:vertical; padding:10px; font:inherit; border:1px solid #cdbddd; border-radius:8px; }.pet-record-source { color:#6f667b; overflow-wrap:anywhere; }
+
+.pet-editor-section[data-pet-group="health"] .pet-care-field--vaccines { grid-column:auto; }
+.pet-care-input-error { min-height:1.2em; margin:5px 0 0; color:#b42318; font-size:.8rem; line-height:1.2; }

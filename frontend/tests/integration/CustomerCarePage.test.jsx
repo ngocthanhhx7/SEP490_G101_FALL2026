@@ -465,6 +465,47 @@ test('pet editing shows a Vietnamese warning until care information is confirmed
 });
 
 
+async function editLegacyPet() {
+  const pet = { id: 'b'.repeat(24), name: 'Mây', species: 'DOG', breedCode: 'dog-test', weightKg: 5, ageMonths: 0, version: 3 };
+  const api = {
+    load: jest.fn().mockResolvedValue({ data: { ...catalog, items: [pet] } }),
+    save: jest.fn().mockResolvedValue({ data: { id: pet.id, version: 4 } })
+  };
+  render(<MemoryRouter><SessionProvider adapter={session}><CustomerCarePage api={api} /></SessionProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+  return api;
+}
+
+function confirmPetEdit() {
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã kiểm tra thông tin và nhu cầu chăm sóc/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thú cưng' }));
+}
+
+test('UC-15 changing only the name preserves an untouched legacy age of zero', async () => {
+  const api = await editLegacyPet();
+  const age = screen.getByLabelText('Tuổi ước tính (tháng)');
+  expect(age).toHaveValue(0);
+  expect(age).toBeValid();
+  fireEvent.change(screen.getByLabelText('Tên thú cưng', { exact: false }), { target: { value: 'Mây mới' } });
+  confirmPetEdit();
+  expect(await screen.findByText('Đã lưu thú cưng.')).toBeVisible();
+  expect(api.save.mock.calls[0][2]).toMatchObject({ name: 'Mây mới', ageMonths: 0, expectedVersion: 3 });
+});
+
+test('UC-15 re-entering zero is invalid and one month is accepted', async () => {
+  const api = await editLegacyPet();
+  const age = screen.getByLabelText('Tuổi ước tính (tháng)');
+  fireEvent.change(age, { target: { value: '' } });
+  fireEvent.change(age, { target: { value: '0' } });
+  confirmPetEdit();
+  expect(age).toHaveAccessibleDescription('Tuổi ước tính phải ít nhất 1 tháng và không vượt quá 600 tháng.');
+  expect(api.save).not.toHaveBeenCalled();
+  fireEvent.change(age, { target: { value: '1' } });
+  confirmPetEdit();
+  expect(await screen.findByText('Đã lưu thú cưng.')).toBeVisible();
+  expect(api.save.mock.calls[0][2].ageMonths).toBe(1);
+});
+
 test('stale pet edits offer a confirmed reload instead of trapping the owner on the old version',async()=>{
   const pet={id:'b'.repeat(24),name:'Mây',species:'DOG',breedCode:'dog-test',weightKg:5,version:0};
   const api={load:jest.fn().mockResolvedValue({data:{...catalog,items:[pet]}}),save:jest.fn().mockRejectedValue({code:'VERSION_CONFLICT',status:409})};
@@ -508,6 +549,10 @@ test('owned profile preserves customer notes and unknown health; contextual edit
   fireEvent.click(screen.getByRole('button',{name:'Sửa sức khỏe và an toàn'}));
   expect(screen.getByLabelText('Tình trạng thông tin: Dị ứng')).toBeVisible();
   expect(screen.getByLabelText('Tình trạng thông tin: Dị ứng')).toHaveValue('UNKNOWN');
+  const vaccinationStatus = screen.getByLabelText('Tình trạng thông tin: Vaccine và ngày tiêm');
+  expect(vaccinationStatus).toHaveValue('NOT_PROVIDED');
+  expect(vaccinationStatus.querySelector('option[value="NOT_PROVIDED"]')).toBeDisabled();
+  expect(screen.queryByRole('option',{name:'Để bổ sung sau'})).not.toBeInTheDocument();
   expect(screen.getByLabelText('Tên thú cưng',{exact:false})).not.toBeVisible();
   expect(api.save).not.toHaveBeenCalled();
 });
@@ -526,7 +571,10 @@ test('existing profile edit still preserves hidden-group text and reveals an inv
   const note=screen.getByLabelText('Chi tiết dị ứng');fireEvent.change(note,{target:{value:'Ghi chú mẫu'}});
   fireEvent.click(screen.getByRole('button',{name:'Cơ bản',exact:true}));
   expect(note).not.toBeVisible();fireEvent.invalid(note);
-  await waitFor(()=>expect(note).toBeVisible());expect(note).toHaveValue('Ghi chú mẫu');
+  await waitFor(()=>expect(note).toHaveFocus());expect(note).toBeVisible();expect(note).toHaveValue('Ghi chú mẫu');
+  fireEvent.change(screen.getByLabelText('Tình trạng thông tin: Dị ứng'),{target:{value:'KNOWN'}});
+  const emptyNote=screen.getByLabelText('Chi tiết dị ứng');fireEvent.invalid(emptyNote);
+  expect(screen.getByText('Trường này là bắt buộc.')).toHaveAttribute('role', 'alert');
 });
 
 test('GBR-10 displays Not served label on saved addresses whose service area was paused', async () => {

@@ -169,6 +169,18 @@ export function createCustomerProfileService({ User, Contact, contactCrypto, rol
 
   return Object.freeze({
     get: async actor => loadProfile(actorId(actor, role)),
+    revealContact: async (actor, channel) => {
+      const userId = actorId(actor, role);
+      if (!['EMAIL', 'PHONE'].includes(channel)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Contact not found');
+      const contact = await Contact.findOne({ userId, channel, state: 'VERIFIED' })
+        .select('+canonicalCiphertext').lean();
+      if (!contact) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Contact not found');
+      let value;
+      try { value = contactCrypto.decrypt(contact.canonicalCiphertext); }
+      catch { throw new AppError(503, 'PROFILE_UNAVAILABLE', 'Contact temporarily unavailable'); }
+      if (typeof value !== 'string' || !value) throw new AppError(503, 'PROFILE_UNAVAILABLE', 'Contact temporarily unavailable');
+      return { channel, value };
+    },
     update: async (actor, input) => {
       const userId = actorId(actor, role);
       if (role !== 'CUSTOMER' && input && ['displayName', 'familyAndMiddleName', 'givenName'].some(key => Object.hasOwn(input, key))) {

@@ -72,9 +72,9 @@ test.each(['/admin/users', '/admin/products', '/admin/stock-adjustments', '/staf
   expect(screen.getByRole('link', { name: 'Về khu vực của tôi' })).toHaveAttribute('href', '/sale-staff/dashboard');
 });
 
-test('Sale Staff label appears in Account Settings and the avatar menu', async () => {
+test('Sale Staff opens the personal profile from the former settings URL', async () => {
   open('/account/settings', 'SALE_STAFF');
-  expect(await screen.findByLabelText('Vai trò tài khoản')).toHaveTextContent('Nhân viên bán hàng');
+  expect(await screen.findByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible();
   const avatar = screen.getByRole('button', { name: /Tài khoản kiểm thử/ });
   fireEvent.click(avatar);
   expect(screen.getAllByText('Nhân viên bán hàng').length).toBeGreaterThan(1);

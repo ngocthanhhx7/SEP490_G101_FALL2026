@@ -47,7 +47,6 @@ export function AccountPage() {
       </dl>
       <div className="account-overview-actions">
         <Link className="account-overview-link" to="/account/profile">Chỉnh sửa hồ sơ</Link>
-        <Link className="pwc-button pwc-button--secondary" to="/account/settings">Liên hệ &amp; bảo mật</Link>
         <Button variant="secondary" loading={logoutPending} loadingLabel="Đang đăng xuất…" onClick={logout}>Đăng xuất</Button>
       </div>
     </div>

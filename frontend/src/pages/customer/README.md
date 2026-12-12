@@ -22,7 +22,7 @@ The former desktop `/customer` care dashboard now redirects to this order page;
 is no longer a separate Customer navigation destination.
 `CustomerProfilePage` shares the versioned personal profile form across Customer,
 Pet Sitter, Admin, Staff and Sale Staff. The adapter selects the role-specific API. Verified contacts
-are masked and managed through the separate OTP settings flow. Account navigation/layout
+are masked by default, can be revealed individually through an owner-scoped no-store read, and are managed through the embedded OTP contact-change flow. Account navigation/layout
 belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
 
 ## Current runtime
@@ -59,7 +59,13 @@ belongs in layouts and routes; see the Customer account UI plan under doc/ui-ux.
   schedules above three visits use a native disclosure with all saved visit
   dates and amounts still available. The payment notice is inline rather
   than covering the mobile screen.
-- `CustomerProfilePage` uses `/me/profile` and session/CSRF. The separate
+- `CustomerProfilePage` loads the signed-in user's profile via GET and saves via PATCH
+  with CSRF and `expectedVersion`. To reveal one verified contact, the adapter calls
+  `GET /api/v1/me/{profilePath}/contacts/{channel}` with `EMAIL` or `PHONE`.
+  The role selects `profile`, `sitter-personal-profile`, `admin-personal-profile`,
+  `staff-personal-profile` or `sale-staff-personal-profile`. The response contains
+  `data.channel` and `data.value` and uses `Cache-Control: private, no-store`.
+- The separate
   `CustomerUnpaidBookingsPage` displays unpaid projections/payment intents;
   browser return URLs cannot establish payment success.
 
