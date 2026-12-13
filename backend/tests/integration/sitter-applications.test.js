@@ -705,6 +705,37 @@ test('UC-17 keeps legacy API defaults and pages by submission date and ID in bot
   }
 });
 
+test('UC-17 keeps approved rows and phone search available when legacy contacts cannot decrypt', async () => {
+  const application = app();
+  const admin = await login();
+  const good = (await submit(application, applicationBody({
+    contactChannel: 'PHONE', contactValue: '+84912001234'
+  })).expect(201)).body.data;
+  const legacy = (await submit(application, applicationBody({
+    displayName: 'Legacy', contactValue: 'legacy@example.test', identityNumber: '012345678902'
+  }), 'legacy-application').expect(201)).body.data;
+  const { SitterApplication } = sitterApplicationModels(connection);
+  await SitterApplication.findByIdAndUpdate(legacy.id, {
+    state: 'APPROVED', contactCiphertext: 'invalid-contact', phoneCiphertext: 'invalid-phone'
+  });
+  const read = query => request(application).get('/api/v1/applications').query(query).set('Cookie', admin.cookie);
+  for (const state of ['ALL', 'APPROVED']) {
+    const { body } = await read({ state, sortOrder: 'asc' }).expect(200);
+    expect(body.data.summary.byState.APPROVED).toBe(1);
+    expect(body.data.applications.find(row => row.id === legacy.id)).toMatchObject({
+      phoneNumber: null, contact: { maskedValue: '••••' }
+    });
+    expect(JSON.stringify(body)).not.toContain('invalid-');
+  }
+  await SitterApplication.updateOne({ _id: legacy.id }, {
+    $unset: { privateDocuments: '', contactCiphertext: '' }
+  });
+  const detail = await request(application).get('/api/v1/applications/' + legacy.id).set('Cookie', admin.cookie).expect(200);
+  expect(detail.body.data).toMatchObject({ contact: { value: null }, phoneNumber: null, documents: [] });
+  const { body } = await read({ search: '0912001234' }).expect(200);
+  expect(body.data.applications.map(row => row.id)).toEqual([good.id]);
+});
+
 test('UC-17 searches literal name, original code and phone; area and state compose without changing tab totals', async () => {
   const application = app();
   const admin = await login();

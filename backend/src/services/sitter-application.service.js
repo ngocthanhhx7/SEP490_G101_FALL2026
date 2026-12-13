@@ -212,6 +212,7 @@ function phoneSearchTerm(search) {
 }
 
 function phoneMatches(phone, term) {
+  if (!phone) return false;
   const local = phone.startsWith('+84') ? `0${phone.slice(3)}` : phone;
   return phone.includes(term) || local.includes(term);
 }
@@ -232,7 +233,7 @@ function applicationView(application, contactValue, { includePrivate = false } =
     ageEligible: application.ageEligible, experience: application.experience,
     requestedServices: [...application.requestedServices], workAreas: [...application.workAreas],
     employmentType: application.employmentType ?? null,
-    documents: application.privateDocuments.map(document => ({ documentId: document.documentId, documentType: document.documentType })),
+    documents: (application.privateDocuments ?? []).map(document => ({ documentId: document.documentId, documentType: document.documentType })),
     state: application.state, interviewNote: application.interviewNote,
     decisionReason: application.decisionReason,
     rejectedAt: application.rejectedAt?.toISOString() ?? null,
@@ -496,6 +497,16 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
   }
 
+  // Isolate unreadable legacy contacts on admin reads only. Identity checks
+  // and decisions still require authenticated decryption.
+  function adminReadContact(ciphertext) {
+    try {
+      return contactCrypto.decrypt(ciphertext);
+    } catch {
+      return null;
+    }
+  }
+
   async function list({ query, actor }) {
     assertAdmin(actor);
     const allowed = new Set(['state', 'limit', 'cursor', 'search', 'employmentType', 'sortOrder', 'serviceArea']);
@@ -549,8 +560,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         const code = row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null;
         const matches = row.displayName.normalize('NFC').toLocaleLowerCase('vi').includes(term)
           || code?.toLowerCase().includes(term)
-          || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(contactCrypto.decrypt(row.contactCiphertext), phoneTerm))
-          || (phoneTerm && row.phoneCiphertext && phoneMatches(contactCrypto.decrypt(row.phoneCiphertext), phoneTerm));
+          || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(adminReadContact(row.contactCiphertext), phoneTerm))
+          || (phoneTerm && row.phoneCiphertext && phoneMatches(adminReadContact(row.phoneCiphertext), phoneTerm));
         if (matches) rows.push(row);
         if (rows.length > limit) break;
       }
@@ -567,12 +578,12 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
 
     const page = rows.slice(0, limit);
     const items = page.map(row => {
-      const contactValue = contactCrypto.decrypt(row.contactCiphertext);
+      const contactValue = adminReadContact(row.contactCiphertext);
       return {
         id: row._id.toString(), displayName: row.displayName,
         applicationCode: row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null,
-        phoneNumber: row.phoneCiphertext ? contactCrypto.decrypt(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
-        contact: { channel: row.contactChannel, maskedValue: maskContact(row.contactChannel, contactValue) },
+        phoneNumber: row.phoneCiphertext ? adminReadContact(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
+        contact: { channel: row.contactChannel, maskedValue: contactValue ? maskContact(row.contactChannel, contactValue) : '••••' },
         ageEligible: row.ageEligible, employmentType: row.employmentType ?? null,
         requestedServices: [...row.requestedServices], workAreas: [...row.workAreas],
         state: row.state, reapplyAt: row.reapplyAt?.toISOString() ?? null, version: row.version,
@@ -597,9 +608,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     await Audit.create({ actorId: new Types.ObjectId(actor.userId), actorRoles: [...actor.roles],
       action: 'APPLICATION_VIEWED', resourceId: id, occurredAt: new Date(now), state: application.state,
       correlationId: correlationId ?? null });
-    const result = applicationView(application, contactCrypto.decrypt(application.contactCiphertext), { includePrivate: true });
+    const result = applicationView(application, adminReadContact(application.contactCiphertext), { includePrivate: true });
     result.assessment = application.assessment ?? null;
-    if (application.phoneCiphertext) result.phoneNumber = contactCrypto.decrypt(application.phoneCiphertext);
+    if (application.phoneCiphertext) result.phoneNumber = adminReadContact(application.phoneCiphertext);
     const transitions = await Audit.find({ resourceId: id, action: { $in: ['APPLICATION_REVIEW_STARTED', 'APPLICATION_DECIDED'] } })
       .sort({ occurredAt: 1, _id: 1 }).select('state occurredAt').lean();
     result.timeline = [{ state: 'PENDING', occurredAt: application.createdAt.toISOString() },
