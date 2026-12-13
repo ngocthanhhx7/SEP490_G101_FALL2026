@@ -7,6 +7,7 @@ import {
   dispatchActionLabel,
   employmentLabel,
   dispatchReason,
+  formatStaffDispatchError,
   isDispatchCandidateConflict,
   formatDispatchDateTime,
   formatScore,
@@ -201,6 +202,7 @@ export function DispatchSitterPicker({ row, workAreas = [], api, command, select
 
   function submitSelection() {
     setActionError('');
+    const chosenName = selectedCandidate?.displayName ?? null;
     command.execute(async key => {
       try {
         if (row.requestedSitterId && selected !== row.requestedSitterId) {
@@ -214,12 +216,12 @@ export function DispatchSitterPicker({ row, workAreas = [], api, command, select
           : response;
       } catch (failure) {
         if (isDispatchCandidateConflict(failure)) {
-          setActionError(dispatchReason(failure.code));
+          setActionError(formatStaffDispatchError(failure.code, failure.sitterName ?? chosenName) ?? dispatchReason(failure.code));
           await find({ required: true });
         }
         throw failure;
       }
-    });
+    }, chosenName ? { sitterName: chosenName } : undefined);
   }
 
   function handlePrimaryClick() {

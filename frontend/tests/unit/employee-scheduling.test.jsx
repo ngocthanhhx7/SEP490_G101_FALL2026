@@ -360,3 +360,46 @@ test('customer sees the previous and replacement sitter before choosing to confi
   expect(api.confirmProposal).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
 });
+
+test('ST-BKG-51 MSG182: expired proposal shows MSG182 immediately and disables confirm button', async () => {
+  const proposal = {
+    id: 'expired-1',
+    version: 1,
+    state: 'EXPIRED',
+    sitterId: 'sitter-2',
+    expiresAt: '2026-12-10T02:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
+  expect(screen.getByRole('radio')).toBeDisabled();
+});
+
+test('ST-BKG-51 MSG182: pending proposal past expiresAt shows MSG182 immediately and disables confirm button', async () => {
+  const proposal = {
+    id: 'expired-2',
+    version: 0,
+    state: 'PENDING_CUSTOMER_CONFIRMATION',
+    sitterId: 'sitter-2',
+    expiresAt: '2020-01-01T00:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
+});
+
+test('confirmed proposal with past expiresAt does not show MSG182', async () => {
+  const proposal = {
+    id: 'confirmed-1',
+    version: 1,
+    state: 'CONFIRMED',
+    sitterId: 'sitter-2',
+    expiresAt: '2020-01-01T00:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đã gửi lời mời nhận ca')).toBeVisible();
+  expect(screen.queryByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).not.toBeInTheDocument();
+});

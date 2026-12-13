@@ -14,6 +14,7 @@ import { StaffTravelMonitor } from './StaffTravelMonitor.jsx';
 import { VisitBoard, VisitPaginationBar } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
 import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
+import { formatStaffDispatchError } from '../../utils/dispatch-format.js';
 import { formatClosureDateTime, formatClosureLocalDate } from '../../utils/visit-closure-format.js';
 import '../../styles/employee-scheduling.css';
 
@@ -99,6 +100,8 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     setRefreshTick(tick => tick + 1);
     if (offer?.state === 'ASSIGNED') closeVisit();
     else if (selected) selectedDetails.retry();
+  }, {
+    formatError: (error, context) => formatStaffDispatchError(error?.code, error?.sitterName ?? context?.sitterName)
   });
   function openVisit(visitId) {
     if (command.busy || command.pending) {

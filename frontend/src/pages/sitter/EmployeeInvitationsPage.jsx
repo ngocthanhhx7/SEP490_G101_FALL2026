@@ -186,7 +186,10 @@ export function EmployeeInvitationsPage({
     command.execute(key => api.respond(row.id, 'declines', row.version, key, payload));
   }
   function withdrawalSaved(result) {
-    setWithdrawalResult(result.mode === 'EARLY' && !result.reviewRequired ? VISIT_WITHDRAWAL_MESSAGES.MSG57(result.startAt) : VISIT_WITHDRAWAL_MESSAGES.MSG56);
+    const startAt = result.startAt ?? assignments.data?.items?.find(item => item.id === withdrawalVisit)?.startAt;
+    setWithdrawalResult(result.mode === 'EARLY' && !result.reviewRequired
+      ? VISIT_WITHDRAWAL_MESSAGES.MSG57(startAt)
+      : VISIT_WITHDRAWAL_MESSAGES.MSG56(startAt));
     setWithdrawalVisit(null);
     resource.retry();
     assignments.retry();

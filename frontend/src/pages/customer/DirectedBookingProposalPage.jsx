@@ -25,8 +25,10 @@ function idempotencyKey(seed) {
   return `direct-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+const MSG182 = 'Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.';
+
 function actionMessage(error) {
-  if (error?.code === 'PROPOSAL_EXPIRED') return 'Đề xuất đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.';
+  if (error?.code === 'PROPOSAL_EXPIRED') return MSG182;
   if (error?.code === 'VERSION_CONFLICT' || error?.code === 'SLOT_NOT_PROPOSED') return 'Lịch đã thay đổi. Hãy tải lại đề xuất trước khi xác nhận.';
   if (error?.code === 'PROPOSAL_NOT_CONFIRMABLE') return 'Đề xuất không còn chờ xác nhận; hãy tải lại để xem trạng thái mới.';
   if (error?.code === 'CSRF_NOT_READY') return 'Phiên bảo mật chưa sẵn sàng. Vui lòng đăng nhập lại.';
@@ -63,7 +65,10 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
     ? { ...loadedProposal, ...commandState.result.proposal } : loadedProposal;
   const slots = proposal?.slots || [];
   const pets = proposal?.petSnapshots || petSnapshots || booking?.petSnapshots || [];
-  const isConfirmable = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && slots.length > 0;
+  const expiresAtMs = proposal?.expiresAt ? Date.parse(proposal.expiresAt) : NaN;
+  const isExpired = proposal?.state === 'EXPIRED'
+    || (proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now());
+  const isConfirmable = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && !isExpired && slots.length > 0;
 
   async function confirm() {
     if (!isConfirmable || !selectedSlot || commandState.status === 'submitting' || typeof api?.confirmProposal !== 'function') return;
@@ -91,7 +96,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
         <div><p className="directed-proposal__eyebrow">Paw World Care · Đề xuất pet sitter</p>
           <h1 id="directed-proposal-title">Xác nhận lịch với pet sitter</h1>
           <p>{proposal.state === 'CONFIRMED' ? 'Lịch mới đã được xác nhận. Pet sitter vẫn cần nhận lời mời.' : 'Lịch hiện tại được giữ đến khi bạn xác nhận lịch thay thế.'}</p></div>
-        <span className="directed-proposal__state">{({ PENDING_CUSTOMER_CONFIRMATION: 'Chờ bạn xác nhận', CONFIRMED: 'Đã xác nhận lịch', EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy' })[proposal.state] ?? 'Cần kiểm tra trạng thái'}</span>
+        <span className="directed-proposal__state">{isExpired ? 'Đã hết hạn' : ({ PENDING_CUSTOMER_CONFIRMATION: 'Chờ bạn xác nhận', CONFIRMED: 'Đã xác nhận lịch', EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy' })[proposal.state] ?? 'Cần kiểm tra trạng thái'}</span>
       </header>
       <section className="directed-proposal__panel" aria-labelledby="directed-proposal-summary-title">
         <h2 id="directed-proposal-summary-title">Thông tin buổi chăm sóc</h2>
@@ -119,6 +124,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
             onChange={() => { setSelectedSlot(item); operationRef.current = null; keyRef.current = idempotencyKey(); }} /><span><strong>{formatDate(item.startAt)}</strong><small> đến {formatDate(item.endAt)}</small></span></label>;
         })}</fieldset>}
         {proposal.expiresAt && <p className="directed-proposal__expiry">Hạn xác nhận: {formatDate(proposal.expiresAt)}. Hệ thống sẽ kiểm tra lại thời hạn và khung giờ khi xác nhận.</p>}
+        {isExpired && commandState.status !== 'error' && <Notice state="warning" title="Đã hết hạn">{MSG182}</Notice>}
         {commandState.status === 'error' && <Notice state="error" title="Chưa xác nhận được lịch">{commandState.message}</Notice>}
         {commandState.status === 'pending' && <Notice state="pending" title="Đang chờ xác nhận">Chưa nhận được kết quả. Bạn có thể kiểm tra lại cùng yêu cầu.</Notice>}
         {proposal.state === 'CONFIRMED' && <Notice state="success" title="Đã gửi lời mời nhận ca">Theo dõi đơn để biết khi người chăm sóc nhận lời. <Link to={`/services?booking=${encodeURIComponent(proposal.bookingId || '')}`}>Xem đơn chăm sóc</Link></Notice>}
