@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
-import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { createProductRatingService, readProductRatingSummaries } from '../../../src/services/product-sales/product-rating.service.js';
 import { parseAdminRatingListQuery, parseHideProductRating, parseSubmitProductRating } from '../../../src/validators/product-rating.validator.js';
@@ -139,14 +138,10 @@ describe('PRODUCT-RATE-07 listForSaleStaff', () => {
     await expect(ratings.listForSaleStaff(customer, {})).rejects.toMatchObject({ status: 403 });
   });
   // Report 3 GBR-54, UC-98: a hidden rating is shown only to the Admin.
-  const saleStaffItems = async () => {
+  it('PRODUCT-RATE-07-UTCID03 hidden ratings are not shown to Sale Staff', async () => {
     await rated(hidden);
-    return (await ratings.listForSaleStaff(sale, {})).items;
-  };
-  it('PRODUCT-RATE-07-UTCID03 hidden ratings are not shown to Sale Staff', knownDefect({
-    report3: async () => { expect(await saleStaffItems()).toEqual([]); },
-    current: async () => { expect(await saleStaffItems()).toEqual([expect.objectContaining({ status: 'HIDDEN', hiddenReason: 'Có số điện thoại' })]); }
-  }));
+    expect((await ratings.listForSaleStaff(sale, {})).items).toEqual([]);
+  });
 });
 describe('PRODUCT-RATE-IN-01 parseSubmitProductRating', () => {
   it('PRODUCT-RATE-IN-01-UTCID01 parses rating and trims optional comment', () => {

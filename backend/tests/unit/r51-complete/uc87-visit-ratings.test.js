@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
-import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { createMongoCustomerReviewRepository } from '../../../src/services/reviews/mongo-customer-review.repository.js';
 import { createReviewService, safeReview } from '../../../src/services/reviews/review.service.js';
@@ -91,14 +90,10 @@ describe('VISIT-RATE-02 listByCustomer', () => {
     await expect(mine()).resolves.toMatchObject({ counts: { pending: 2, expired: 0 } });
   });
   // Report 3 GBR-54, UC-98: the customer is not told that an Admin hid the product rating.
-  const hiddenStatuses = async () => {
+  it('VISIT-RATE-02-UTCID04 hides HIDDEN moderation status from customer when product rating is hidden', async () => {
     await productRating({ status: 'HIDDEN', hiddenReason: 'Có số điện thoại', hiddenAt: new Date(NOW) });
-    return (await mine()).submitted.map(row => row.status);
-  };
-  it('VISIT-RATE-02-UTCID04 hides HIDDEN moderation status from customer when product rating is hidden', knownDefect({
-    report3: async () => { expect(await hiddenStatuses()).not.toContain('HIDDEN'); },
-    current: async () => { expect(await hiddenStatuses()).toEqual(['HIDDEN']); }
-  }));
+    expect((await mine()).submitted.map(row => row.status)).not.toContain('HIDDEN');
+  });
 });
 describe('VISIT-RATE-03 listBySitter', () => {
   const list = over => repository.listBySitter({ sitterId: sitter.userId, ...over });
@@ -148,7 +143,9 @@ describe('VISIT-RATE-05 qualityOverview', () => {
   });
   it('VISIT-RATE-05-UTCID04 includes rating exactly 7 days old and excludes older or hidden ratings', async () => {
     await productRating({ submittedAt: new Date(NOW - 7 * DAY) }); await productRating({ submittedAt: new Date(NOW - 7 * DAY - 1), rating: 1 }); await productRating({ rating: 1, status: 'HIDDEN' });
-    await expect(repository.qualityOverview({ days: 7 })).resolves.toMatchObject({ product: { average: 5, count: 1, hiddenCount: 1 } });
+    // Only the Admin is told about hidden ratings; they never count in the average (Report 3, UC-98).
+    await expect(repository.qualityOverview({ days: 7, includeHidden: true })).resolves.toMatchObject({ product: { average: 5, count: 1, hiddenCount: 1 } });
+    await expect(repository.qualityOverview({ days: 7 })).resolves.toMatchObject({ product: { average: 5, count: 1, hiddenCount: 0 } });
   });
 });
 describe('VISIT-RATE-06 get', () => {
