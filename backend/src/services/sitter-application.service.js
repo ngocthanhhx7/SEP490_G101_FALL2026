@@ -100,12 +100,17 @@ function vietnamCalendarDate(timestamp) {
   return { year: Number(values.year), month: Number(values.month), day: Number(values.day) };
 }
 
-function isAdult(dateOfBirth, now) {
-  const birth = validDateOnly(dateOfBirth);
-  if (!birth) invalid('dateOfBirth must be a valid date');
+function ageInVietnam(birth, now) {
   const today = vietnamCalendarDate(now);
   let age = today.year - birth.year;
   if (today.month < birth.month || (today.month === birth.month && today.day < birth.day)) age -= 1;
+  return age;
+}
+
+function isAdult(dateOfBirth, now) {
+  const birth = validDateOnly(dateOfBirth);
+  if (!birth) invalid('dateOfBirth must be a valid date');
+  const age = ageInVietnam(birth, now);
   if (age < 0 || age > 120) invalid('dateOfBirth is invalid');
   return age >= 18;
 }
@@ -146,16 +151,20 @@ function normalizeDocuments(value, requireComplete = false) {
       || Object.keys(document).some(key => !['documentId', 'documentType', 'storageRef'].includes(key))) invalid('documents are invalid');
     const documentId = safeText(document.documentId, { max: 128, field: 'documentId' });
     const documentType = document.documentType;
-    if (!['IDENTITY', 'IDENTITY_FRONT', 'IDENTITY_BACK', 'PORTRAIT', 'CERTIFICATE', 'OTHER'].includes(documentType)) invalid('documentType is invalid');
+    if (!['IDENTITY', 'IDENTITY_FRONT', 'IDENTITY_BACK', 'PASSPORT', 'PORTRAIT', 'CERTIFICATE', 'OTHER'].includes(documentType)) invalid('documentType is invalid');
     const storageRef = document.storageRef;
     if (typeof storageRef !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(storageRef)) invalid('storageRef is invalid');
     return { documentId, documentType, storageRef };
   });
   if (requireComplete) {
-    if (['IDENTITY_FRONT', 'IDENTITY_BACK', 'PORTRAIT'].some(type => documents.filter(d => d.documentType === type).length !== 1)
-      || documents.some(d => d.documentType === 'IDENTITY')
-      || documents.filter(d => ['CERTIFICATE', 'OTHER'].includes(d.documentType)).length > 5) invalid('documents must include both identity sides and a portrait');
-  } else if (!documents.some(d => ['IDENTITY', 'IDENTITY_FRONT'].includes(d.documentType))) invalid('documents require an identity image');
+    const count = type => documents.filter(d => d.documentType === type).length;
+    const front = count('IDENTITY_FRONT'), back = count('IDENTITY_BACK'), passport = count('PASSPORT');
+    const hasIdentity = (front === 1 && back === 1 && passport === 0)
+      || (front === 0 && back === 0 && passport === 1);
+    if (!hasIdentity || count('IDENTITY') || count('PORTRAIT') !== 1 || count('CERTIFICATE') + count('OTHER') > 5) {
+      invalid('documents must include a portrait and either both identity sides or a passport');
+    }
+  } else if (!documents.some(d => ['IDENTITY', 'IDENTITY_FRONT', 'PASSPORT'].includes(d.documentType))) invalid('documents require an identity image');
   if (new Set(documents.map(document => document.documentId)).size !== documents.length
     || new Set(documents.map(document => document.storageRef)).size !== documents.length) invalid('documents contain duplicates');
   return documents;
@@ -614,7 +623,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     assertAdmin(actor);
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const id = new Types.ObjectId(applicationId);
-    const application = await Applicant.findById(id).select('+contactCiphertext +phoneCiphertext').lean();
+    const application = await Applicant.findById(id)
+      .select('+contactCiphertext +phoneCiphertext +applicantParticularsCiphertext +submissionKeyDigest').lean();
     if (!application) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const now = clock();
     await Audit.create({ actorId: new Types.ObjectId(actor.userId), actorRoles: [...actor.roles],
@@ -633,7 +643,24 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       return workAreaLabelByCode.get(trimmed) ?? code;
     });
     result.assessment = application.assessment ?? null;
-    if (application.phoneCiphertext) result.phoneNumber = adminReadContact(application.phoneCiphertext);
+    result.phoneNumber = application.phoneCiphertext ? adminReadContact(application.phoneCiphertext)
+      : application.contactChannel === 'PHONE' ? result.contact.value : null;
+    result.applicationCode = application.submissionKeyDigest ? receiptCode(lookupSecret, application.submissionKeyDigest) : null;
+    // Only project UC-18 fields from the encrypted snapshot after the view audit.
+    let particulars;
+    if (application.applicantParticularsCiphertext) {
+      try {
+        particulars = JSON.parse(contactCrypto.decrypt(application.applicantParticularsCiphertext));
+      } catch {
+        // Older demo records may lack a readable snapshot.
+      }
+    }
+    const birth = validDateOnly(particulars?.dateOfBirth);
+    const age = birth ? ageInVietnam(birth, now) : null;
+    result.age = age !== null && age >= 0 && age <= 120 ? age : null;
+    result.dateOfBirth = result.age === null ? null : particulars.dateOfBirth;
+    result.identityNumber = typeof particulars?.identityNumber === 'string' && /^[A-Z0-9]{8,20}$/.test(particulars.identityNumber)
+      ? particulars.identityNumber : null;
     const transitions = await Audit.find({ resourceId: id, action: { $in: ['APPLICATION_REVIEW_STARTED', 'APPLICATION_DECIDED'] } })
       .sort({ occurredAt: 1, _id: 1 }).select('state occurredAt').lean();
     result.timeline = [{ state: 'PENDING', occurredAt: application.createdAt.toISOString() },

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useSession } from '../../../contexts/SessionContext.jsx';
 import { useApiResource } from '../../../hooks/useApiResource.js';
 import { sitterApplicationApi } from '../../../services/sitter-application-api.js';
+import { ApplicationIdentityChoice } from '../ApplicationIdentityChoice.jsx';
 import { ApplicationStatusPage } from './ApplicationStatusPage.jsx';
 import { resolveInitialSplitName, validateStructuredName } from '../../../utils/person-name.js';
 import './applicant-workspace.css';
@@ -15,17 +16,30 @@ function ApplicantEditor({application,api,onSaved,onCancel}) {
   const [busy,setBusy]=useState(false),[pending,setPending]=useState(false),[notice,setNotice]=useState('');
   const operation=useRef(null),lock=useRef(false);
   const initialName=resolveInitialSplitName(application);
-  const [documents,setDocuments]=useState(application.documents.map(d=>({...d,storageRef:d.documentId}))),[uploading,setUploading]=useState(false);
+  const [identityKind, setIdentityKind] = useState(application.documents.some(d => d.documentType === 'PASSPORT') ? 'PASSPORT' : 'CCCD');
+  const [drafts, setDrafts] = useState(() => application.documents.map(d => ({ ...d, storageRef: d.documentId })));
+  const [uploading, setUploading] = useState(false);
+  const required = REQUIRED_APPLICATION_IMAGES[identityKind];
+  const documents = drafts.filter(d => required.includes(d.documentType) || ['OTHER', 'CERTIFICATE'].includes(d.documentType));
   async function upload(event,type){
     const files=[...event.target.files];event.target.value='';if(!files.length)return;
+    if (type === 'CERTIFICATE' && documents.filter(d => !required.includes(d.documentType)).length + files.length > 5) {
+      setNotice('Tối đa 5 giấy tờ bổ sung.');
+      return;
+    }
     setUploading(true);setNotice('');
     try {const next=[];for(const file of files){const row=await api.uploadDocument(file,{documentType:type});next.push({...row,documentType:type});}
-      setDocuments(old=>REQUIRED_APPLICATION_IMAGES.includes(type)?[...old.filter(d=>d.documentType!==type && d.documentType!=='IDENTITY'),...next]:[...old,...next]);
+      setDrafts(old => [...old.filter(d => !required.includes(type) || d.documentType !== type), ...next]);
     }catch(error){setNotice(`Chưa tải được giấy tờ (${error.code}). Dùng ảnh JPG/PNG tối đa 5 MB.`);}finally{setUploading(false);}
   }
   async function save(event){
     event?.preventDefault();if(lock.current)return;
-    if (!operation.current && REQUIRED_APPLICATION_IMAGES.some(type=>documents.filter(d=>d.documentType===type).length!==1)) {setNotice('Bổ sung đủ mặt trước CCCD, mặt sau CCCD và ảnh chân dung trước khi lưu.');return;}
+    const missing = required.find(type => documents.filter(d => d.documentType === type).length !== 1);
+    if (!operation.current && missing) {
+      setNotice('Vui lòng bổ sung ảnh còn thiếu trước khi lưu.');
+      event.currentTarget.elements.namedItem(missing)?.focus();
+      return;
+    }
     if(!operation.current){
       const data=new window.FormData(event.currentTarget);
       const nameCheck=validateStructuredName({
@@ -56,16 +70,29 @@ function ApplicantEditor({application,api,onSaved,onCancel}) {
       <label>Ngày sinh<input required name="dateOfBirth" type="date" defaultValue={application.dateOfBirth}/></label>
       <label>Giới tính theo giấy tờ<select required name="gender" defaultValue={application.gender??''}><option value="">Chọn giới tính theo giấy tờ</option>{['Nam','Nữ','Khác'].map(value=><option key={value} value={value}>{value}</option>)}</select></label>
       <label>Nơi cư trú theo giấy tờ<input required name="residence" maxLength={500} defaultValue={application.residence}/></label>
-      <label>Số CCCD hoặc giấy tờ định danh<input required name="identityNumber" maxLength={20} defaultValue={application.identityNumber}/></label>
+      <label>Số CCCD hoặc hộ chiếu<input required name="identityNumber" maxLength={20} defaultValue={application.identityNumber}/></label>
       <label>Ngày cấp giấy tờ<input required name="identityIssuedOn" type="date" defaultValue={application.identityIssuedOn}/></label>
       <label>Nơi cấp giấy tờ<input required name="identityIssuedBy" maxLength={500} defaultValue={application.identityIssuedBy}/></label>
       <label>Hình thức làm việc<select name="employmentType" required defaultValue={application.employmentType}><option value="">Chọn hình thức</option><option value="FULL_TIME">Full time · tối thiểu 40 giờ/tuần</option><option value="PART_TIME">Part time · tối thiểu 20 giờ/tuần</option></select></label>
       <label>Kinh nghiệm<textarea required minLength={10} maxLength={2000} name="experience" defaultValue={application.experience}/></label>
       <label>Dịch vụ muốn thực hiện (mỗi dòng một dịch vụ)<textarea required name="requestedServices" defaultValue={application.requestedServices.join('\n')}/></label>
       <label>Khu vực muốn làm việc (mỗi dòng một khu vực)<textarea required name="workAreas" defaultValue={application.workAreas.join('\n')}/></label>
-      <h3>Giấy tờ đã gửi</h3><p>Các ảnh đã gửi được giữ lại; chỉ tải ảnh mới nếu muốn thay đổi.</p><ul>{documents.map(d=><li key={d.documentId}>{APPLICATION_DOCUMENT_LABELS[d.documentType] ?? 'Tài liệu bổ sung'}<img className="applicant-document-thumbnail" src={`/api/v1/applicant-documents/${encodeURIComponent(d.documentId)}/content`} alt={APPLICATION_DOCUMENT_LABELS[d.documentType] ?? 'Tài liệu bổ sung'} />{!REQUIRED_APPLICATION_IMAGES.includes(d.documentType)&&<button type="button" onClick={()=>setDocuments(rows=>rows.filter(x=>x.documentId!==d.documentId))}>Bỏ giấy tờ bổ sung</button>}</li>)}</ul>
-      <p>Hồ sơ mới hoặc sửa cần đủ hai mặt CCCD và ảnh chân dung. Ảnh cũ chưa ghi rõ mặt cần được thay bằng ảnh đúng loại.</p>
-      {REQUIRED_APPLICATION_IMAGES.map(type=><label key={type}>{APPLICATION_DOCUMENT_LABELS[type]}<input type="file" accept="image/jpeg,image/png" onChange={event=>upload(event,type)}/></label>)}
+      <h3>Giấy tờ ứng tuyển</h3>
+      <ApplicationIdentityChoice value={identityKind} onChange={kind => { setIdentityKind(kind); setNotice(''); }} />
+      <p>Kiểm tra số giấy tờ, ngày cấp và nơi cấp khi đổi loại. Chỉ các ảnh bên dưới được lưu.</p>
+      {application.documents.some(d => d.documentType === 'IDENTITY') &&
+        <p>Ảnh cũ chưa phân loại. Hãy tải lại theo loại giấy tờ đã chọn.</p>}
+      <ul className="applicant-edit-documents">
+        {documents.map(d => <li key={d.documentId}>
+          {APPLICATION_DOCUMENT_LABELS[d.documentType]}
+          <img className="applicant-document-thumbnail" src={`/api/v1/applicant-documents/${encodeURIComponent(d.documentId)}/content`} alt={APPLICATION_DOCUMENT_LABELS[d.documentType]} />
+          {!required.includes(d.documentType) && <button type="button" onClick={() => setDrafts(rows => rows.filter(x => x.documentId !== d.documentId))}>Bỏ giấy tờ bổ sung</button>}
+        </li>)}
+      </ul>
+      <p>Ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel mỗi ảnh. Chỉ tải ảnh mới nếu cần bổ sung hoặc thay thế.</p>
+      {required.map(type => <label key={type}>{APPLICATION_DOCUMENT_LABELS[type]}
+        <input type="file" name={type} accept="image/jpeg,image/png" onChange={event => upload(event, type)} />
+      </label>)}
       <label>Thêm giấy tờ bổ sung<input type="file" accept="image/jpeg,image/png" multiple onChange={event=>upload(event,'CERTIFICATE')}/></label>
       <button type="submit">Lưu thay đổi hồ sơ</button>
     </fieldset><button type="button" disabled={busy||uploading||pending} onClick={onCancel}>Đóng bản sửa</button>

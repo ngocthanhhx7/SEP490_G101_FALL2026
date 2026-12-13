@@ -17,3 +17,26 @@
   outline: 2px solid #6f5297;
   outline-offset: 2px;
 }
+
+.applicant-edit-documents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.applicant-edit input[type="file"] {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding-block: 8px;
+  font: inherit;
+}
+.applicant-edit input[type="file"]::file-selector-button {
+  padding: 10px 14px;
+  border: 1px solid #b5a9c9;
+  border-radius: 10px;
+  background: white;
+  color: #3f2a6b;
+  cursor: pointer;
+}
