@@ -30,8 +30,8 @@ function AdminSitterManagementPage({ api }) {
   function apply(value) { setFilters(value); setCursor(''); setHistory([]); }
   return <div className="workspace-page sitter-management">
     <header className="workspace-page-heading"><div><h1>Quản lý người chăm sóc</h1>
-      <p>{report ? `${report.counts.real} hồ sơ thực · ${report.counts.demo} hồ sơ Demo` : 'Hồ sơ và hoạt động chăm sóc'}</p></div>
-      <div className="workspace-heading-actions"><Button variant="secondary" onClick={() => { list.retry(); reports.retry(); }}><RefreshCw size={16} />Làm mới</Button></div>
+      <p>{report ? `${report.counts.real} hồ sơ nhân sự thực · ${report.counts.demo} hồ sơ mẫu (Demo)` : 'Hồ sơ và hoạt động chăm sóc'}</p></div>
+      <div className="workspace-heading-actions"><Button variant="secondary" onClick={() => { list.retry(); reports.retry(); }}><RefreshCw size={16} aria-hidden="true" />Tải lại</Button></div>
     </header>
     <form className="sitter-management-filters" onSubmit={event => { event.preventDefault(); apply(draft); }}>
       <Input label="Tìm người chăm sóc" type="search" maxLength={100} value={draft.search} onChange={e => setDraft({ ...draft, search: e.target.value })} />
@@ -165,7 +165,7 @@ function StaffSitterList({ api }) {
     <header className="workspace-page-heading">
       <div><h1 id="staff-sitter-title">Người chăm sóc</h1>
         <p>Người chăm sóc đang làm việc, với hợp đồng, khu vực, lịch làm và kết quả 30 ngày gần nhất.</p></div>
-      <Button variant="secondary" onClick={() => { list.retry(); reports.retry(); }}><RefreshCw size={16} />Làm mới</Button>
+      <Button variant="secondary" onClick={() => { list.retry(); reports.retry(); }}><RefreshCw size={16} aria-hidden="true" />Tải lại</Button>
     </header>
     <section className="staff-sitter-tabs" aria-label="Lọc theo hợp đồng">
       {STAFF_TABS.map(([value, label, key]) => <button key={key} type="button"

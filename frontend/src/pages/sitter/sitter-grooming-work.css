@@ -1,11 +1,11 @@
 .grooming-work {
-  --gw-accent: #4c2a85;
-  --gw-accent-soft: #f3ecfc;
-  --gw-border: #e4def0;
+  --gw-accent: var(--pwc-primary, #49267d);
+  --gw-accent-soft: var(--pwc-primary-soft, #eae0f5);
+  --gw-border: var(--pwc-border-subtle, #dce0e6);
   --gw-border-strong: #cfc6e2;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 1.25rem 1.25rem 2.25rem;
+  max-width: none;
+  margin: 0;
+  padding: 0;
   display: grid;
   gap: 1.1rem;
 }
@@ -19,15 +19,17 @@
 .grooming-work__header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: .85rem 1.25rem;
 }
 
 .grooming-work__header h1 {
-  margin: 0 0 .25rem;
-  font-size: 1.55rem;
-  color: var(--pwc-ink);
+  margin: 0 0 4px;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .grooming-work__subtitle {

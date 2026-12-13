@@ -48,17 +48,16 @@
 }
 
 .pwc-audit-header h1 {
-  font-size: clamp(1.5rem, 2.4vw, 1.875rem);
-  font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
-  color: var(--aud-ink);
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .pwc-audit-subtitle {
-  margin-top: 0.35rem;
-  color: var(--aud-muted);
-  font-size: 0.9375rem;
+  margin-top: 4px;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
   line-height: 1.5;
 }
 

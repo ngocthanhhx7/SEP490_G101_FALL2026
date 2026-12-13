@@ -13,8 +13,11 @@
   margin-bottom: 20px;
 }
 .ops-workspace h1 {
-  font-size: 1.8rem;
-  margin: 0 0 8px;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
+  margin: 0 0 4px;
 }
 .ops-workspace h2 {
   font-size: 1.1rem;

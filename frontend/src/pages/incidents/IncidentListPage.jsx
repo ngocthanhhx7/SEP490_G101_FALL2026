@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { OperationsTable } from '../../components/common/OperationsWorkspace.jsx';
@@ -116,17 +117,25 @@ export function IncidentListPage({ api = incidentApi, initialFilters = {}, opera
   const hasFilters = Boolean(appliedSearch || appliedCategory || tab !== 'ALL');
 
   return (
-    <section className="incident-page incident-list" aria-labelledby="incident-list-title">
-      <header className="incident-page__header">
-        <h1 id="incident-list-title">Danh sách sự cố</h1>
-        <p>
-          {operational
-            ? 'Theo dõi các sự cố đang mở, đang xử lý và đã xử lý theo từng buổi chăm sóc.'
-            : 'Theo dõi sự cố trong các buổi chăm sóc của bạn.'}
-        </p>
+    <section className="workspace-page incident-page incident-list" aria-labelledby="incident-list-title">
+      <header className="workspace-page-heading incident-page__header">
+        <div>
+          <h1 id="incident-list-title">Danh sách sự cố</h1>
+          <p>
+            {operational
+              ? 'Theo dõi các sự cố đang mở, đang xử lý và đã xử lý theo từng buổi chăm sóc.'
+              : 'Theo dõi sự cố trong các buổi chăm sóc của bạn.'}
+          </p>
+        </div>
+        <div className="workspace-heading-actions">
+          <Button variant="secondary" type="button" onClick={resource.retry}>
+            <RefreshCw size={16} aria-hidden="true" />
+            Tải lại
+          </Button>
+        </div>
       </header>
 
-      <div role="tablist" aria-label="Trạng thái sự cố" className="incident-tabs">
+      <div role="tablist" aria-label="Trạng thái sự cố" className="pwc-status-filters incident-tabs">
         {TABS.map(item => {
           const active = tab === item.id;
           return (
@@ -135,7 +144,7 @@ export function IncidentListPage({ api = incidentApi, initialFilters = {}, opera
               type="button"
               role="tab"
               aria-selected={active}
-              className={active ? 'incident-tab is-active' : 'incident-tab'}
+              className={`pwc-status-filter incident-tab${active ? ' is-active' : ''}`}
               onClick={() => handleTabChange(item.id)}
             >
               {item.label}
@@ -169,15 +178,15 @@ export function IncidentListPage({ api = incidentApi, initialFilters = {}, opera
           ))}
         </select>
         <div className="incident-toolbar__actions">
-          <Button type="submit">Tìm</Button>
+          <Button type="submit">
+            <Search size={16} aria-hidden="true" />
+            Tìm
+          </Button>
           {hasFilters && (
             <Button variant="secondary" type="button" onClick={clearFilters}>
               Xóa bộ lọc
             </Button>
           )}
-          <Button variant="secondary" type="button" onClick={resource.retry}>
-            Tải lại
-          </Button>
         </div>
       </form>
 
