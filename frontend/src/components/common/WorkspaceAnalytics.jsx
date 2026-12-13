@@ -13,6 +13,7 @@ const labels = { ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', SALE_STAFF: 
   IN_PROGRESS: 'Đang chăm sóc', STAFF_CLOSED: 'Đã đóng', UNKNOWN: 'Chưa phân loại' };
 const palette = ['#7351ac', '#168978', '#d69b00', '#4581c4', '#bd527b', '#69717c'];
 const icons = [Users, CheckCircle2, Activity, CalendarDays, Scissors, Ban, UserX];
+const userIcons = [Users, CheckCircle2, UserX, Ban, CalendarDays];
 function formatAnalyticsDate(isoDate) {
   const match = typeof isoDate === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
@@ -50,7 +51,12 @@ export function WorkspaceAnalytics({ kind, request }) {
     {['error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title="Chưa tải được số liệu phân tích"
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
     {data && resource.status === 'success' && <>
-      <dl className="workspace-metrics">{data.metrics.map((metric, i) => { const Icon = icons[i % icons.length]; return <div key={metric.label}>
+      <dl className="workspace-metrics">{data.metrics.map((metric, i) => {
+        const iconSet = kind === 'users' ? userIcons : icons;
+        const Icon = kind === 'users' && metric.label === 'Đăng ký trong kỳ'
+          ? CalendarDays
+          : iconSet[i % iconSet.length];
+        return <div key={metric.label}>
         <span className={'workspace-metric-icon workspace-metric-icon--' + i}><Icon size={21} aria-hidden="true" /></span>
         <div><dt>{metric.label}</dt><dd>{metric.value.toLocaleString('vi-VN')}</dd></div></div>; })}</dl>
       <div className="workspace-analysis-grid">
