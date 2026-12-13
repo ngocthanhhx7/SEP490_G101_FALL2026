@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, jest, test, expect } from '@jest/globals';
 import { StaffGroomingHandBackPanel } from '../../src/pages/staff/StaffGroomingHandBackPanel.jsx';
+import { ApiError } from '../../src/services/api-client.js';
 import { createGroomingStaffApi } from '../../src/services/grooming-staff-api.js';
 
 jest.mock('qrcode', () => ({
@@ -128,12 +129,12 @@ describe('UC-60 Leader review: QR lifecycle', () => {
   test.each([
     [
       'MSG32 502',
-      { status: 502, code: 'GROOMING_VIETQR_UNAVAILABLE', details: { messageCode: 'MSG32' }, message: 'Không thể tạo hoặc huỷ mã VietQR lúc này. Vui lòng thử lại sau giây lát.' },
+      new ApiError('GROOMING_VIETQR_UNAVAILABLE', 502),
       'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
     ],
     [
       'COMMAND_PENDING 409',
-      { status: 409, code: 'COMMAND_PENDING', message: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.' },
+      new ApiError('COMMAND_PENDING', 409),
       'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.'
     ]
   ])('QR creation error %s refreshes summary version and preserves payment inputs for retry', async (_label, failure, expectedAlert) => {
@@ -156,6 +157,7 @@ describe('UC-60 Leader review: QR lifecycle', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Tạo mã VietQR/ })); });
     expect(api.handBackSummary).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('alert')).toHaveTextContent(expectedAlert);
+    expect(view.container.textContent).not.toContain(failure.code);
     expect(screen.getByLabelText(/Số tiền thu cho lịch/)).toHaveValue('100.000');
     expect(screen.getByLabelText(/Tip \(/)).toHaveValue('20.000');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Thử lại VietQR' })); });
@@ -336,7 +338,7 @@ test('UC-60 handles VietQR failure with retry/switch to cash, unpaid hand-back r
   });
   const api = {
     handBackSummary: jest.fn().mockResolvedValue(readyUnpaidSummary),
-    createVietQrPayment: jest.fn().mockRejectedValue(new Error('payOS unavailable')),
+    createVietQrPayment: jest.fn().mockRejectedValue(new ApiError('GROOMING_VIETQR_UNAVAILABLE', 502)),
     handBackUnpaid: jest.fn().mockResolvedValue({ status: 'NOT_PAID', messageCode: 'MSG161' }),
     markDelivered: jest.fn().mockResolvedValue({ petNames: 'Milo, Bơ', messageCode: 'MSG175' })
   };
@@ -983,18 +985,19 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
         .mockResolvedValue(closed),
       markPetHandedBack: jest.fn(),
       completeHandBack: jest.fn()
-        .mockRejectedValueOnce({ status: 503, message: 'Hệ thống tạm thời gián đoạn.' })
+        .mockRejectedValueOnce(new ApiError('SERVICE_UNAVAILABLE', 503))
         .mockResolvedValueOnce({ status: 'HANDED_BACK_PAID', version: 5, messageCode: 'MSG140' })
     };
     const onError = jest.fn();
     const onUpdated = jest.fn();
-    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} onUpdated={onUpdated} />);
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} onUpdated={onUpdated} />);
     const closeBtn = await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' });
 
     fireEvent.click(closeBtn);
     await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
-    expect(onError).toHaveBeenCalledWith('Hệ thống tạm thời gián đoạn.');
-    expect(screen.getByRole('alert')).toHaveTextContent('Hệ thống tạm thời gián đoạn.');
+    expect(onError).toHaveBeenCalledWith('Không thể đóng lịch hẹn.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Không thể đóng lịch hẹn.');
+    expect(container.textContent).not.toContain('SERVICE_UNAVAILABLE');
     expect(api.completeHandBack).toHaveBeenNthCalledWith(1, appId, {
       expectedVersion: 3,
       handedBackPetIds: [petReadyId]
@@ -1023,7 +1026,7 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
     const api = {
       handBackSummary: jest.fn().mockResolvedValueOnce(open).mockResolvedValue(closed),
       markPetHandedBack: jest.fn(),
-      completeHandBack: jest.fn().mockRejectedValue(new Error('Network error'))
+      completeHandBack: jest.fn().mockRejectedValue(new ApiError('NETWORK_ERROR', 0))
     };
     const onUpdated = jest.fn();
     render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={jest.fn()} onUpdated={onUpdated} />);
@@ -1070,11 +1073,11 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
         .mockResolvedValue({ ...singleUnpaidV4, version: 5, status: 'NOT_PAID', handedBackAt: '2026-12-12T03:05:00.000Z' }),
       markPetHandedBack: jest.fn(),
       handBackUnpaid: jest.fn()
-        .mockRejectedValueOnce({ status: 503, message: 'Mất kết nối tạm thời.' })
+        .mockRejectedValueOnce(new ApiError('SERVICE_UNAVAILABLE', 503))
         .mockResolvedValueOnce({ status: 'NOT_PAID', version: 5, messageCode: 'MSG161' })
     };
     const onUpdated = jest.fn();
-    render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={jest.fn()} onUpdated={onUpdated} />);
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={jest.fn()} onUpdated={onUpdated} />);
     const unpaidBtn = await screen.findByRole('button', { name: 'Trả thú, ghi nợ' });
     expect(unpaidBtn).toBeEnabled();
     fireEvent.click(unpaidBtn);
@@ -1085,7 +1088,9 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
 
     fireEvent.click(confirmBtn);
     await waitFor(() => expect(api.handBackSummary).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole('alert')).toHaveTextContent('Mất kết nối tạm thời.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Không ghi nhận được trạng thái Chưa trả.');
+    expect(container.textContent).not.toContain('SERVICE_UNAVAILABLE');
+    expect(screen.getByLabelText(/Lý do khách chưa thanh toán/)).toHaveValue('Khách hẹn chuyển khoản tối nay.');
     expect(api.handBackUnpaid).toHaveBeenNthCalledWith(1, appId, {
       reason: 'Khách hẹn chuyển khoản tối nay.',
       expectedVersion: 3,
@@ -1381,5 +1386,143 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
       expect(screen.queryByRole('button', { name: /Tạo mã VietQR/ })).toBeNull();
       expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
     });
+  });
+});
+
+describe('UC-60 hand-back API error messages (real ApiError)', () => {
+  function pendingCancelSummary(overrides = {}) {
+    return buildSummary({
+      hasPendingVietQr: true,
+      activeVietQr: {
+        intentId: 'intent-cancel-err',
+        state: 'PENDING',
+        linkState: 'READY',
+        amountVnd: 130000,
+        billAmountVnd: 130000,
+        tipVnd: 0,
+        qrCode: 'synthetic-qr',
+        expiresAt: new Date(Date.now() + 10 * 60000).toISOString()
+      },
+      ...overrides
+    });
+  }
+
+  test('cancel VietQR with GROOMING_VIETQR_UNAVAILABLE (502) shows MSG32 without raw code', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(pendingCancelSummary()),
+      cancelVietQrPayment: jest.fn().mockRejectedValue(new ApiError('GROOMING_VIETQR_UNAVAILABLE', 502))
+    };
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ mã VietQR' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
+    );
+    expect(container.textContent).not.toContain('GROOMING_VIETQR_UNAVAILABLE');
+  });
+
+  test('cancel VietQR with GROOMING_VIETQR_ALREADY_PAID (409) shows Vietnamese guidance without raw code', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(pendingCancelSummary()),
+      cancelVietQrPayment: jest.fn().mockRejectedValue(new ApiError('GROOMING_VIETQR_ALREADY_PAID', 409))
+    };
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ mã VietQR' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Khách đã thanh toán mã này. Bấm Kiểm tra thanh toán.'
+    );
+    expect(container.textContent).not.toContain('GROOMING_VIETQR_ALREADY_PAID');
+  });
+
+  test('cancel VietQR with COMMAND_PENDING (409) shows Vietnamese wait message without raw code', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(pendingCancelSummary({
+        activeVietQr: {
+          ...pendingCancelSummary().activeVietQr,
+          linkState: 'CREATING',
+          qrCode: null
+        }
+      })),
+      cancelVietQrPayment: jest.fn().mockRejectedValue(new ApiError('COMMAND_PENDING', 409))
+    };
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ mã VietQR' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.'
+    );
+    expect(container.textContent).not.toContain('COMMAND_PENDING');
+  });
+
+  test('create VietQR with FIXTURE_PAYMENT_SIMULATED_ONLY (409) shows Vietnamese message without raw code', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+      createVietQrPayment: jest.fn().mockRejectedValue(new ApiError('FIXTURE_PAYMENT_SIMULATED_ONLY', 409))
+    };
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo mã VietQR/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Giao dịch mô phỏng không tạo mã VietQR PayOS thật.'
+    );
+    expect(container.textContent).not.toContain('FIXTURE_PAYMENT_SIMULATED_ONLY');
+  });
+
+  test('completeHandBack with SERVICE_UNAVAILABLE (503) shows Vietnamese fallback without raw code', async () => {
+    const readyToClose = buildSummary({
+      allPetsHandedBack: true,
+      canCompleteHandBack: true,
+      canTakePayment: false,
+      canTakeTipOnly: true,
+      payable: { ...buildSummary().payable, paidVnd: 130000, remainingDueVnd: 0 },
+      pets: buildSummary().pets.map(p => ({ ...p, handedBack: true }))
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(readyToClose),
+      completeHandBack: jest.fn().mockRejectedValue(new ApiError('SERVICE_UNAVAILABLE', 503))
+    };
+    const onError = jest.fn();
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Trả thú và đóng lịch hẹn' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể đóng lịch hẹn.');
+    expect(onError).toHaveBeenCalledWith('Không thể đóng lịch hẹn.');
+    expect(container.textContent).not.toContain('SERVICE_UNAVAILABLE');
+  });
+
+  test('handBackUnpaid with SERVICE_UNAVAILABLE (503) shows Vietnamese fallback and preserves entered reason', async () => {
+    const readyUnpaid = buildSummary({
+      allPetsHandedBack: true,
+      canHandBackUnpaid: true,
+      pets: buildSummary().pets.map(p => ({ ...p, handedBack: true }))
+    });
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(readyUnpaid),
+      handBackUnpaid: jest.fn().mockRejectedValue(new ApiError('SERVICE_UNAVAILABLE', 503))
+    };
+    const onError = jest.fn();
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} onError={onError} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Trả thú, ghi nợ' }));
+    const reasonField = screen.getByLabelText(/Lý do khách chưa thanh toán/);
+    fireEvent.change(reasonField, { target: { value: 'Khách hẹn chuyển khoản trong ngày.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận trả thú, ghi nợ/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không ghi nhận được trạng thái Chưa trả.');
+    expect(onError).toHaveBeenCalledWith('Không ghi nhận được trạng thái Chưa trả.');
+    expect(reasonField).toHaveValue('Khách hẹn chuyển khoản trong ngày.');
+    expect(container.textContent).not.toContain('SERVICE_UNAVAILABLE');
+  });
+
+  test('recordCashPayment with VERSION_CONFLICT (409) shows Vietnamese conflict message without raw code', async () => {
+    const api = {
+      handBackSummary: jest.fn().mockResolvedValue(buildSummary()),
+      recordCashPayment: jest.fn().mockRejectedValue(new ApiError('VERSION_CONFLICT', 409))
+    };
+    const { container } = render(<StaffGroomingHandBackPanel record={{ id: appId, version: 3 }} api={api} />);
+    fireEvent.change(await screen.findByLabelText(/Khách đưa/), { target: { value: '130000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận thu tiền mặt' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Lịch hẹn vừa thay đổi. Vui lòng tải lại lịch và kiểm tra trước khi thao tác lại.'
+    );
+    expect(container.textContent).not.toContain('VERSION_CONFLICT');
   });
 });

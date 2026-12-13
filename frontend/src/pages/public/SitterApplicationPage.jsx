@@ -12,6 +12,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { loadPublicCatalog } from '../../services/public-catalog-api.js';
 import { useRegistrationPolicies } from '../../contexts/PublicPolicyContext.jsx';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
+import { ApplicationIdentityChoice } from './ApplicationIdentityChoice.jsx';
 import { ApplicationImagePreview } from './ApplicationImagePreview.jsx';
 import { RegistrationStepper } from './registration/RegistrationStepper.jsx';
 import { resolveInitialSplitName, validateStructuredName } from '../../utils/person-name.js';
@@ -86,7 +87,7 @@ function lines(value) {
   ];
 }
 
-function errorMessage(error) {
+function errorMessage(error, passport) {
   if (error?.code === 'POLICY_NOT_AVAILABLE') return 'Chính sách đăng ký đã thay đổi hoặc chưa có hiệu lực. Vui lòng tải lại trang và xác nhận chính sách hiện hành.';
   if (error?.code === 'INTAKE_VERIFICATION_REQUIRED') return 'Phiên nộp hồ sơ đã hết hạn. Hãy tải lại biểu mẫu trước khi thử lại.';
   if (error?.code === 'APPLICATION_RATE_LIMITED') {
@@ -105,10 +106,10 @@ function errorMessage(error) {
     return 'Chưa thể tải giấy tờ lên kho riêng tư. Hồ sơ chưa được gửi; vui lòng thử lại sau.';
   if (error?.code === 'AGE_REQUIREMENT_NOT_MET') return MSG39;
   if (error?.code === 'APPLICATION_ALREADY_PENDING') {
-    const label = CONFLICT_FIELD_LABELS[error.conflictField];
+    const label = passport && error.conflictField === 'identityNumber' ? 'số hộ chiếu' : CONFLICT_FIELD_LABELS[error.conflictField];
     return label
       ? `Hồ sơ dùng ${label} này vẫn đang được xét duyệt.`
-      : 'Hồ sơ dùng thông tin liên hệ hoặc số CCCD này vẫn đang được xét duyệt.';
+      : 'Hồ sơ dùng thông tin liên hệ hoặc số giấy tờ này vẫn đang được xét duyệt.';
   }
   if (error?.code === 'REAPPLY_NOT_AVAILABLE') {
     return reapplyMessage(error.reapplyDate);
@@ -151,6 +152,7 @@ function validate({
   experience,
   services,
   areas,
+  passport,
   identityFile,
   identityBackFile,
   portraitFile,
@@ -197,8 +199,8 @@ function validate({
   else if (lines(areas).length > 10 || lines(areas).some(value => value.length > 80))
     errors.areas = 'Tối đa 10 khu vực, mỗi khu vực tối đa 80 ký tự.';
   if (!identityFile)
-    errors.identityFile = 'Chọn ảnh mặt trước CCCD.';
-  if (!identityBackFile) errors.identityBackFile = 'Chọn ảnh mặt sau CCCD.';
+    errors.identityFile = passport ? 'Chọn ảnh trang thông tin hộ chiếu.' : 'Chọn ảnh mặt trước CCCD.';
+  if (!passport && !identityBackFile) errors.identityBackFile = 'Chọn ảnh mặt sau CCCD.';
   if (!portraitFile) errors.portraitFile = 'Chọn ảnh chân dung.';
   if (supportingFiles.length > MAX_SUPPORTING_FILES)
     errors.supportingFiles = `Tối đa ${MAX_SUPPORTING_FILES} giấy tờ bổ sung.`;
@@ -239,6 +241,8 @@ export function SitterApplicationPage({
     employmentType: '',
     ...initialValues
   });
+  const [identityKind, setIdentityKind] = useState('CCCD');
+  const passport = identityKind === 'PASSPORT';
   const [identityFile, setIdentityFile] = useState(null);
   const [identityBackFile, setIdentityBackFile] = useState(null);
   const [portraitFile, setPortraitFile] = useState(null);
@@ -270,6 +274,12 @@ export function SitterApplicationPage({
     }
   }, [busy]);
   const identityInput = useRef(null), identityBackInput = useRef(null), portraitInput = useRef(null), supportingInput = useRef(null);
+  function changeIdentityKind(kind) {
+    setIdentityKind(kind);
+    handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null);
+    handleSingleFile('identityBackFile', identityBackInput, setIdentityBackFile, identityBackFile, null);
+  }
+
   function handleSingleFile(field, inputRef, setFile, previousFile, nextFile) {
     setImageIssues(previous => {
       const next = new Map(previous);
@@ -374,12 +384,12 @@ export function SitterApplicationPage({
   function goToPhase(next) {
     setPhase(next);
     setNotice(null);
-    requestFocus(PHASE_FIRST_TARGET[next]);
+    requestFocus(next === 2 ? 'sitter-doc-' + identityKind : PHASE_FIRST_TARGET[next]);
   }
 
   function continueToNextPhase() {
     const phaseFields = FIELD_TARGETS.filter(([, , owner]) => owner === phase).map(([field]) => field);
-    const allErrors = validate({ ...form, identityFile, identityBackFile, portraitFile, supportingFiles });
+    const allErrors = validate({ ...form, passport, identityFile, identityBackFile, portraitFile, supportingFiles });
     const phaseErrors = Object.fromEntries(phaseFields.filter(field => allErrors[field]).map(field => [field, allErrors[field]]));
     setErrors(previous => ({ ...previous, ...Object.fromEntries(phaseFields.map(field => [field, phaseErrors[field]])) }));
     if (Object.keys(phaseErrors).length) {
@@ -401,6 +411,7 @@ export function SitterApplicationPage({
       ...form,
       services: form.services,
       areas: form.areas,
+      passport,
       identityFile,
       identityBackFile,
       portraitFile,
@@ -420,8 +431,8 @@ export function SitterApplicationPage({
       let documents = uploadedDocuments;
       if (!documents) {
         const files = [
-          { file: identityFile, documentType: 'IDENTITY_FRONT' },
-          { file: identityBackFile, documentType: 'IDENTITY_BACK' },
+          { file: identityFile, documentType: passport ? 'PASSPORT' : 'IDENTITY_FRONT' },
+          ...(passport ? [] : [{ file: identityBackFile, documentType: 'IDENTITY_BACK' }]),
           { file: portraitFile, documentType: 'PORTRAIT' },
           ...supportingFiles.map((file) => ({
             file,
@@ -435,7 +446,7 @@ export function SitterApplicationPage({
           catch (failure) {
             const message = ['IMAGE_DIMENSIONS_EXCEEDED', 'VALIDATION_FAILED', 'INVALID_DOCUMENT'].includes(failure.code)
               ? MSG49 : errorMessage(failure);
-            failure.fieldErrors = { [({ IDENTITY_FRONT: 'identityFile', IDENTITY_BACK: 'identityBackFile', PORTRAIT: 'portraitFile' })[item.documentType] ?? 'supportingFiles']: message };
+            failure.fieldErrors = { [({ PASSPORT: 'identityFile', IDENTITY_FRONT: 'identityFile', IDENTITY_BACK: 'identityBackFile', PORTRAIT: 'portraitFile' })[item.documentType] ?? 'supportingFiles']: message };
             throw failure;
           }
           if (
@@ -518,7 +529,7 @@ export function SitterApplicationPage({
       setErrors(previous => ({ ...previous, ...next }));
       serverErrorsToFocus.current = next;
       if (error.code === 'CONTACT_UNAVAILABLE' && (next.contactValue || next.phone)) return;
-      const message = Object.values(next).length ? Object.values(next).join(' ') : errorMessage(error);
+      const message = Object.values(next).length ? Object.values(next).join(' ') : errorMessage(error, passport);
       if (!Object.values(next).length) formRef.current?.scrollIntoView?.({ block: 'start' });
       setNotice({
         state: error?.status === 403 ? 'forbidden' : 'error',
@@ -603,7 +614,7 @@ export function SitterApplicationPage({
               {errors.gender && <small className="sitter-application__error" id="sitter-error-gender">{errors.gender}</small>}
             </label>
             {field('residence', 'Nơi cư trú theo giấy tờ', { maxLength: 500, placeholder: 'Nhập nơi cư trú trên giấy tờ' })}
-            {field('identityNumber', 'Số CCCD hoặc giấy tờ định danh', { maxLength: 24, placeholder: 'Nhập số trên giấy tờ của bạn' })}
+            {field('identityNumber', 'Số CCCD hoặc hộ chiếu', { maxLength: 24, placeholder: 'Nhập số trên giấy tờ của bạn' })}
             {field('identityIssuedOn', 'Ngày cấp giấy tờ', { type: 'date' })}
             {field('identityIssuedBy', 'Nơi cấp giấy tờ', { maxLength: 500, placeholder: 'Nhập cơ quan cấp trên giấy tờ' })}
           </div>
@@ -648,14 +659,18 @@ export function SitterApplicationPage({
           <div className="sitter-application__phase" hidden={phase !== 2}>
           <div className="sitter-application__section-heading"><span>03</span><h3>Giấy tờ ứng tuyển</h3></div>
           <p className="sitter-application__file-hint">Ảnh JPG hoặc PNG, tối đa 5 MB và 4 megapixel/tệp (ví dụ 2000 × 2000 pixel). Giấy tờ được lưu riêng tư để xét duyệt hồ sơ.</p>
-          <div className="sitter-application__upload"><label htmlFor="sitter-applicant-id-file">Ảnh mặt trước CCCD <b aria-hidden="true">*</b></label>
-            <small>Ảnh rõ nét, đầy đủ thông tin trên giấy tờ</small>
+          <ApplicationIdentityChoice value={identityKind} onChange={changeIdentityKind} />
+          <div key={identityKind} className="sitter-application__upload"><label htmlFor="sitter-applicant-id-file">{passport ? 'Ảnh trang thông tin hộ chiếu' : 'Ảnh mặt trước CCCD'} <b aria-hidden="true">*</b></label>
+            <small>{passport ? 'Chụp trọn trang có ảnh và số hộ chiếu.' : 'Chụp rõ toàn bộ mặt trước căn cước.'}</small>
             <input ref={identityInput} id="sitter-applicant-id-file" type="file" accept="image/jpeg,image/png" required aria-invalid={!!(errors.identityFile || errors.files)}
               onChange={event => handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, event.target.files?.[0] ?? null)} />
-            {identityFile && <ApplicationImagePreview documentLabel="Mặt trước CCCD" key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={message => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
+            {identityFile && <ApplicationImagePreview documentLabel={passport ? APPLICATION_DOCUMENT_LABELS.PASSPORT : APPLICATION_DOCUMENT_LABELS.IDENTITY_FRONT} key={identityFile.name + identityFile.lastModified} file={identityFile} disabled={busy} onValidation={message => handlePreviewValidation('identityFile', identityInput, setIdentityFile, identityFile, message)} onRemove={() => { if (identityInput.current) identityInput.current.value = ''; handleSingleFile('identityFile', identityInput, setIdentityFile, identityFile, null); }} />}
             {errors.identityFile && <small className="sitter-application__error" role="alert">{errors.identityFile}</small>}
           </div>
-          {[['IDENTITY_BACK', 'sitter-applicant-back-file', identityBackInput, identityBackFile, setIdentityBackFile, 'identityBackFile'], ['PORTRAIT', 'sitter-applicant-portrait-file', portraitInput, portraitFile, setPortraitFile, 'portraitFile']].map(([type, id, inputRef, file, setFile, errorKey]) => <div className="sitter-application__upload" key={type}>
+          {[
+            ['IDENTITY_BACK', 'sitter-applicant-back-file', identityBackInput, identityBackFile, setIdentityBackFile, 'identityBackFile'],
+            ['PORTRAIT', 'sitter-applicant-portrait-file', portraitInput, portraitFile, setPortraitFile, 'portraitFile']
+          ].filter(([type]) => !passport || type !== 'IDENTITY_BACK').map(([type, id, inputRef, file, setFile, errorKey]) => <div className="sitter-application__upload" key={type}>
             <label htmlFor={id}>{APPLICATION_DOCUMENT_LABELS[type]} <b aria-hidden="true">*</b></label>
             <small>{type === 'PORTRAIT' ? 'Ảnh rõ mặt, chụp một người; chỉ dùng xét duyệt hồ sơ.' : 'Chụp rõ toàn bộ mặt sau căn cước.'}</small>
             <input ref={inputRef} id={id} type="file" required accept="image/jpeg,image/png" aria-invalid={!!errors[errorKey]} onChange={event => {

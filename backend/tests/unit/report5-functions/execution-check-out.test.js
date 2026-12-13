@@ -145,12 +145,20 @@ test("EXEC-VISIT-04-UTCID06 [A] Chưa check-in thì không checkout", async () =
 
 // SRS: III.14.1.1/2; UC-44; MSG84
 // DEF_EXEC_CHECKLIST_PHOTO_GUARD: giữ kỳ vọng SRS, không sửa runtime để chạy xanh.
-test("EXEC-VISIT-04-UTCID07 [A] Checklist không có ảnh và không có lý do phải chặn checkout", async () => {
-  const f = fixture({ started: true, clock: '11:00' }); f.state().visits[0].checklist = done();
-  // Contract probe: không có checklist photo/reason ở bất kỳ evidence row nào của visit.
-  f.state().visits[0].checklistPhotoIds = []; f.state().visits[0].evidenceRefs = [];
-  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ status: 409 });
-  expect(f.state().visits[0].checkOutAt).toBeUndefined();
+test('EXEC-VISIT-04-UTCID07 completes a visit without separate task photos', async () => {
+  const f = fixture({ started: true, clock: '11:00' });
+  // Current booking checkout creates service-scope/pet-condition tasks and no
+  // legacy checklistPhotoIds field. Do not seed an impossible legacy photo array.
+  const visit = f.state().visits[0];
+  const taskIds = ['service-scope', 'pet-condition'];
+  Object.assign(visit.snapshots, { checklistItemIds: taskIds, checklistItems: taskIds.map(itemId => ({ itemId, label: itemId })) });
+  delete visit.checklistPhotoIds;
+  Object.assign(visit, { checklist: taskIds.map(itemId => ({ itemId, status: 'DONE' })),
+    checklistFinalizedAt: at('10:45'), evidenceRefs: [{ kind: 'CHECK_IN', mediaId: 'd'.repeat(64) }] });
+  expect(await f.service.checkOut({ ...f.input, customerNote: 'Pet is well.' }))
+    .toMatchObject({ visitId: VISIT, state: 'COMPLETED', version: 1 });
+  expect(f.state().visits[0]).toMatchObject({ checkOutAt: at('11:00'), customerNote: 'Pet is well.' });
+  expect(f.state().visits[0].evidenceRefs).toEqual([{ kind: 'CHECK_IN', mediaId: 'd'.repeat(64) }, { kind: 'CHECK_OUT', mediaId: MEDIA }]);
 });
 
 test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {

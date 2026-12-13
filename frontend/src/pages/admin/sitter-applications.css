@@ -314,6 +314,7 @@
 
 .sitter-app-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pwc-space-6);
   padding: clamp(1.25rem, 2.8vw, 2rem);
   border: 1px solid var(--sa-app-card-border);
@@ -334,6 +335,7 @@
 
 .sitter-app-detail__title h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--sa-app-ink-strong);
   font-size: 1.35rem;
   font-weight: 800;
@@ -344,6 +346,10 @@
   color: var(--pwc-ink-muted);
   font-size: var(--pwc-text-small);
   overflow-wrap: anywhere;
+}
+
+.sitter-app-detail__title strong {
+  color: var(--sa-app-ink-strong);
 }
 
 .sitter-app-detail dl {
@@ -359,6 +365,22 @@
   border: 1px solid var(--sa-app-divider);
   border-radius: var(--pwc-radius-control);
   background: var(--pwc-lavender-soft);
+}
+
+.sitter-app-detail .sitter-app-detail__facts {
+  column-gap: var(--pwc-space-6);
+  row-gap: var(--pwc-space-4);
+}
+
+.sitter-app-detail .sitter-app-detail__facts > div {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.sitter-app-detail__experience {
+  grid-column: 1 / -1;
+  white-space: pre-line;
 }
 
 .sitter-app-detail dt {
@@ -408,6 +430,17 @@
   color: var(--sa-app-ink-strong);
   font-size: 0.9rem;
   font-weight: 700;
+}
+
+.sitter-app-detail .sitter-app-detail__documents {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.sitter-app-detail__documents > li {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .sitter-app-detail a {
@@ -503,6 +536,16 @@
   margin-top: var(--pwc-space-4);
 }
 
+.sitter-app-assessment__interview select {
+  min-height: 44px;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+
+.sitter-app-assessment__interview select::-ms-expand { display: none; }
+
 .sitter-app-admin :focus-visible {
   outline: var(--pwc-focus-width) solid var(--pwc-focus);
   outline-offset: var(--pwc-focus-offset);
@@ -582,6 +625,8 @@
 @media (max-width: 640px) {
   .sitter-app-admin { padding: var(--pwc-space-4) 0; }
   .sitter-app-detail dl { grid-template-columns: 1fr; }
+  .sitter-app-detail .sitter-app-detail__facts { row-gap: var(--pwc-space-3); }
+  .sitter-app-detail .sitter-app-detail__documents > li { width: 100%; }
   .sitter-app-row { align-items: flex-start; }
   .sitter-app-row__meta { width: 100%; justify-content: space-between; }
   .sitter-app-detail li, .sitter-app-review-form__actions { align-items: stretch; flex-direction: column; }
