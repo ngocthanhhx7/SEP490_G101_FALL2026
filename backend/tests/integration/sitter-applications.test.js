@@ -354,7 +354,12 @@ describe('P16 Admin application review and private documents', () => {
       .set('Cookie', admin.cookie);
     expect(detail.status).toBe(200);
     expect(detail.body.data.contact.value).toBe('sitter@example.test');
-    expect(JSON.stringify(detail.body)).not.toContain('012345678901');
+    expect(detail.headers['cache-control']).toBe('private, no-store');
+    expect(detail.body.data).toMatchObject({
+      identityNumber: '012345678901', dateOfBirth: '1990-04-12', age: 36,
+      applicationCode: submitted.body.data.applicationCode
+    });
+    expect(JSON.stringify(detail.body)).not.toMatch(/Ciphertext|storageRef|submissionKeyDigest|identityIssuedBy|residence/);
     expect(await sitterApplicationModels(connection).SitterApplicationAudit.countDocuments({
       resourceId: submitted.body.data.id, action: 'APPLICATION_VIEWED'
     })).toBe(1);
@@ -806,7 +811,7 @@ test('final approval fails closed until both parties signed the exact contract; 
 });
 
 
-test('new applications require one front, one back and one portrait; duplicates cannot substitute a missing slot', async () => {
+test('UC-16 rejects incomplete card sets, duplicate slots and legacy identity on new applications', async () => {
   for (const type of ['IDENTITY_FRONT','IDENTITY_BACK','PORTRAIT']) {
     const body=applicationBody();body.documents=body.documents.filter(d=>d.documentType!==type);
     await submit(app(),body,'missing-slot-'+type).expect(422);
@@ -815,6 +820,38 @@ test('new applications require one front, one back and one portrait; duplicates 
   await submit(app(),body,'duplicate-slot-command').expect(422);
   await submit(app(),applicationBody({documents:[{documentId:'legacy',documentType:'IDENTITY',storageRef:IDENTITY_REF}]}),'legacy-new-command').expect(422);
   expect(await sitterApplicationModels(connection).SitterApplication.countDocuments()).toBe(0);
+});
+
+test('UC-16 passport excludes card sides, requires a portrait and allows at most five supporting files', async () => {
+  const application = app();
+  const [front, back, portrait] = applicationBody().documents;
+  const passport = { documentId: 'passport', storageRef: 'passport-document-01', documentType: 'PASSPORT' };
+  const extra = Array.from({ length: 6 }, (_, i) => ({
+    documentId: 'extra-' + i, storageRef: 'additional-file-0' + i, documentType: 'CERTIFICATE'
+  }));
+  const bad = [[passport], [passport, portrait, front], [passport, portrait, back],
+    [passport, portrait, front, back], [passport, portrait, ...extra],
+    [passport, portrait, { ...front, documentType: 'PASSPORT' }], [passport, { ...portrait, storageRef: passport.storageRef }]];
+  for (const [i, documents] of bad.entries()) {
+    await submit(application, applicationBody({ documents }), 'bad-passport-' + i).expect(422);
+  }
+  const body = applicationBody({ documents: [passport, portrait, ...extra.slice(1)], identityNumber: 'P1234567',
+    dateOfBirth: '1998-10-15', contactChannel: 'PHONE', contactValue: '+84912001234' });
+  const created = await submit(application, body).expect(201);
+  await submit(application, body).expect(200);
+  expect(JSON.stringify(created.body)).not.toMatch(/P1234567|1998-10-15/);
+  const path = '/api/v1/applications/' + created.body.data.id;
+  await request(application).get(path).expect(401);
+  await request(application).get(path).set('Cookie', (await login('CUSTOMER')).cookie).expect(403);
+  const admin = await login();
+  const read = () => request(application).get(path).set('Cookie', admin.cookie).expect(200);
+  const detail = (await read()).body.data;
+  expect(detail).toMatchObject({ identityNumber: 'P1234567', age: 27, phoneNumber: '+84912001234' });
+  expect(detail.documents[0]).toEqual({ documentId: 'passport', documentType: 'PASSPORT' });
+  await sitterApplicationModels(connection).SitterApplication.findByIdAndUpdate(created.body.data.id, {
+    applicantParticularsCiphertext: contactCrypto.encrypt('invalid-json')
+  });
+  expect((await read()).body.data).toMatchObject({ age: null, dateOfBirth: null, identityNumber: null });
 });
 
 
