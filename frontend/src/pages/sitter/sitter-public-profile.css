@@ -1,4 +1,4 @@
-.sitter-public-profile { max-width: 54rem; padding: 1rem; margin: auto; overflow-wrap: anywhere; color: var(--pwc-ink); }
+.sitter-public-profile { max-width: none; padding: 0; margin: 0; overflow-wrap: anywhere; color: var(--pwc-text-primary); }
 .sitter-public-profile fieldset { border: 0; padding: 0; min-width: 0; }
 .sitter-public-profile label { display: grid; gap: .5rem; margin-block: 1rem; }
 .sitter-public-profile textarea, .sitter-public-profile select, .sitter-public-profile button { font: inherit; min-height: 44px; min-width: 0; max-width: 100%; }
@@ -10,7 +10,7 @@
 .sitter-public-profile :focus-visible { outline: 3px solid var(--pwc-focus); outline-offset: 3px; }
 .sitter-public-profile button:disabled { color: var(--pwc-disabled-ink); background: var(--pwc-disabled-surface); }
 
-.sitter-public-profile h1 { margin: 0; font-family: inherit; font-weight: 800; }
+.sitter-public-profile h1 { margin: 0 0 4px; font-family: var(--pwc-font-body); font-size: var(--pwc-ws-h1-size); font-weight: 700; line-height: var(--pwc-ws-h1-line); color: var(--pwc-text-primary); }
 .sitter-public-profile > header > p { color: var(--pwc-ink-muted); }
 .sitter-public-profile__summary, .sitter-public-profile form { background: var(--pwc-surface); border: 1px solid #e8def0; border-radius: .875rem; padding: 1rem; margin-block: 1rem; }
 .sitter-public-profile__summary h2 { margin: 0 0 .55rem; }

@@ -1,12 +1,12 @@
 .sitter-workspace,
 .pwc-phone-app .sitter-workspace {
-  width: min(100%, 66rem);
-  max-width: 66rem;
-  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
   min-width: 0;
 }
-.sitter-workspace h1, .sitter-workspace h2 { font-family: inherit; font-weight: 800; }
-.sitter-workspace h2 { font-size: 1.15rem; margin: 1.25rem 0 .65rem; }
+.sitter-workspace h1 { font-family: var(--pwc-font-body); font-size: var(--pwc-ws-h1-size); font-weight: 700; line-height: var(--pwc-ws-h1-line); color: var(--pwc-text-primary); margin: 0 0 4px; }
+.sitter-workspace h2 { font-family: inherit; font-weight: 700; font-size: 1.15rem; margin: 1.25rem 0 .65rem; }
 .sitter-workspace__filter { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; padding: 1rem; background: var(--pwc-surface); border: 1px solid #e8def0; border-radius: .875rem; }
 .sitter-workspace__filter > .pwc-field { min-width: 0; flex: 1 1 12rem; }
 .sitter-workspace__filter input { width: 100%; min-width: 0; }

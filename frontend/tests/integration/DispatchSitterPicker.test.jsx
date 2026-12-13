@@ -27,7 +27,7 @@ test.each([false, true])('837: mutation during a second 429 queues a refresh onl
     expect(api.candidates).toHaveBeenCalledTimes(3);
     await act(async () => jest.advanceTimersByTime(2000));
     expect(api.candidates).toHaveBeenCalledTimes(rejected ? 4 : 3);
-    if (rejected) expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+    if (rejected) expect(screen.getByRole('alert')).toHaveTextContent('Còn trong danh sách không thể nhận buổi này (Người chăm sóc này vừa rút khỏi buổi). Vui lòng chọn người chăm sóc khác.');
   } finally { jest.useRealTimers(); }
 });
 
@@ -129,7 +129,9 @@ test.each(['ACTION_CHANGED', 'VERSION_CONFLICT', 'SITTER_ALREADY_INVITED', 'SITT
   await waitFor(() => expect(api.candidates).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('alert')).toBeVisible();
   expect(screen.getByRole('alert')).not.toHaveTextContent('Cần kiểm tra điều kiện nhận ca');
-  if (code === 'SITTER_WITHDREW') expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+  if (code === 'SLOT_UNAVAILABLE') expect(screen.getByRole('alert')).toHaveTextContent('Nhân viên thử đã có buổi khác vào giờ này nên không thể chọn.');
+  if (code === 'DAY_OFF') expect(screen.getByRole('alert')).toHaveTextContent('Nhân viên thử không thể nhận buổi này (Đã đăng ký nghỉ). Vui lòng chọn người chăm sóc khác.');
+  if (code === 'SITTER_WITHDREW') expect(screen.getByRole('alert')).toHaveTextContent('Nhân viên thử không thể nhận buổi này (Người chăm sóc này vừa rút khỏi buổi). Vui lòng chọn người chăm sóc khác.');
   if (code === 'VERSION_CONFLICT') expect(screen.getByRole('alert')).toHaveTextContent('Dữ liệu đã thay đổi.');
 });
 
@@ -141,7 +143,7 @@ test('837: rejected replacement proposal refreshes and keeps its reason', async 
   fireEvent.click(await screen.findByRole('radio', { name: /Người thay thế/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Gửi đề xuất đổi người cho khách' }));
   await waitFor(() => expect(api.candidates).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole('alert')).toHaveTextContent('Người chăm sóc này vừa rút khỏi buổi.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Người thay thế không thể nhận buổi này (Người chăm sóc này vừa rút khỏi buổi). Vui lòng chọn người chăm sóc khác.');
 });
 function fixture(items = [{ sitterId: id, displayName: 'Sitter mới' }], extra = {}, rowOverrides = {}) {
   const api = {

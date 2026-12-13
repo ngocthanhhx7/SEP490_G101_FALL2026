@@ -50,17 +50,17 @@
 }
 
 .payroll-admin-page > header h1 {
-  margin: 0 0 var(--pwc-space-1);
-  color: var(--pa-ink-strong);
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .payroll-admin-page > header .ops-muted {
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .payroll-workspace.payroll-admin-page > header > button {

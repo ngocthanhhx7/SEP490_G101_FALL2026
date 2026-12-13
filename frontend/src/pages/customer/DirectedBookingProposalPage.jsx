@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -25,8 +25,11 @@ function idempotencyKey(seed) {
   return `direct-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+const MSG182 = 'Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.';
+const MAX_TIMEOUT_MS = 2147483647;
+
 function actionMessage(error) {
-  if (error?.code === 'PROPOSAL_EXPIRED') return 'Đề xuất đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.';
+  if (error?.code === 'PROPOSAL_EXPIRED') return MSG182;
   if (error?.code === 'VERSION_CONFLICT' || error?.code === 'SLOT_NOT_PROPOSED') return 'Lịch đã thay đổi. Hãy tải lại đề xuất trước khi xác nhận.';
   if (error?.code === 'PROPOSAL_NOT_CONFIRMABLE') return 'Đề xuất không còn chờ xác nhận; hãy tải lại để xem trạng thái mới.';
   if (error?.code === 'CSRF_NOT_READY') return 'Phiên bảo mật chưa sẵn sàng. Vui lòng đăng nhập lại.';
@@ -52,6 +55,8 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
   const operationRef = useRef(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [commandState, setCommandState] = useState({ status: 'idle' });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [expiredByServer, setExpiredByServer] = useState(false);
   const load = useCallback(({ signal }) => {
     if (suppliedProposal) return Promise.resolve({ data: suppliedProposal, status: 200 });
     if (typeof api?.getProposal !== 'function') return Promise.resolve({ pending: true, data: null });
@@ -63,10 +68,29 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
     ? { ...loadedProposal, ...commandState.result.proposal } : loadedProposal;
   const slots = proposal?.slots || [];
   const pets = proposal?.petSnapshots || petSnapshots || booking?.petSnapshots || [];
-  const isConfirmable = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && slots.length > 0;
+  const expiresAtMs = proposal?.expiresAt ? Date.parse(proposal.expiresAt) : NaN;
+  const isPendingConfirmation = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION';
+  const isExpired = proposal?.state === 'EXPIRED'
+    || expiredByServer
+    || (isPendingConfirmation && Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs);
+  const isConfirmable = isPendingConfirmation && !isExpired && slots.length > 0;
+
+  useEffect(() => {
+    if (!isPendingConfirmation || isExpired || !Number.isFinite(expiresAtMs)) return undefined;
+    const remaining = expiresAtMs - Date.now();
+    const timer = globalThis.setTimeout(() => {
+      setNowMs(Date.now());
+    }, Math.max(0, Math.min(remaining, MAX_TIMEOUT_MS)));
+    return () => globalThis.clearTimeout(timer);
+  }, [isPendingConfirmation, isExpired, expiresAtMs, nowMs]);
 
   async function confirm() {
     if (!isConfirmable || !selectedSlot || commandState.status === 'submitting' || typeof api?.confirmProposal !== 'function') return;
+    const currentNow = Date.now();
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= currentNow) {
+      setNowMs(currentNow);
+      return;
+    }
     setCommandState({ status: 'submitting' });
     try {
       if (!operationRef.current) operationRef.current = { expectedVersion: proposal.version, selectedSlot, idempotencyKey: keyRef.current };
@@ -74,6 +98,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
       setCommandState({ status: result?.pending ? 'pending' : 'success', result: result?.data });
       if (!result?.pending) onConfirmed?.(result?.data);
     } catch (error) {
+      if (error?.code === 'PROPOSAL_EXPIRED') setExpiredByServer(true);
       const uncertain = !error?.status || error.status >= 500 || ['TIMEOUT', 'NETWORK_ERROR', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error?.code);
       setCommandState({ status: uncertain ? 'pending' : 'error', code: error?.code, message: actionMessage(error) });
       if (!uncertain) operationRef.current = null;
@@ -91,7 +116,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
         <div><p className="directed-proposal__eyebrow">Paw World Care · Đề xuất pet sitter</p>
           <h1 id="directed-proposal-title">Xác nhận lịch với pet sitter</h1>
           <p>{proposal.state === 'CONFIRMED' ? 'Lịch mới đã được xác nhận. Pet sitter vẫn cần nhận lời mời.' : 'Lịch hiện tại được giữ đến khi bạn xác nhận lịch thay thế.'}</p></div>
-        <span className="directed-proposal__state">{({ PENDING_CUSTOMER_CONFIRMATION: 'Chờ bạn xác nhận', CONFIRMED: 'Đã xác nhận lịch', EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy' })[proposal.state] ?? 'Cần kiểm tra trạng thái'}</span>
+        <span className="directed-proposal__state">{isExpired ? 'Đã hết hạn' : ({ PENDING_CUSTOMER_CONFIRMATION: 'Chờ bạn xác nhận', CONFIRMED: 'Đã xác nhận lịch', EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy' })[proposal.state] ?? 'Cần kiểm tra trạng thái'}</span>
       </header>
       <section className="directed-proposal__panel" aria-labelledby="directed-proposal-summary-title">
         <h2 id="directed-proposal-summary-title">Thông tin buổi chăm sóc</h2>
@@ -119,13 +144,14 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
             onChange={() => { setSelectedSlot(item); operationRef.current = null; keyRef.current = idempotencyKey(); }} /><span><strong>{formatDate(item.startAt)}</strong><small> đến {formatDate(item.endAt)}</small></span></label>;
         })}</fieldset>}
         {proposal.expiresAt && <p className="directed-proposal__expiry">Hạn xác nhận: {formatDate(proposal.expiresAt)}. Hệ thống sẽ kiểm tra lại thời hạn và khung giờ khi xác nhận.</p>}
-        {commandState.status === 'error' && <Notice state="error" title="Chưa xác nhận được lịch">{commandState.message}</Notice>}
+        {isExpired && <Notice state="warning" title="Đã hết hạn">{MSG182}</Notice>}
+        {commandState.status === 'error' && !expiredByServer && <Notice state="error" title="Chưa xác nhận được lịch">{commandState.message}</Notice>}
         {commandState.status === 'pending' && <Notice state="pending" title="Đang chờ xác nhận">Chưa nhận được kết quả. Bạn có thể kiểm tra lại cùng yêu cầu.</Notice>}
         {proposal.state === 'CONFIRMED' && <Notice state="success" title="Đã gửi lời mời nhận ca">Theo dõi đơn để biết khi người chăm sóc nhận lời. <Link to={`/services?booking=${encodeURIComponent(proposal.bookingId || '')}`}>Xem đơn chăm sóc</Link></Notice>}
         {proposal.state !== 'CONFIRMED' && <Button onClick={confirm} loading={commandState.status === 'submitting'} disabled={!isConfirmable || !selectedSlot || commandState.status === 'success'}>
           {commandState.status === 'pending' ? 'Kiểm tra lại xác nhận lịch' : 'Xác nhận lịch và gửi lời mời'}
         </Button>}
-        {commandState.status === 'error' && <Button variant="secondary" onClick={() => { setSelectedSlot(null); keyRef.current = idempotencyKey(); resource.retry(); }}>Tải lại đề xuất</Button>}
+        {commandState.status === 'error' && !expiredByServer && <Button variant="secondary" onClick={() => { setSelectedSlot(null); keyRef.current = idempotencyKey(); resource.retry(); }}>Tải lại đề xuất</Button>}
       </section>
     </>}
   </main>;

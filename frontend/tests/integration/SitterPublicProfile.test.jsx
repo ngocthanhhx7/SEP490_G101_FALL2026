@@ -133,3 +133,36 @@ test('Staff sitter profiles table shows employeeCode/Chưa có mã without ID su
   expect(await screen.findByText('Mã nhân viên: Chưa có mã')).toBeVisible();
   expect(screen.queryByText(missingId)).not.toBeInTheDocument();
 });
+
+test('Staff sitter profiles table and review dialog prefer resolved areaLabels and fall back to raw code', async () => {
+  const api = {
+    list: jest.fn().mockResolvedValue({
+      summary: { total: 1, SUBMITTED: 1, APPROVED: 0, REJECTED: 0 },
+      items: [
+        {
+          userId: 'c'.repeat(24),
+          displayName: 'Nguyễn Minh An',
+          code: 'NV-2026-000010',
+          bio: 'Chăm sóc thú cưng tại nhà.',
+          areas: ['COMMUNE_00256', 'COMMUNE_UNKNOWN_999'],
+          areaLabels: ['Phường Hai Bà Trưng', 'COMMUNE_UNKNOWN_999'],
+          state: 'SUBMITTED',
+          version: 1,
+          updatedAt: '2026-12-13T08:00:00.000Z'
+        }
+      ],
+      nextCursor: null
+    }),
+    review: jest.fn()
+  };
+
+  render(<SitterProfileReviewsPage api={api} />);
+  const row = await screen.findByRole('row', { name: /Nguyễn Minh An/ });
+  expect(within(row).getByText('Phường Hai Bà Trưng, COMMUNE_UNKNOWN_999')).toBeVisible();
+  expect(row).not.toHaveTextContent('COMMUNE_00256');
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Xem và duyệt' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('Phường Hai Bà Trưng, COMMUNE_UNKNOWN_999')).toBeVisible();
+  expect(dialog).not.toHaveTextContent('COMMUNE_00256');
+});

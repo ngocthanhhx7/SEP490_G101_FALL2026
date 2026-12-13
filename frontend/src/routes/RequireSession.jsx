@@ -1,4 +1,5 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { MSG15 } from '../constants/common-messages.js';
 import { useSession } from '../contexts/SessionContext.jsx';
 import { hasRole, primaryRole, roleLanding } from '../utils/role-access.js';
 
@@ -19,7 +20,7 @@ export function RequireSession({ roles }) {
     state={{ from: location.pathname + location.search }} />;
   if (roles && !roles.some((role) => hasRole(session.user, role))) {
     return <section role="alert"><h1>Không có quyền truy cập</h1>
-      <p>Tài khoản hiện tại không có quyền mở khu vực này.</p>
+      <p>{MSG15}</p>
       <Link to={roleLanding(session.user)}>Về khu vực của tôi</Link></section>;
   }
   return <Outlet />;

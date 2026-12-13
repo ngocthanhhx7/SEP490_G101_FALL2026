@@ -1,8 +1,8 @@
-.day-off-review { display: grid; gap: 1.3rem; max-width: 78rem; margin-inline: auto; padding: 1.5rem; min-width: 0; }
-.day-off-review h1, .day-off-review h2, .day-off-review h3 { margin-top: 0; }
-.day-off-review__tabs { display: flex; flex-wrap: wrap; gap: .75rem; }
-.day-off-review button { border: 1px solid var(--pwc-border); padding: .65rem 1rem; border-radius: .5rem; background: var(--pwc-surface); color: var(--pwc-ink); cursor: pointer; }
-.day-off-review button[aria-current="page"] { border-color: var(--pwc-primary); font-weight: 750; }
+.day-off-review { display: grid; gap: 1.25rem; max-width: none; margin-inline: 0; padding: 0; min-width: 0; }
+.day-off-review h1 { margin: 0 0 4px; font-size: var(--pwc-ws-h1-size); font-weight: 700; line-height: var(--pwc-ws-h1-line); color: var(--pwc-text-primary); }
+.day-off-review h2, .day-off-review h3 { margin-top: 0; }
+.day-off-review__tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.day-off-review button:not(.pwc-status-filter):not(.pwc-button) { border: 1px solid var(--pwc-border-subtle); padding: .55rem .95rem; border-radius: var(--pwc-ws-radius-control); background: var(--pwc-surface); color: var(--pwc-text-primary); cursor: pointer; font-weight: 600; min-height: 40px; }
 .day-off-review button:disabled { cursor: wait; opacity: .6; }
 .day-off-review__table { overflow-x: auto; }
 .day-off-review table { width: 100%; min-width: 43rem; border-collapse: collapse; text-align: left; }

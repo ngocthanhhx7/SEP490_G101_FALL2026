@@ -1228,4 +1228,158 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
       view.unmount();
     });
   });
+
+  describe('ST-GRM-21: second VietQR code for remaining balance', () => {
+    function partialPaidSummary(overrides = {}) {
+      return buildSummary({
+        version: 4,
+        outstandingAmountVnd: 60000,
+        canTakePayment: true,
+        canTakeTipOnly: false,
+        hasPendingVietQr: false,
+        payable: {
+          valid: true,
+          readyPetCount: 1,
+          serviceSubtotalVnd: 110000,
+          surchargeVnd: 0,
+          tierDiscountVnd: 0,
+          pickupFeeVnd: 0,
+          tipVnd: 0,
+          grossTotalVnd: 110000,
+          prepaidAppliedVnd: 0,
+          paidVnd: 50000,
+          remainingDueVnd: 60000
+        },
+        shopPayments: [
+          { paymentId: 'vietqr:111111', method: 'VIETQR', amountVnd: 50000, tipVnd: 0, paidAt: '2026-12-13T09:00:00Z' }
+        ],
+        activeVietQr: {
+          intentId: 'intent-paid-1',
+          orderCode: '111111',
+          state: 'PAID',
+          linkState: 'READY',
+          amountVnd: 50000,
+          billAmountVnd: 50000,
+          tipVnd: 0,
+          qrCode: 'synthetic-qr-1',
+          checkoutUrl: 'https://pay.payos.vn/web/demo111111',
+          expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+          failureCode: null
+        },
+        ...overrides
+      });
+    }
+
+    test('shows Create VietQR button for remaining balance when latest VietQR is PAID and remainingDueVnd > 0', async () => {
+      const firstPaid = partialPaidSummary();
+      const secondPending = partialPaidSummary({
+        version: 5,
+        hasPendingVietQr: true,
+        activeVietQr: {
+          intentId: 'intent-pending-2',
+          orderCode: '222222',
+          state: 'PENDING',
+          linkState: 'READY',
+          amountVnd: 60000,
+          billAmountVnd: 60000,
+          tipVnd: 0,
+          qrCode: 'synthetic-qr-2',
+          checkoutUrl: 'https://pay.payos.vn/web/demo222222',
+          expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+          failureCode: null
+        }
+      });
+      const api = {
+        handBackSummary: jest.fn()
+          .mockResolvedValueOnce(firstPaid)
+          .mockResolvedValue(secondPending),
+        createVietQrPayment: jest.fn().mockResolvedValue({
+          intentId: 'intent-pending-2', orderCode: '222222', state: 'PENDING',
+          amountVnd: 60000, billAmountVnd: 60000, tipVnd: 0
+        })
+      };
+
+      const { container } = render(
+        <StaffGroomingHandBackPanel record={{ id: appId, version: 4 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+      );
+
+      const billInput = await screen.findByLabelText(/Số tiền thu cho lịch/);
+      expect(billInput).toHaveValue('60000');
+
+      fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
+      expect(screen.getByText('Đã ghi nhận thanh toán 50.000 đ. Có thể trả thú.')).toBeVisible();
+      const createBtn = screen.getByRole('button', { name: 'Tạo mã VietQR (60.000 đ)' });
+      expect(createBtn).toBeVisible();
+      expect(createBtn).toBeEnabled();
+
+      // Amount above remaining balance disables creating a new VietQR code.
+      fireEvent.change(billInput, { target: { value: '60001' } });
+      expect(screen.getByText('Không vượt quá 60.000 đ')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Tạo mã VietQR (60.001 đ)' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Tạo mã VietQR (60.001 đ)' }));
+      expect(api.createVietQrPayment).not.toHaveBeenCalled();
+
+      // Restoring exact remaining balance creates the second VietQR code and renders it.
+      fireEvent.change(billInput, { target: { value: '60000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Tạo mã VietQR (60.000 đ)' }));
+      await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledWith(
+        appId,
+        { expectedVersion: 4, amountVnd: 60000, tipVnd: 0 },
+        expect.any(String)
+      ));
+      expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+      expect(screen.getByText(/Số tiền thanh toán: 60\.000 đ/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^Tạo mã VietQR/ })).toBeNull();
+      expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+    });
+
+    test('hides Create VietQR button once the second VietQR pays the balance in full', async () => {
+      const fullyPaid = partialPaidSummary({
+        version: 6,
+        outstandingAmountVnd: 0,
+        canTakePayment: false,
+        canTakeTipOnly: true,
+        payable: {
+          valid: true,
+          readyPetCount: 1,
+          serviceSubtotalVnd: 110000,
+          surchargeVnd: 0,
+          tierDiscountVnd: 0,
+          pickupFeeVnd: 0,
+          tipVnd: 0,
+          grossTotalVnd: 110000,
+          prepaidAppliedVnd: 0,
+          paidVnd: 110000,
+          remainingDueVnd: 0
+        },
+        shopPayments: [
+          { paymentId: 'vietqr:111111', method: 'VIETQR', amountVnd: 50000, tipVnd: 0, paidAt: '2026-12-13T09:00:00Z' },
+          { paymentId: 'vietqr:222222', method: 'VIETQR', amountVnd: 60000, tipVnd: 0, paidAt: '2026-12-13T09:05:00Z' }
+        ],
+        activeVietQr: {
+          intentId: 'intent-paid-2',
+          orderCode: '222222',
+          state: 'PAID',
+          linkState: 'READY',
+          amountVnd: 60000,
+          billAmountVnd: 60000,
+          tipVnd: 0,
+          qrCode: 'synthetic-qr-2',
+          checkoutUrl: 'https://pay.payos.vn/web/demo222222',
+          expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+          failureCode: null
+        }
+      });
+      const api = { handBackSummary: jest.fn().mockResolvedValue(fullyPaid) };
+
+      const { container } = render(
+        <StaffGroomingHandBackPanel record={{ id: appId, version: 6 }} api={api} busy={false} onUpdated={jest.fn()} onError={jest.fn()} />
+      );
+
+      fireEvent.click(await screen.findByRole('tab', { name: 'VietQR' }));
+      expect(screen.getByText('Đã ghi nhận thanh toán 60.000 đ. Có thể trả thú.')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Tạo mã VietQR/ })).toBeNull();
+      expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
+    });
+  });
 });

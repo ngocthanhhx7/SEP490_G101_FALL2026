@@ -4,7 +4,10 @@ import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContex
 
 const a = '/assets/figma-public/';
 export function PublicFooter({ policyReading = false }) {
-  const { contacts = {} } = useStorefrontDirectory();
+  const { contacts = {}, branches = [] } = useStorefrontDirectory();
+  const hasContactDetails = Boolean(contacts.phone || contacts.email);
+  const hasBranches = branches.length > 0;
+  const hasDirectory = hasContactDetails || hasBranches;
   return <footer className="pwc-public-footer" id="contact" aria-label="Paw World Care">
     <div className="pwc-public-footer-inner">
       <div className="pwc-footer-identity">
@@ -47,6 +50,22 @@ export function PublicFooter({ policyReading = false }) {
         <Link to="/policies/terms" state={{ scrollToTop: true }}>Điều khoản sử dụng</Link>
         <Link to="/policies/privacy" state={{ scrollToTop: true }}>Chính sách bảo mật</Link>
       </nav>
+      {hasDirectory && <section className="pwc-footer-directory" aria-label="Liên hệ và cửa hàng">
+        {hasContactDetails && <div className="pwc-footer-contact-details">
+          <h2>LIÊN HỆ</h2>
+          {contacts.phone && <a href={'tel:' + contacts.phone.replace(/[ ()-]/g, '')}>{contacts.phone}</a>}
+          {contacts.email && <a href={'mailto:' + contacts.email}>{contacts.email}</a>}
+        </div>}
+        {hasBranches && <div className="pwc-footer-branches">
+          <h2>CỬA HÀNG</h2>
+          <ul className="pwc-footer-branch-list">
+            {branches.map(branch => <li key={branch.name}>
+              <strong>{branch.name}</strong>
+              <span>{branch.address}</span>
+            </li>)}
+          </ul>
+        </div>}
+      </section>}
       <div className="pwc-footer-bottom"><p>© 2026 Paw World Care. Mọi quyền được bảo lưu.</p></div>
     </div>
   </footer>;

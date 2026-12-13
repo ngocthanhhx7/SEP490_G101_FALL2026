@@ -1,4 +1,4 @@
-.weekly-settlement { max-width: 54rem; margin: auto; padding: 1rem; color: var(--pwc-ink); overflow-wrap: anywhere; }
+.weekly-settlement { max-width: none; margin: 0; padding: 0; color: var(--pwc-text-primary); overflow-wrap: anywhere; }
 .weekly-settlement dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 1rem; }
 .weekly-settlement dl > div { background: var(--pwc-lavender-soft); padding: 1rem; border-radius: var(--pwc-radius-panel); }
 .weekly-settlement dd { margin: .5rem 0; }

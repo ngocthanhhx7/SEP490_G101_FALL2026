@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import './service-areas.css';
 
@@ -36,14 +37,14 @@ export function ServiceAreasPage({ api }) {
     } finally { setBusy(false); }
   }
   const visible = (data?.items ?? []).filter(row => row.label.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
-  return <section className="service-area-admin"><header><h1>Phạm vi phục vụ</h1><p>Chọn xã, phường khả thi cho dịch vụ chăm sóc tại nhà. Sitter đăng ký trong các khu vực đã mở.</p></header>
+  return <section className="service-area-admin"><header className="workspace-page-heading"><div><h1>Phạm vi phục vụ</h1><p>Chọn xã, phường khả thi cho dịch vụ chăm sóc tại nhà. Sitter đăng ký trong các khu vực đã mở.</p></div></header>
     <p className="service-area-source">Danh mục địa giới từ Cục Thống kê · phiên bản nguồn 01/07/2025. Các khu vực vận hành cũ được giữ riêng để tương thích lịch đã đặt.</p>
     {provinceError && <Notice state="error" title={provinceError} />}
     {notice && <Notice state="success" title={notice} />}
     <div className="service-area-filters"><label>Tỉnh, thành phố<select disabled={busy || uncertain} value={parent} onChange={event => { setParent(event.target.value); setCursor(''); setSearch(''); }}>
       {provinces.map(row => <option key={row.code} value={row.code}>{row.label}</option>)}<option value="CITY_HANOI">Khu vực vận hành cũ tại Hà Nội</option><option value="LEGACY_CITIES">Phạm vi toàn thành phố (mã cũ)</option></select></label>
       <label>Tìm trong trang hiện tại<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tên xã, phường" /></label>
-      <Button variant="secondary" disabled={busy || uncertain} onClick={() => setReload(value => value + 1)}>Tải lại</Button></div>
+      <Button variant="secondary" disabled={busy || uncertain} onClick={() => setReload(value => value + 1)}><RefreshCw size={16} aria-hidden="true" />Tải lại</Button></div>
     {loading && <p role="status">Đang tải khu vực…</p>}
     {error && !confirm && <Notice state="error" title={error} />}
     {data && <><div className="service-area-actions"><span>Đã chọn {selected.length} khu vực trên trang này</span><Button disabled={!selected.length || busy} onClick={() => start(true)}>Mở phục vụ</Button><Button variant="secondary" disabled={!selected.length || busy} onClick={() => start(false)}>Tạm dừng</Button></div>

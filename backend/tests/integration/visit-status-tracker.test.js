@@ -557,3 +557,38 @@ test('ST3-11 / IT-N46: serves sitter avatar uploaded via avatar service (profile
     await col('sitterpublicprofiles').deleteOne({ userId: sitter });
   }
 });
+
+test('resolves sitter profile service area codes from serviceareas and falls back to raw codes when missing', async () => {
+  await col('users').updateOne({ _id: sitter }, { $set: { roles: ['PET_SITTER'], state: 'ACTIVE' } });
+  await col('sitterstatuses').updateOne({ userId: sitter }, { $set: { status: 'ACTIVE' } }, { upsert: true });
+  await col('serviceareas').updateOne(
+    { _id: 'COMMUNE_00256' },
+    { $set: { label: 'Phường Hai Bà Trưng', level: 'COMMUNE', enabled: true } },
+    { upsert: true }
+  );
+  await col('sitterpublicprofiles').updateOne(
+    { userId: sitter },
+    {
+      $set: {
+        state: 'APPROVED',
+        bio: 'Hồ sơ kiểm tra khu vực',
+        areas: ['COMMUNE_00256', 'COMMUNE_UNMAPPED_999'],
+        experience: '3 năm kinh nghiệm'
+      }
+    },
+    { upsert: true }
+  );
+  try {
+    const res = await read(active).expect(200);
+    expect(res.body.data.actions.profile).toBe(true);
+    expect(res.body.data.sitter.profile).toEqual({
+      bio: 'Hồ sơ kiểm tra khu vực',
+      areas: ['Phường Hai Bà Trưng', 'COMMUNE_UNMAPPED_999'],
+      experience: '3 năm kinh nghiệm',
+      recentRatings: []
+    });
+  } finally {
+    await col('sitterpublicprofiles').deleteOne({ userId: sitter });
+    await col('serviceareas').deleteOne({ _id: 'COMMUNE_00256' });
+  }
+});

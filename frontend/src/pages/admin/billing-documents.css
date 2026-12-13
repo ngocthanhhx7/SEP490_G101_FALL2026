@@ -1,16 +1,18 @@
 .billing-docs-page {
   font-family: var(--pwc-font-body, 'Nunito', sans-serif);
-  color: #111827;
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 20px 16px 36px;
+  color: var(--pwc-text-primary);
+  max-width: none;
+  margin: 0;
+  padding: 0;
 }
 
 .billing-docs-page h1 {
-  margin: 4px 0 6px;
+  margin: 0 0 4px;
   font-family: var(--pwc-font-body, 'Nunito', sans-serif);
-  font-size: 1.55rem;
-  font-weight: 800;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .billing-docs-page__eyebrow {

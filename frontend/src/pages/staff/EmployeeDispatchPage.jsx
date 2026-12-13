@@ -4,7 +4,7 @@ import {
   OperationsBadge,
 } from '../../components/common/OperationsWorkspace.jsx';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
+import { Link, useInRouterContext, useLocation, useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
@@ -14,6 +14,7 @@ import { StaffTravelMonitor } from './StaffTravelMonitor.jsx';
 import { VisitBoard, VisitPaginationBar } from './visit-board/VisitBoard.jsx';
 import { VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary } from './visit-board/VisitBoardCells.jsx';
 import { VISIT_OFFER_MESSAGES } from '../../constants/visit-offer-messages.js';
+import { formatStaffDispatchError } from '../../utils/dispatch-format.js';
 import { formatClosureDateTime, formatClosureLocalDate } from '../../utils/visit-closure-format.js';
 import '../../styles/employee-scheduling.css';
 
@@ -32,6 +33,7 @@ const reviewLabel = (code) =>
   })[code] ?? 'Cần kiểm tra và sắp xếp người nhận ca.';
 
 function DispatchUrlSync({ tab, filterState }) {
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   useEffect(() => {
     if (!filterState) return;
@@ -51,9 +53,9 @@ function DispatchUrlSync({ tab, filterState }) {
     if (filterState.limit && Number(filterState.limit) !== 20) next.set('limit', String(filterState.limit));
     else next.delete('limit');
     if (next.toString() !== params.toString()) {
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, state: location.state });
     }
-  }, [tab, filterState, params, setParams]);
+  }, [tab, filterState, location.state, params, setParams]);
   return null;
 }
 
@@ -99,6 +101,8 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
     setRefreshTick(tick => tick + 1);
     if (offer?.state === 'ASSIGNED') closeVisit();
     else if (selected) selectedDetails.retry();
+  }, {
+    formatError: (error, context) => formatStaffDispatchError(error?.code, error?.sitterName ?? context?.sitterName)
   });
   function openVisit(visitId) {
     if (command.busy || command.pending) {
@@ -124,7 +128,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
   return (
     <section className="ops-workspace employee-scheduling">
       {inRouter && <DispatchUrlSync tab={tab} filterState={syncedFilters} />}
-      <header>
+      <header className="workspace-page-heading">
         <div>
           <h1>Điều phối ca chăm sóc</h1>
           <p className="ops-muted">Theo dõi buổi chăm sóc và xử lý các ca cần hỗ trợ.</p>
@@ -133,7 +137,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
           queue.retry();
           setRefreshTick(tick => tick + 1);
         }}>
-          <RefreshCw size={18} />
+          <RefreshCw size={16} aria-hidden="true" />
           Tải lại
         </Button>
       </header>

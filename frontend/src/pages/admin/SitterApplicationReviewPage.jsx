@@ -228,7 +228,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       </ol>
       <section className="sitter-app-detail" aria-label="Thông tin hồ sơ">
         <div className="sitter-app-detail__title"><div><h2>{resource.data.displayName}</h2>
-          <p>{resource.data.contact.value}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
+          <p>{resource.data.contact.value ?? 'Không đọc được thông tin liên hệ'}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
           <StateLabel state={resource.data.state} /></div>
         <dl>
           <div><dt>Ngày nộp</dt><dd>{dateText(resource.data.createdAt)}</dd></div>
@@ -237,7 +237,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           <div><dt>Kinh nghiệm</dt><dd>{resource.data.experience}</dd></div>
           <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[resource.data.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
           <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.map(requestedServiceLabel).join(' · ')}</dd></div>
-          <div><dt>Khu vực mong muốn</dt><dd>{resource.data.workAreas.join(' · ')}</dd></div>
+          <div><dt>Khu vực mong muốn</dt><dd>{(resource.data.workAreaLabels ?? resource.data.workAreas).join(' · ')}</dd></div>
           <div><dt>Lý do quyết định</dt><dd>{resource.data.decisionReason || 'Chưa có'}</dd></div>
           <div><dt>Nộp lại từ</dt><dd>{dateText(resource.data.reapplyAt)}</dd></div>
           <div><dt>Ghi chú phỏng vấn đã lưu (nội bộ)</dt><dd>{resource.data.interviewNote || 'Chưa ghi nhận'}</dd></div>

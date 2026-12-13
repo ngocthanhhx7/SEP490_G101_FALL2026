@@ -218,3 +218,25 @@ test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast 
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));
   expect(await screen.findByText('Kiểm tra lại thời gian gọi, kết quả phỏng vấn và ghi chú.')).toBeVisible();
 });
+
+test('application detail renders resolved workAreaLabels and preserves unknown raw code', async () => {
+  const application = {
+    id: 'd'.repeat(24),
+    displayName: 'Lê Bảo Châu',
+    contact: { channel: 'EMAIL', value: 'chau@example.test' },
+    ageEligible: true,
+    employmentType: 'FULL_TIME',
+    experience: 'Có kinh nghiệm chăm sóc chó mèo.',
+    requestedServices: ['HOME_CARE'],
+    workAreas: ['COMMUNE_00256', 'COMMUNE_UNKNOWN_999'],
+    workAreaLabels: ['Phường Hai Bà Trưng', 'COMMUNE_UNKNOWN_999'],
+    documents: [],
+    state: 'PENDING',
+    version: 0
+  };
+  const api = { get: jest.fn(async () => ({ data: application })) };
+  render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
+
+  expect(await screen.findByText('Phường Hai Bà Trưng · COMMUNE_UNKNOWN_999')).toBeVisible();
+  expect(screen.queryByText(/COMMUNE_00256/)).not.toBeInTheDocument();
+});

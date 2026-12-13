@@ -102,12 +102,12 @@ test.each([
   expect(form.firstElementChild.textContent).toContain(expectedText);
 });
 
-test('unverified submission conflict points to protected status lookup', async () => {
+test('unverified submission conflict shows generic MSG37 without disclosing status lookup', async () => {
   const api = makeApi(async () => { throw new ApiError('APPLICATION_SUBMISSION_UNAVAILABLE', 409); });
   render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
   await fillRequiredFields();
   fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
-  expect(await screen.findByText(/tra cứu bằng mã hồ sơ và OTP/)).toBeVisible();
+  expect(await screen.findByText('Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu bạn đã nộp hồ sơ, vui lòng chờ Paw World gọi điện hoặc liên hệ Paw World.')).toBeVisible();
 });
 
 test('ST-ONB-13 shows MSG38 with Vietnam dd/mm/yyyy date at top of form when reapplying within 30 days', async () => {
@@ -264,7 +264,7 @@ test('ST-ONB-08 shows the generic MSG37 above the form for a signed-out guest', 
   const submit = screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ });
   fireEvent.click(submit);
 
-  const message = await screen.findByText('Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.');
+  const message = await screen.findByText('Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu bạn đã nộp hồ sơ, vui lòng chờ Paw World gọi điện hoặc liên hệ Paw World.');
   expect(message).toBeVisible();
   expect(submit.closest('form').firstElementChild).toContainElement(message);
   expect(document.getElementById('sitter-error-contactValue')).toBeNull();
@@ -359,4 +359,15 @@ test('the server MSG39 for an under-age applicant shows under the date of birth'
   fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
   await waitFor(() => expect(document.getElementById('sitter-error-dateOfBirth'))
     .toHaveTextContent('Bạn phải đủ 18 tuổi để trở thành người chăm sóc thú cưng.'));
+});
+
+test('ST-ONB-01 shows application code and Pending status label on confirmation screen', async () => {
+  const code = 'PWC-APP-20261213-001';
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: code }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  await fillRequiredFields();
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  expect(await screen.findByRole('heading', { name: 'Đã tiếp nhận hồ sơ' })).toBeVisible();
+  expect(screen.getByText(code)).toBeVisible();
+  expect(screen.getByText('Trạng thái: Chờ duyệt')).toBeVisible();
 });

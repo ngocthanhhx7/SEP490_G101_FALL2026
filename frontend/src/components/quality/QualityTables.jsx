@@ -94,7 +94,7 @@ export function ProductRatingsTablePanel({
     return () => controller.abort();
   }, [reload, refreshSignal]);
 
-  const items = state.data?.items ?? [];
+  const items = (state.data?.items ?? []).filter(item => canModerate || item.status === 'SHOWN');
   const total = state.data?.total ?? 0;
   const hasFilters = Boolean(productInput.trim() || ratingFilter || statusFilter !== 'ALL' || fromDate || toDate);
 
@@ -132,16 +132,18 @@ export function ProductRatingsTablePanel({
             {STAR_OPTIONS.map(([value, label]) => <option key={value || 'all'} value={value}>{label}</option>)}
           </select>
         </label>
-        <label className="pwc-ar-filter-field">
-          <span>Trạng thái</span>
-          <select
-            className="pwc-shop-field"
-            value={statusFilter}
-            onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-          >
-            {PRODUCT_STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
+        {canModerate && (
+          <label className="pwc-ar-filter-field">
+            <span>Trạng thái</span>
+            <select
+              className="pwc-shop-field"
+              value={statusFilter}
+              onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+            >
+              {PRODUCT_STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        )}
         <label className="pwc-ar-filter-field">
           <span>Từ ngày</span>
           <input
@@ -297,7 +299,7 @@ export function ProductRatingsTablePanel({
   );
 }
 
-export function SitterReviewsTablePanel({ fetchSitterReviews }) {
+export function SitterReviewsTablePanel({ fetchSitterReviews, canViewWithheld = false }) {
   const [searchInput, setSearchInput] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [ratingFilter, setRatingFilter] = useState('');
@@ -351,7 +353,7 @@ export function SitterReviewsTablePanel({ fetchSitterReviews }) {
     return () => controller.abort();
   }, [reload]);
 
-  const items = state.data?.items ?? [];
+  const items = (state.data?.items ?? []).filter(item => canViewWithheld || item.state !== 'WITHHELD');
   const total = state.data?.total ?? 0;
   const hasFilters = Boolean(searchInput.trim() || ratingFilter || stateFilter !== 'ALL' || fromDate || toDate);
 
@@ -396,7 +398,7 @@ export function SitterReviewsTablePanel({ fetchSitterReviews }) {
             value={stateFilter}
             onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}
           >
-            {SITTER_STATE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {SITTER_STATE_OPTIONS.filter(([value]) => canViewWithheld || value !== 'WITHHELD').map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="pwc-ar-filter-field">

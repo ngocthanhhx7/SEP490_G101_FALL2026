@@ -259,7 +259,41 @@ describe('IT-N03: GET /api/v1/staff/bookings', () => {
         .set(cookieFor(staffUser))
         .expect(200);
       expect(byDerivedCode.body.data.items.map(item => item.id)).toEqual([String(b1Id)]);
+
+      const byDerivedCodeUnified = await request(app)
+        .get('/api/v1/staff/bookings?sortBy=startAt&search=' + encodeURIComponent(queryCode))
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(byDerivedCodeUnified.body.data.items.map(item => item.id)).toEqual([String(b1Id)]);
     }
+
+    const noExplicitCodeId = new Types.ObjectId('6750000000000000000000aa');
+    await col('bookings').insertOne({
+      _id: noExplicitCodeId,
+      customerId: customerB.oid,
+      state: 'DISPATCH_PENDING',
+      paymentMode: 'PREPAY',
+      paymentState: 'PAID',
+      visitIds: [],
+      createdAt: new Date('2026-12-10T05:00:00Z'),
+      checkoutSnapshot: {
+        customerVisits: [{
+          _id: new Types.ObjectId(),
+          startAt: new Date('2026-12-13T02:00:00Z'),
+          endAt: new Date('2026-12-13T03:00:00Z'),
+          snapshots: { serviceName: 'Chăm sóc tại nhà', careMinutes: 60, pets: [{ name: 'Bơ' }] }
+        }]
+      }
+    });
+    const derivedOnlyCode = String(noExplicitCodeId).slice(-8).toUpperCase();
+    for (const queryCode of [`#${derivedOnlyCode}`, derivedOnlyCode, derivedOnlyCode.toLowerCase()]) {
+      const foundUnified = await request(app)
+        .get('/api/v1/staff/bookings?sortBy=startAt&search=' + encodeURIComponent(queryCode))
+        .set(cookieFor(staffUser))
+        .expect(200);
+      expect(foundUnified.body.data.items.map(item => item.id)).toEqual([String(noExplicitCodeId)]);
+    }
+    await col('bookings').deleteOne({ _id: noExplicitCodeId });
 
     const byDateRange = await request(app)
       .get('/api/v1/staff/bookings?from=2026-12-11&to=2026-12-12')

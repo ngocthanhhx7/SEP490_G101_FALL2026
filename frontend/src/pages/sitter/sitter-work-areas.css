@@ -1,23 +1,23 @@
 .sitter-work-areas {
   width: 100%;
   min-width: 0;
-  padding: clamp(var(--pwc-space-4), 4vw, var(--pwc-space-8));
+  padding: 0;
 }
 
 .sitter-work-areas__card {
   display: grid;
   gap: var(--pwc-space-6);
-  width: min(100%, 58rem);
-  margin-inline: auto;
-  padding: clamp(var(--pwc-space-4), 4vw, var(--pwc-space-8));
-  border: 1px solid var(--pwc-border);
-  border-radius: var(--pwc-radius-panel);
+  width: 100%;
+  margin-inline: 0;
+  padding: clamp(var(--pwc-space-4), 3vw, var(--pwc-space-6));
+  border: 1px solid var(--pwc-border-subtle);
+  border-radius: var(--pwc-ws-radius-card, 12px);
   background: var(--pwc-surface);
-  box-shadow: 0 0.75rem 2rem rgb(63 42 107 / 8%);
+  box-shadow: 0 4px 14px rgb(63 42 107 / 5%);
 }
 
 .sitter-work-areas__header { display: grid; gap: var(--pwc-space-2); }
-.sitter-work-areas__header h1 { margin: 0; color: var(--pwc-ink); }
+.sitter-work-areas__header h1 { margin: 0; font-size: var(--pwc-ws-h1-size); font-weight: 700; line-height: var(--pwc-ws-h1-line); color: var(--pwc-text-primary); }
 .sitter-work-areas__header p { margin: 0; color: var(--pwc-ink-muted); }
 .sitter-work-areas__eyebrow {
   color: var(--pwc-ink) !important;

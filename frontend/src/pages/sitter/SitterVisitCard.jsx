@@ -4,7 +4,7 @@ import './sitter-workspace.css';
 
 const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short', day: 'numeric', month: 'numeric' });
-const labels = { ASSIGNED: 'Đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã hoàn thành',
+const labels = { ASSIGNED: 'Đã nhận ca', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Đã xong',
   STAFF_CLOSED: 'Đã đóng ca', CANCELLED: 'Đã hủy', SUPERSEDED: 'Đã thay thế' };
 
 export function SitterVisitCard({ visit, back, primary = false }) {

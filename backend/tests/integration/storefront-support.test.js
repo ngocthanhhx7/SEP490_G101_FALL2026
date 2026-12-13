@@ -50,8 +50,10 @@ test('directory starts empty, then Admin publishes atomically and guests see onl
   expect((await api.get(publicPath).expect(200)).body.data).toEqual({ contacts: {}, branches: [], aiAvailable: false });
   await api.get(adminPath).expect(401);
   for (const role of ['STAFF', 'CUSTOMER', 'PET_SITTER', 'SALE_STAFF']) {
-    await api.get(adminPath).set({ ...admin, 'x-test-role': role }).expect(403);
-    await api.put(adminPath).set({ ...admin, 'x-test-role': role }).send(directory).expect(403);
+    const readRes = await api.get(adminPath).set({ ...admin, 'x-test-role': role }).expect(403);
+    expect(readRes.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
+    const writeRes = await api.put(adminPath).set({ ...admin, 'x-test-role': role }).send(directory).expect(403);
+    expect(writeRes.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
   }
   await api.put(adminPath).set({ ...admin, 'X-CSRF-Token': 'bad' }).send(directory).expect(403);
   await api.put(adminPath).set(admin).send({ ...directory, contacts: { facebook: 'javascript:placeholder' } }).expect(422);
@@ -109,7 +111,8 @@ test('answers service discovery with current public names, options and follow-up
 test('chat limits request size, prevents cross-origin traffic and excludes operational sessions', async () => {
   const api = fixture();
   await api.post(chatPath).set('Origin', 'https://outside.example').send({ message: 'đặt lịch' }).expect(403);
-  await api.post(chatPath).set('x-test-role', 'STAFF').send({ message: 'đặt lịch' }).expect(403);
+  const staffChat = await api.post(chatPath).set('x-test-role', 'STAFF').send({ message: 'đặt lịch' }).expect(403);
+  expect(staffChat.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
   await api.post(chatPath).send({ message: 'a'.repeat(501) }).expect(422);
   await api.post(chatPath).send({ message: 'đặt lịch', role: 'ADMIN' }).expect(422);
   await api.post(chatPath).set('x-test-role', 'CUSTOMER').send({ message: 'đặt lịch' }).expect(200);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { COMMON_MESSAGES } from '../../constants/common-messages.js';
 import {
@@ -217,7 +218,7 @@ export function StaffGroomingResolutionPage({ api }) {
     }).catch(() => {
       if (!alive || token !== generation.current) return;
       setSearchStatus('error');
-      setError('Không tải được lịch grooming.');
+      setError('Không tải được lịch tại cửa hàng.');
     });
     return () => { alive = false; };
   }, [api, activeCode, searchRevision]);
@@ -421,7 +422,7 @@ export function StaffGroomingResolutionPage({ api }) {
                   : failure?.code === 'GROOMING_SITTER_NOT_ELIGIBLE' ? 'Pet Sitter không đủ kỹ năng hoặc không còn rảnh ca.'
                     : failure?.code === 'GROOMING_PRICE_REVIEW_REQUIRED' || failure?.code === 'GROOMING_PAYMENT_REVIEW_REQUIRED'
                       ? 'Số tiền trong lịch cần kiểm tra trước khi ghi nhận hoàn.'
-                      : 'Không xử lý được lịch grooming. Kiểm tra điều kiện và thử lại.');
+                      : 'Không xử lý được lịch tại cửa hàng. Kiểm tra điều kiện và thử lại.');
     } finally { setBusy(false); }
   }
 
@@ -434,22 +435,27 @@ export function StaffGroomingResolutionPage({ api }) {
     ? listState.items.filter(item => filteredScheduleGroomingCodes.has(item.code))
     : listState.items;
 
-  return <main className="day-off-review staff-grooming-resolution">
-    <header className="staff-grooming__topbar">
+  return <main className="workspace-page staff-grooming-resolution">
+    <header className="workspace-page-heading staff-grooming__topbar">
       <div className="staff-grooming__heading">
         <h1>Lịch tại cửa hàng</h1>
         <p className="staff-grooming__subtitle">
           Tiếp nhận, điều phối và bàn giao thú cưng cho tất cả dịch vụ thực hiện tại cửa hàng.
         </p>
       </div>
-      <div className="staff-grooming__topbar-actions">
-        {canCounterBooking && (
-          <Link to={counterBookingPath} className="staff-grooming__cta-link">
-            + Tạo lịch
+      {canCounterBooking && (
+        <div className="workspace-heading-actions">
+          <Link to={counterBookingPath} className="pwc-button pwc-button--primary staff-grooming__cta-link">
+            <Plus size={16} aria-hidden="true" />
+            Tạo lịch
           </Link>
-        )}
+        </div>
+      )}
+    </header>
+    {(supportsFacilitySchedule || supportsList) && (
+      <div className="staff-grooming__calendar-toolbar">
         {supportsFacilitySchedule && (
-          <div className="staff-grooming__view-toggle" role="group" aria-label="Chế độ xem lịch tại cửa hàng">
+          <div className="pwc-segmented staff-grooming__view-toggle" role="group" aria-label="Chế độ xem lịch tại cửa hàng">
             <button
               type="button"
               aria-pressed={viewMode === 'list'}
@@ -467,7 +473,6 @@ export function StaffGroomingResolutionPage({ api }) {
           </div>
         )}
         {(supportsList || supportsFacilitySchedule) && <div className="staff-grooming__date-toolbar" aria-label="Chọn ngày xem lịch tại cửa hàng">
-          <span className="staff-grooming__date-caption">Ngày</span>
           <div className="staff-grooming__date-controls">
             <button
               type="button"
@@ -508,7 +513,7 @@ export function StaffGroomingResolutionPage({ api }) {
           </div>
         </div>}
       </div>
-    </header>
+    )}
 
     {supportsFacilitySchedule && (
       <section className="staff-grooming__kpi-grid" aria-label="Tổng quan lịch tại cửa hàng">
@@ -775,20 +780,20 @@ export function StaffGroomingResolutionPage({ api }) {
         {listState.status === 'success' && <p className="staff-grooming__list-footer">
           {activeTab === 'unpaid'
             ? `${visibleGroomingItems.length} lịch còn tiền chưa thu`
-            : `${visibleGroomingItems.length} lịch grooming ngày ${formatVietnamDateShort(selectedDate)}${visitBasedFacilityItems.length ? ` · ${visitBasedFacilityItems.length} buổi tại cửa hàng` : ''}`}
+            : `${visibleGroomingItems.length} lịch tại cửa hàng ngày ${formatVietnamDateShort(selectedDate)}${visitBasedFacilityItems.length ? ` · ${visitBasedFacilityItems.length} buổi tại cửa hàng` : ''}`}
         </p>}
       </section>}
 
       <div className="staff-grooming__detail-col">
         {!supportsList && <form onSubmit={search} className="day-off-review__actions staff-grooming__fallback-search">
-          <label>Mã lịch grooming (GR-xxxx)
+          <label>Mã lịch tại cửa hàng (GR-xxxx)
             <input value={code} onChange={event => setCode(event.target.value)} required pattern="GR-[0-9]{4,}" disabled={busy} />
           </label>
           <div><button type="submit" disabled={busy}>Tìm lịch</button></div>
         </form>}
 
-        {searchStatus === 'loading' && <p role="status" className="staff-grooming__detail-empty">Đang tìm lịch grooming…</p>}
-        {searchStatus === 'empty' && <p role="status" className="staff-grooming__detail-empty">Không tìm thấy lịch grooming theo mã này.</p>}
+        {searchStatus === 'loading' && <p role="status" className="staff-grooming__detail-empty">Đang tìm lịch tại cửa hàng…</p>}
+        {searchStatus === 'empty' && <p role="status" className="staff-grooming__detail-empty">Không tìm thấy lịch tại cửa hàng theo mã này.</p>}
         {supportsList && !activeCode && !selectedRecord && listState.status === 'success' && (
           <section className="staff-grooming__detail-card staff-grooming__detail-empty">
             <p>Chọn một lịch ở danh sách bên trái hoặc tìm theo mã GR-xxxx để xem chi tiết.</p>

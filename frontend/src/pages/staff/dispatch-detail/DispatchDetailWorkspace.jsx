@@ -138,6 +138,7 @@ export function DispatchDetailWorkspace({
             {timeRange && <span>{timeRange}</span>}
           </div>
           <p className="ddw-summary-bar__details">
+            {active.bookingCode && <span>Booking: <strong>{active.bookingCode}</strong> · </span>}
             <span>Khách: <strong>{active.customerName ?? 'Khách hàng'}</strong></span>
             {petSummary && <span> · Thú cưng: <strong>{petSummary}</strong></span>}
             {placeSummary && <span> · {placeSummary}</span>}

@@ -5,6 +5,7 @@ import { financeSourceModels } from '../../models/finance-source.model.js';
 import { AppError } from '../../utils/app-error.js';
 import { vietnamDate } from '../../utils/vietnam-date.js';
 import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
+import { resolveAreaLabels } from '../service-area-labels.service.js';
 import { createUnitOfWork } from '../unit-of-work.service.js';
 import { isVisitReportReady, visitReportCheckoutAt } from '../care/visit-care-report.service.js';
 import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
@@ -185,6 +186,9 @@ export function createVisitTrackerService({ connection, clock = Date.now, travel
       profile = await col('sitterpublicprofiles').findOne({ userId: id, state: 'APPROVED' },
         { session, ...timeLimit, projection: { _id: 0, bio: 1, areas: 1, experience: 1 } });
       if (profile?.bio) {
+        if (Array.isArray(profile.areas)) {
+          profile.areas = await resolveAreaLabels(connection, profile.areas, session);
+        }
         const recent = await col('reviews').find({
           sitterId: { $in: [id, String(id)] }, state: 'PUBLISHED', direction: 'CUSTOMER_TO_SITTER',
           visibility: 'ROLE_SCOPED', rating: { $in: [1, 2, 3, 4, 5] }, createdAt: { $type: 'date', $lte: new Date(clock()) }

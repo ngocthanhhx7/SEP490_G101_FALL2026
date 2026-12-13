@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { createApiClient } from '../../services/api-client.js';
@@ -170,27 +171,28 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
   }
 
   return (
-    <section className="ai-models">
-      <header>
+    <section className="workspace-page ai-models">
+      <header className="workspace-page-heading">
         <div>
-          <h1>Phân tích & xếp hạng Pet Sitter</h1>
+          <h1>Phân tích &amp; xếp hạng Pet Sitter</h1>
           <p className="ai-models__muted">
             Quản trị công thức gợi ý 5 thành phần, theo dõi hiệu quả điều phối thực tế và mô phỏng chính sách trước khi phê duyệt.
           </p>
         </div>
         <Button variant="secondary" disabled={resource.status === 'loading'} onClick={resource.retry}>
-          Tải lại trạng thái
+          <RefreshCw size={16} aria-hidden="true" />
+          Tải lại
         </Button>
       </header>
 
-      <div role="tablist" aria-label="Phân hệ xếp hạng Pet Sitter" className="ai-models__tabs">
+      <div role="tablist" aria-label="Phân hệ xếp hạng Pet Sitter" className="pwc-nav-tabs ai-models__tabs">
         {TABS.map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={activeTab === id}
-            className={`ai-models__tab${activeTab === id ? ' is-active' : ''}`}
+            className={`pwc-nav-tab ai-models__tab${activeTab === id ? ' is-active' : ''}`}
             onClick={() => setActiveTab(id)}
           >
             {label}

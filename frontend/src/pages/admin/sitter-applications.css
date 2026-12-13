@@ -24,10 +24,11 @@
   --sa-app-notice-warn-ink: #705100;
   display: grid;
   gap: var(--pwc-space-6);
-  width: min(100%, var(--pwc-content-width));
-  margin: 0 auto;
-  padding: clamp(0.75rem, 2.2vw, 1.5rem) 0 var(--pwc-space-8);
-  color: var(--sa-app-ink-strong);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
 }
 
@@ -35,32 +36,23 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--pwc-space-4);
 }
 
 .sitter-app-admin > .sitter-app-admin__header h1 {
-  margin: 0;
-  color: var(--sa-app-ink-strong);
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .sitter-app-admin__header p {
-  margin: var(--pwc-space-2) 0 0;
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
-}
-
-.sitter-app-admin__header .pwc-button--secondary {
-  min-height: var(--pwc-target);
-  border-radius: 999px;
-  border: 1px solid var(--sa-app-card-border);
-  background: var(--pwc-surface);
-  color: var(--pwc-ink);
-  font-weight: 800;
+  margin: 0;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .sitter-app-admin__eyebrow {

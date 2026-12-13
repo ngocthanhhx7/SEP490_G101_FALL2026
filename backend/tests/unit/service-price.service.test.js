@@ -7,14 +7,15 @@ const valid = {
 };
 
 describe('service price input', () => {
-  test('accepts a nonnegative integer VND amount and canonical UTC effective time', () => {
+  test('accepts a positive integer VND amount and canonical UTC effective time', () => {
     expect(parsePriceVersionInput(valid)).toMatchObject({
       expectedVersion: 2, amountVnd: 125000, unitLabel: 'mỗi lượt',
       effectiveAt: new Date('2026-10-14T00:00:00.000Z'), reason: 'Giá đã được duyệt'
     });
+    expect(parsePriceVersionInput({ ...valid, amountVnd: 1 })).toMatchObject({ amountVnd: 1 });
   });
 
-  test.each([-1, 12.5, Number.MAX_SAFE_INTEGER + 1, '125000'])('rejects amount %p without rounding or coercion', amountVnd => {
+  test.each([0, -1, 12.5, Number.MAX_SAFE_INTEGER + 1, '125000'])('rejects amount %p without rounding or coercion', amountVnd => {
     expect(() => parsePriceVersionInput({ ...valid, amountVnd })).toThrow(expect.objectContaining({
       status: 422, code: 'VALIDATION_FAILED'
     }));

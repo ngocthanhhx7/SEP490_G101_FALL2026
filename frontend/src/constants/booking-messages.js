@@ -16,3 +16,5 @@ export const CARE_INSTRUCTIONS_PROFILE_CHANGED = 'Hồ sơ của bé đã thay �
 export const RESPONSIBILITY_POLICY_UNAVAILABLE = 'Chính sách trách nhiệm chưa được xuất bản. Bạn chưa thể xác nhận đặt lịch.';
 export const RESPONSIBILITY_POLICY_CHANGED = 'Chính sách trách nhiệm đã thay đổi. Vui lòng đọc và xác nhận lại.';
 export const BOOKING_PAYOS_UNAVAILABLE = 'Chưa thể mở trang thanh toán lúc này. Vui lòng thử lại sau vài phút.';
+export const PICKUP_DISTANCE_UNAVAILABLE_MESSAGE =
+  'Hiện chưa thể đưa đón. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.';

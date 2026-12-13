@@ -417,3 +417,43 @@ test('closeDetail cancels pending focus restoration when a row action menu opens
     cafSpy.mockRestore();
   }
 });
+
+test('shows status counts in the existing state selector and filters suspended sitters', async () => {
+  const suspendedSitter = {
+    ...userRecord,
+    id: '507f1f77bcf86cd799439022',
+    displayName: 'Nguyễn Sitter Tạm Ngưng',
+    roles: ['PET_SITTER'],
+    state: 'SUSPENDED'
+  };
+  const api = jest.fn(async path => {
+    if (path.includes('state=SUSPENDED')) {
+      return {
+        status: 200,
+        data: {
+          users: [suspendedSitter],
+          nextCursor: null,
+          counts: { all: 5, active: 3, locked: 1, suspended: 1 }
+        }
+      };
+    }
+    return {
+      status: 200,
+      data: {
+        users: [userRecord, suspendedSitter],
+        nextCursor: null,
+        counts: { all: 5, active: 3, locked: 1, suspended: 1 }
+      }
+    };
+  });
+  renderPage(api);
+  const stateSelect = await screen.findByLabelText('Trạng thái');
+  await waitFor(() => expect(within(stateSelect).getByRole('option', { name: 'Tạm ngưng (1)' })).toBeInTheDocument());
+  expect(within(stateSelect).getByRole('option', { name: 'Tất cả trạng thái (5)' })).toBeInTheDocument();
+  expect(within(stateSelect).getByRole('option', { name: 'Đang hoạt động (3)' })).toBeInTheDocument();
+  expect(within(stateSelect).getByRole('option', { name: 'Đã khóa (1)' })).toBeInTheDocument();
+
+  fireEvent.change(stateSelect, { target: { value: 'SUSPENDED' } });
+  await waitFor(() => expect(api).toHaveBeenCalledWith(expect.stringContaining('state=SUSPENDED'), expect.anything()));
+  expect(await screen.findByText('Nguyễn Sitter Tạm Ngưng')).toBeVisible();
+});

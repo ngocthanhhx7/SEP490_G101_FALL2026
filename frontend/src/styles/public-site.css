@@ -32,6 +32,16 @@
 .pwc-footer-column h2 { font: 700 18px/28px Nunito, sans-serif; margin: 0 0 8px; }
 .pwc-footer-column a { color: #5c3283 !important; text-decoration: none; font-size: 16px; line-height: 24px; }
 .pwc-footer-column a:hover { text-decoration: underline; }
+.pwc-footer-directory { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 24px 40px; padding-top: 28px; border-top: 1px solid rgb(92 50 131 / 20%); }
+.pwc-footer-directory h2 { font: 700 18px/28px Nunito, sans-serif; margin: 0 0 8px; }
+.pwc-footer-contact-details { flex: 0 1 260px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.pwc-footer-contact-details a { color: #5c3283 !important; text-decoration: none; font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+.pwc-footer-contact-details a:hover { text-decoration: underline; }
+.pwc-footer-branches { flex: 1 1 360px; min-width: 0; }
+.pwc-footer-branch-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px 24px; }
+.pwc-footer-branch-list li { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
+.pwc-footer-branch-list strong { font-weight: 700; color: #1c1b1b; }
+.pwc-footer-branch-list span { color: #524436; }
 .pwc-footer-bottom { grid-column: 1 / -1; border-top: 2px solid #ff9600; padding-top: 50px; display: flex; align-items: center; justify-content: space-between; gap: 24px; font: 500 14px/20px 'Plus Jakarta Sans', Nunito, sans-serif; }
 .pwc-footer-bottom p { margin: 0; }
 .pwc-home-design { background: #fcf9f8; overflow: clip; }
@@ -264,6 +274,11 @@
  .pwc-public-root .pwc-footer-identity p { margin-bottom: 24px; }
  .pwc-public-root .pwc-footer-column { gap: 4px; }
  .pwc-public-root .pwc-footer-column a { display: inline-flex; align-items: center; min-height: 44px; }
+ .pwc-footer-directory { padding-top: 20px; gap: 20px; }
+ .pwc-footer-contact-details { flex: 1 1 100%; gap: 4px; }
+ .pwc-footer-contact-details a { display: inline-flex; align-items: center; min-height: 44px; }
+ .pwc-footer-branches { flex: 1 1 100%; }
+ .pwc-footer-branch-list { grid-template-columns: 1fr; gap: 12px; }
  .pwc-footer-bottom { padding-top: 24px; font-size: 12px; }
 }
 

@@ -13,6 +13,11 @@ const labels = { ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', SALE_STAFF: 
   IN_PROGRESS: 'Đang chăm sóc', STAFF_CLOSED: 'Đã đóng', UNKNOWN: 'Chưa phân loại' };
 const palette = ['#7351ac', '#168978', '#d69b00', '#4581c4', '#bd527b', '#69717c'];
 const icons = [Users, CheckCircle2, Activity, CalendarDays, Scissors, Ban, UserX];
+const userIcons = [Users, CheckCircle2, UserX, Ban, CalendarDays];
+function formatAnalyticsDate(isoDate) {
+  const match = typeof isoDate === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
+}
 
 function AnalyticsChart({ type, data, label }) {
   const canvas = useRef(null);
@@ -39,20 +44,25 @@ export function WorkspaceAnalytics({ kind, request }) {
     datasets: [{ data: (data?.distribution ?? []).map(row => row.value), backgroundColor: palette, borderWidth: 3, borderColor: '#fff' }] }), [data]);
   const total = data?.distribution?.reduce((n, row) => n + row.value, 0) ?? 0;
   return <section className="workspace-analytics" aria-label="Phân tích tổng quan">
-    <div className="workspace-analytics-toolbar"><span>{data ? `${data.from} – ${data.to}` : 'Phân tích theo kỳ'}</span>
-      <div className="workspace-period" role="group" aria-label="Khoảng thời gian phân tích">{[7, 30, 90].map(value =>
+    <div className="workspace-analytics-toolbar"><span>{data ? `Thống kê từ ${formatAnalyticsDate(data.from)} – ${formatAnalyticsDate(data.to)}` : 'Thống kê theo kỳ'}</span>
+      <div className="workspace-period" role="group" aria-label="Khoảng thời gian thống kê">{[7, 30, 90].map(value =>
         <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}>{value} ngày</button>)}</div></div>
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải phân tích" />}
     {['error', 'forbidden', 'pending'].includes(resource.status) && <Notice state={resource.status} title="Chưa tải được số liệu phân tích"
       action={<Button variant="secondary" onClick={resource.retry}>Thử lại</Button>} />}
     {data && resource.status === 'success' && <>
-      <dl className="workspace-metrics">{data.metrics.map((metric, i) => { const Icon = icons[i % icons.length]; return <div key={metric.label}>
+      <dl className="workspace-metrics">{data.metrics.map((metric, i) => {
+        const iconSet = kind === 'users' ? userIcons : icons;
+        const Icon = kind === 'users' && metric.label === 'Đăng ký trong kỳ'
+          ? CalendarDays
+          : iconSet[i % iconSet.length];
+        return <div key={metric.label}>
         <span className={'workspace-metric-icon workspace-metric-icon--' + i}><Icon size={21} aria-hidden="true" /></span>
         <div><dt>{metric.label}</dt><dd>{metric.value.toLocaleString('vi-VN')}</dd></div></div>; })}</dl>
       <div className="workspace-analysis-grid">
         <section className="workspace-analysis"><h2>{data.trendLabel}</h2><AnalyticsChart type="bar" data={trend} label={data.trendLabel} />
           <details className="workspace-data-details"><summary>Xem số liệu theo ngày</summary><table><thead><tr><th>Ngày</th><th>Số lượng</th></tr></thead>
-            <tbody>{data.trend.map(row => <tr key={row.date}><td>{row.date}</td><td>{row.value}</td></tr>)}</tbody></table></details></section>
+            <tbody>{data.trend.map(row => <tr key={row.date}><td>{formatAnalyticsDate(row.date)}</td><td>{row.value}</td></tr>)}</tbody></table></details></section>
         <section className="workspace-analysis"><h2>{kind === 'users' ? 'Phân bố vai trò' : kind === 'services' ? 'Lượt chăm sóc theo dịch vụ' : 'Trạng thái buổi chăm sóc'}</h2>
           {total ? <AnalyticsChart type="doughnut" data={distribution} label="Phân bố số lượng" /> : <p className="workspace-chart-empty">Chưa có dữ liệu trong kỳ</p>}
           <ul className="workspace-legend">{data.distribution.map((row, i) => <li key={row.key}><span style={{ backgroundColor: palette[i % palette.length] }} />

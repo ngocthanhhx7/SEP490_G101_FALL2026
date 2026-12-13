@@ -1,52 +1,25 @@
 .staff-bookings {
   display: grid;
-  gap: 1rem;
+  gap: 1.25rem;
   max-width: 100%;
 }
 
-.staff-bookings__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
 .staff-bookings__header h1 {
-  margin: 0;
-  font-size: 1.5rem;
+  margin: 0 0 4px;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .staff-bookings__header p {
-  margin: 0.25rem 0 0;
-  color: var(--pwc-text-muted, #5c6370);
-}
-
-.staff-bookings__header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
+  margin: 0;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .staff-bookings__cta-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0.5rem 0.95rem;
-  border-radius: 10px;
-  background: #4c2a85;
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 0.92rem;
   text-decoration: none;
-}
-
-.staff-bookings__cta-link:hover,
-.staff-bookings__cta-link:focus-visible {
-  background: #3d1f6d;
-  color: #ffffff;
 }
 
 .staff-bookings__filters {

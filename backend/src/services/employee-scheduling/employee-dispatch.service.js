@@ -1,5 +1,6 @@
 import { readVerifiedBookingReceipt } from '../settlements/verified-booking-receipts.js';
 import { createDispatchWorkspaceService } from './dispatch-workspace.service.js';
+import { displayBookingCode } from '../../utils/booking-code.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-withdrawal.service.js';
 import { handoverPending, urgentReplacement } from '../care/visit-handover-policy.service.js';
@@ -825,6 +826,10 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       const now = clock();
       return { ...withdrawalQueue, today, queueHasMore: rows.length>50, workAreas: await (repository.getCoverageAreas?.() ?? Promise.resolve(repository.coverageAreas)), items: rows.slice(0,50).map(row => ({ id: String(row._id), bookingId: String(row.bookingId), customerName:name(row.customerId), requestedSitterName:name(directedSitter(row)), version: row.version, startAt: row.startAt,
         endAt: row.endAt, ...dispatchVisitPresentation(row), areaCode: row.areaCode,
+        ...(visitId && {
+          bookingCode: displayBookingCode(row.booking),
+          serviceAddress: typeof row.snapshots.serviceAddress === 'string' ? row.snapshots.serviceAddress : null
+        }),
         reviewCode: +row.startAt <= now ? 'SHIFT_START_REACHED' : row.pendingOffer ? undefined : row.dispatchReview?.code,
         dispatchState: row.pendingOffer ? 'AWAITING_RESPONSE'
           : row.dispatchReview || row.startAt - now <= NEAR_VISIT_MS ? 'NEEDS_STAFF' : 'SYSTEM_SEARCHING',
@@ -1028,7 +1033,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       ...(actionable ? [{ $match: { pendingInvitationCount: 0, $or: [
         { 'dispatchReview.retryAt': { $exists: false } }, { 'dispatchReview.retryAt': { $lte: new Date(clock()) } }
       ] } }] : []),
-      { $limit: limit }, { $unset: ['booking', 'dispatchRanking'] }
+      { $limit: limit },
+      ...(visitId ? [{ $set: { booking: { _id: '$booking._id', bookingCode: '$booking.bookingCode', code: '$booking.code' } } }] : []),
+      { $unset: visitId ? ['dispatchRanking'] : ['booking', 'dispatchRanking'] }
     ], { maxTimeMS: 5000 }).toArray();
   }
   return service;

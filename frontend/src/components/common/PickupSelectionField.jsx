@@ -1,7 +1,8 @@
+import { PICKUP_DISTANCE_UNAVAILABLE_MESSAGE } from '../../constants/booking-messages.js';
 import { usePickupSelection } from '../../hooks/usePickupSelection.js';
 import { formatVnd } from '../../utils/product-format.js';
 
-export const PICKUP_UNAVAILABLE = 'Hiện chưa tính được khoảng cách nên chưa đón được. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.';
+export const PICKUP_UNAVAILABLE = PICKUP_DISTANCE_UNAVAILABLE_MESSAGE;
 export const pickupReady = value => !value || value.status === 'ready';
 export const pickupInput = value => value?.status === 'ready' ? {
   addressId: value.addressId, policyVersion: value.quote.policyVersion, expectedFeeVnd: value.quote.feeVnd

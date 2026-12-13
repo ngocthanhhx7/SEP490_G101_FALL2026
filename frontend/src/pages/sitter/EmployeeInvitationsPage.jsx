@@ -36,6 +36,16 @@ const time = value => new Date(value).toLocaleString('vi-VN', {
   hour: '2-digit',
   minute: '2-digit'
 });
+const ACCEPT_OFFER_UNAVAILABLE_CODES = new Set([
+  'VISIT_ALREADY_ASSIGNED',
+  'OFFER_EXPIRED',
+  'OFFER_NOT_PENDING',
+  'OFFER_REVOKED',
+  'SLOT_UNAVAILABLE',
+  'CONFIRMED_VISIT_CONFLICT',
+  'TRAVEL_TIME_CONFLICT'
+]);
+
 const states = {
   PENDING: 'Chờ phản hồi',
   ACCEPTED: 'Đã nhận',
@@ -44,7 +54,7 @@ const states = {
   REVOKED: 'Đã thu hồi',
   ASSIGNED: 'Đã nhận ca',
   IN_PROGRESS: 'Đang chăm sóc',
-  COMPLETED: 'Đã hoàn thành',
+  COMPLETED: 'Đã xong',
   CANCELLED: 'Đã hủy'
 };
 const title = row => `${row.serviceName || 'Ca chăm sóc'}${row.pets?.length ? ' cho ' + row.pets.map(pet => pet.name).filter(Boolean).join(', ') : ''}`;
@@ -144,6 +154,11 @@ export function EmployeeInvitationsPage({
     assignments.retry();
     if (historyOpen) history.retry();
     if (initialOfferId) linkedOffer.retry();
+  }, {
+    errorMessages: { VISIT_ALREADY_ASSIGNED: VISIT_OFFER_MESSAGES.MSG24 },
+    formatError: (error, context) => (context?.action === 'accept' && ACCEPT_OFFER_UNAVAILABLE_CODES.has(error?.code)
+      ? VISIT_OFFER_MESSAGES.MSG24
+      : null)
   });
   const locked = command.busy || command.pending;
   const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
@@ -156,7 +171,7 @@ export function EmployeeInvitationsPage({
       }
       return result;
     } catch (error) {
-      if (error.code === 'VISIT_ALREADY_ASSIGNED') resource.retry();
+      if (ACCEPT_OFFER_UNAVAILABLE_CODES.has(error.code)) resource.retry();
       throw error;
     }
   }
@@ -186,7 +201,10 @@ export function EmployeeInvitationsPage({
     command.execute(key => api.respond(row.id, 'declines', row.version, key, payload));
   }
   function withdrawalSaved(result) {
-    setWithdrawalResult(result.mode === 'EARLY' && !result.reviewRequired ? VISIT_WITHDRAWAL_MESSAGES.MSG57(result.startAt) : VISIT_WITHDRAWAL_MESSAGES.MSG56);
+    const startAt = result.startAt ?? assignments.data?.items?.find(item => item.id === withdrawalVisit)?.startAt;
+    setWithdrawalResult(result.mode === 'EARLY' && !result.reviewRequired
+      ? VISIT_WITHDRAWAL_MESSAGES.MSG57(startAt)
+      : VISIT_WITHDRAWAL_MESSAGES.MSG56(startAt));
     setWithdrawalVisit(null);
     resource.retry();
     assignments.retry();
@@ -232,7 +250,7 @@ export function EmployeeInvitationsPage({
       </form>;
     }
     return <div className="sitter-offer-actions">
-      <Button className="sitter-offer-actions__accept" disabled={locked} onClick={() => command.execute(key => acceptOffer(row, key))}>
+      <Button className="sitter-offer-actions__accept" disabled={locked} onClick={() => command.execute(key => acceptOffer(row, key), { action: 'accept' })}>
         <Check size={18} aria-hidden="true" />Nhận việc
       </Button>
       <Button variant="secondary" className="sitter-offer-actions__decline" disabled={locked}
