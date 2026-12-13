@@ -1,6 +1,7 @@
 import { beforeAll } from '@jest/globals';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { EmployeeInvitationsPage } from '../../src/pages/sitter/EmployeeInvitationsPage.jsx';
+import { SitterVisitCard } from '../../src/pages/sitter/SitterVisitCard.jsx';
 import { EmployeeDispatchPage } from '../../src/pages/staff/EmployeeDispatchPage.jsx';
 import { createEmployeeSchedulingApi } from '../../src/services/employee-scheduling-api.js';
 import { MemoryRouter } from 'react-router-dom';
@@ -402,4 +403,60 @@ test('confirmed proposal with past expiresAt does not show MSG182', async () => 
   render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
   expect(await screen.findByText('Đã gửi lời mời nhận ca')).toBeVisible();
   expect(screen.queryByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).not.toBeInTheDocument();
+});
+
+test.each(['OFFER_EXPIRED', 'OFFER_NOT_PENDING', 'OFFER_REVOKED', 'SLOT_UNAVAILABLE', 'TRAVEL_TIME_CONFLICT'])
+('IT-MAS-04 MSG24: accepting an unavailable offer (%s) shows MSG24 and refreshes offers', async code => {
+  const api = fixture();
+  api.respond.mockRejectedValueOnce({ status: 409, code });
+  render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Nhận việc' }));
+  expect(await screen.findByText('Buổi này không còn dành cho bạn: đã có người nhận, lời mời đã hết hạn hoặc bạn đã có buổi khác vào giờ này.')).toBeInTheDocument();
+  await waitFor(() => expect(api.offers.mock.calls.length).toBeGreaterThan(1));
+});
+
+test('IT-MAS-04: declining an expired offer keeps OFFER_EXPIRED wording instead of accept MSG24', async () => {
+  const api = fixture();
+  api.respond.mockRejectedValueOnce({ status: 409, code: 'OFFER_EXPIRED' });
+  render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
+  fireEvent.change(screen.getByLabelText(/Lý do/), { target: { value: 'SCHEDULE_CONFLICT' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi từ chối' }));
+  expect(await screen.findByText('Lời mời đã hết hạn.')).toBeInTheDocument();
+});
+
+test('IT-FE14-UC43-01: completed visits show Đã xong in SitterVisitCard and EmployeeInvitationsPage', async () => {
+  const api = fixture();
+  api.assignments.mockResolvedValue({
+    data: {
+      items: [{
+        id: 'completed-visit',
+        state: 'COMPLETED',
+        version: 4,
+        serviceName: 'Chăm sóc tại nhà',
+        startAt: '2026-12-13T02:00:00Z',
+        endAt: '2026-12-13T03:00:00Z',
+        areaCode: 'DISTRICT_HAI_BA_TRUNG',
+        areaLabel: 'Khu vực Hai Bà Trưng',
+        pets: [{ name: 'Milo' }]
+      }]
+    }
+  });
+  const { unmount } = render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Chăm sóc tại nhà cho Milo')).toBeVisible();
+  expect(screen.getAllByText('Đã xong').length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText('Đã hoàn thành')).not.toBeInTheDocument();
+  unmount();
+
+  render(<MemoryRouter><SitterVisitCard visit={{
+    id: 'completed-visit',
+    state: 'COMPLETED',
+    serviceName: 'Chăm sóc tại nhà',
+    startsAt: '2026-12-13T02:00:00Z',
+    endsAt: '2026-12-13T03:00:00Z',
+    location: 'HOME',
+    petNames: ['Milo']
+  }} back="/sitter/schedule" /></MemoryRouter>);
+  expect(screen.getByText('Đã xong')).toBeVisible();
+  expect(screen.queryByText('Đã hoàn thành')).not.toBeInTheDocument();
 });
