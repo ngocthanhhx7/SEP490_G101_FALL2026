@@ -579,10 +579,17 @@ export function StaffGroomingHandBackPanel({
     : (summary.refunds ?? []).filter(item => item.sourceType === 'PAYOS_LATE_PAYMENT');
   const showCancelledReturn = Boolean(activePaymentCancelled && summary.activeVietQr?.state !== 'FAILED');
   const activeVietQrError = vietQrError || (showCancelledReturn ? MSG32 : '');
+  const showActiveVietQrBox = Boolean(
+    !showCancelledReturn && summary.activeVietQr && summary.activeVietQr.state !== 'CANCELLED'
+  );
+  const canCreateNewVietQr = !activeVietQrError && (
+    !showActiveVietQrBox
+    || (summary.activeVietQr?.state === 'PAID' && payable.remainingDueVnd > 0)
+  );
   const showingPaidQrInBox = Boolean(
     (summary.canTakePayment || summary.canTakeTipOnly)
     && method === 'VIETQR'
-    && !showCancelledReturn
+    && showActiveVietQrBox
     && summary.activeVietQr?.state === 'PAID'
   );
 
@@ -765,25 +772,25 @@ export function StaffGroomingHandBackPanel({
           </div>
         </div>}
 
-        {!showCancelledReturn && summary.activeVietQr && summary.activeVietQr.state !== 'CANCELLED'
-          ? <GroomingVietQrBox
-            intent={summary.activeVietQr}
-            expectedBillAmountVnd={billAmountVnd}
-            expectedTipVnd={tipVnd}
-            paymentDisabled={!validPayment}
-            busy={busy}
-            now={now}
-            cancelling={cancellingQr}
-            isDebtPayment={isDebtPayment}
-            onCancel={handleCancelVietQr}
-            onRetry={handleCreateVietQr}
-            onRefresh={() => refreshSummary({ preserveInputs: true })}
-            onSwitchCash={switchToCash}
-          />
-          : !activeVietQrError && <button type="button" className="staff-grooming__primary-btn" disabled={busy || !validPayment} onClick={handleCreateVietQr}>
-            Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)}
-            {tipVnd > 0 ? `, gồm tip ${formatStaffVnd(tipVnd)}` : ''})
-          </button>}
+        {showActiveVietQrBox && <GroomingVietQrBox
+          intent={summary.activeVietQr}
+          expectedBillAmountVnd={billAmountVnd}
+          expectedTipVnd={tipVnd}
+          paymentDisabled={!validPayment}
+          busy={busy}
+          now={now}
+          cancelling={cancellingQr}
+          isDebtPayment={isDebtPayment}
+          onCancel={handleCancelVietQr}
+          onRetry={handleCreateVietQr}
+          onRefresh={() => refreshSummary({ preserveInputs: true })}
+          onSwitchCash={switchToCash}
+        />}
+
+        {canCreateNewVietQr && <button type="button" className="staff-grooming__primary-btn" disabled={busy || !validPayment} onClick={handleCreateVietQr}>
+          Tạo mã VietQR ({formatStaffVnd(totalCollectWithTipVnd)}
+          {tipVnd > 0 ? `, gồm tip ${formatStaffVnd(tipVnd)}` : ''})
+        </button>}
       </div>}
     </div>}
 

@@ -82,7 +82,7 @@ describe('IncidentReportPage (ST-CAS-01, UC-47)', () => {
         evidenceRefs: []
       })
     );
-    expect(await screen.findByText('Đã gửi báo cáo. Nhân viên đã được thông báo.')).toBeInTheDocument();
+    expect(await screen.findByText('Đã gửi báo cáo. Nhân viên sẽ liên hệ với bạn.')).toBeInTheDocument();
   });
 
   test('uploads selected photo via private image API and includes mediaId in report', async () => {
@@ -119,7 +119,7 @@ describe('IncidentReportPage (ST-CAS-01, UC-47)', () => {
         evidenceRefs: [mediaId]
       })
     );
-    expect(await screen.findByText('Đã gửi báo cáo. Nhân viên đã được thông báo.')).toBeInTheDocument();
+    expect(await screen.findByText('Đã gửi báo cáo. Nhân viên sẽ liên hệ với bạn.')).toBeInTheDocument();
   });
 
   test('lets the reporter remove a failed optional photo without uploading successful photos again', async () => {

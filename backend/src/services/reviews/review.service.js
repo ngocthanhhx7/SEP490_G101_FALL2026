@@ -398,7 +398,9 @@ export function createReviewService({
     }
     active(actor, clock);
     const result = safeReview(record);
-    if (!result) fail(404, 'RESOURCE_NOT_FOUND', 'Review not found');
+    if (!result || (result.state === 'WITHHELD' && !hasRole(actor.roles, 'ADMIN'))) {
+      fail(404, 'RESOURCE_NOT_FOUND', 'Review not found');
+    }
     if (hasRole(actor.roles, 'STAFF') || hasRole(actor.roles, 'ADMIN')) return result;
     if (
       hasRole(actor.roles, 'CUSTOMER') &&
@@ -445,6 +447,9 @@ export function createReviewService({
       fail(503, 'REVIEW_UNAVAILABLE', 'Operations review list is not configured');
     }
     const parsed = parseAdminReviewListQuery(query);
+    if (parsed.state === 'WITHHELD' && !hasRole(actor.roles, 'ADMIN')) {
+      fail(403, 'FORBIDDEN', 'Admin access is required');
+    }
     return repository.listForOperations({ actor, ...parsed });
   }
 
@@ -462,6 +467,7 @@ export function createReviewService({
     const { days } = parseQualityOverviewQuery(query);
     return repository.qualityOverview({
       days,
+      includeHidden: isAdmin,
       includeProducts: isAdmin || isSaleStaff,
       includeSitters: isAdmin || isStaff
     });

@@ -144,7 +144,7 @@ export function EmployeeInvitationsPage({
     assignments.retry();
     if (historyOpen) history.retry();
     if (initialOfferId) linkedOffer.retry();
-  });
+  }, { errorMessages: { VISIT_ALREADY_ASSIGNED: VISIT_OFFER_MESSAGES.MSG24 } });
   const locked = command.busy || command.pending;
   const commandMessage = toastMessage !== null && command.message === 'Đã xác nhận.' ? null : command.message;
   async function acceptOffer(row, key) {

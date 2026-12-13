@@ -4,7 +4,8 @@ import { Button, Dialog, Notice } from '../../components/ui/index.js';
 import { PriceBreakdown } from '../../components/common/PriceBreakdown.jsx';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 import {
-  GROOMING_DEBT_BLOCKS_BOOKING, RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE
+  GROOMING_DEBT_BLOCKS_BOOKING, PICKUP_DISTANCE_UNAVAILABLE_MESSAGE,
+  RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE
 } from '../../constants/booking-messages.js';
 import { COMMON_MESSAGES } from '../../constants/common-messages.js';
 import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
@@ -42,7 +43,7 @@ function pickupDistanceExceededReason(distanceKm, maxKm) {
   }
   return 'Địa chỉ ngoài phạm vi đón.';
 }
-const distanceUnavailable = { reason: 'Chưa tính được khoảng cách', retryAddress: true };
+const distanceUnavailable = { reason: PICKUP_DISTANCE_UNAVAILABLE_MESSAGE, retryAddress: true };
 const distanceExceeded = { reason: 'Địa chỉ ngoài phạm vi đón.', retryAddress: false };
 
 function pickupFailureForError(error) {

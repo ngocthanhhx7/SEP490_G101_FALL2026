@@ -34,6 +34,12 @@ a fail-closed compatibility shim for historical callers and rejects every
 write without accessing a repository or policy. Historical records are not
 deleted or reclassified; only published Customer-to-Sitter ratings count.
 
+Only Admin can read WITHHELD reviews. Staff can list SUBMITTED and PUBLISHED
+reviews and receives 403 for an explicit WITHHELD filter. Customers read their
+own visible submissions, including SHOWN products. Sitters read visible reviews
+addressed to them. Inaccessible review IDs return 404. Hidden submissions still
+block duplicates and never reopen a rating opportunity.
+
 The domain repository remains injected. The Customer Mongo adapter above supplies
 Visit/Review/replay/audit/outbox using existing collections. Isolated
 Mongo tests do not establish actual Customer satisfaction collected on production.

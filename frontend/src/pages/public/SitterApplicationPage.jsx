@@ -96,7 +96,7 @@ function errorMessage(error) {
       : 'Bạn đã gửi quá nhiều hồ sơ. Vui lòng thử lại sau.';
   }
   if (error?.code === 'APPLICATION_SUBMISSION_UNAVAILABLE' || error?.code === 'CONTACT_UNAVAILABLE') {
-    return 'Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu đã nộp, hãy tra cứu bằng mã hồ sơ và OTP hoặc liên hệ PawWorld.';
+    return 'Chưa thể tiếp nhận hồ sơ với thông tin này. Nếu bạn đã nộp hồ sơ, vui lòng chờ Paw World gọi điện hoặc liên hệ Paw World.';
   }
   if (error?.code === 'UNAUTHENTICATED' || error?.code === 'CSRF_UNAVAILABLE') return 'Phiên đăng nhập cần được xác nhận lại. Vui lòng đăng nhập rồi mở lại hồ sơ.';
   if (error?.code === 'MEDIA_QUOTA_EXCEEDED') return 'Tài khoản đã đạt giới hạn lưu trữ 20 ảnh. Vui lòng liên hệ PawWorld để được hỗ trợ.';
@@ -548,6 +548,7 @@ export function SitterApplicationPage({
         </>}
         <div className="sitter-application__tracking">
           <span>Mã hồ sơ của bạn</span><strong>{receipt.applicationCode}</strong>
+          {receipt.state === 'PENDING' && <span>Trạng thái: Chờ duyệt</span>}
           <small>Lưu mã này để tra cứu hồ sơ và xác minh bằng mã OTP gửi tới email đã nộp.</small>
         </div>
         <Link className="registration-submit" to="/sitter/application-status">Theo dõi hồ sơ →</Link>

@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import { Button, Notice, Select } from '../ui/index.js';
+import { PICKUP_DISTANCE_UNAVAILABLE_MESSAGE } from '../../constants/booking-messages.js';
 import { usePickupSelection } from '../../hooks/usePickupSelection.js';
 import { formatVnd } from '../../utils/product-format.js';
 import { GroomingChip } from './GroomingChip.jsx';
 
 function pickupBlockMessage(block, quote) {
-  if (block === 'map' || block === 'error') return 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
+  if (block === 'map' || block === 'error') return PICKUP_DISTANCE_UNAVAILABLE_MESSAGE;
   if (!Number.isFinite(quote?.distanceKm) || !Number.isFinite(quote.maxKm)) return 'Địa chỉ ngoài phạm vi đón.';
   const km = value => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
   return `Địa chỉ này cách cửa hàng ${km(quote.distanceKm)} km, quá ${km(quote.maxKm)} km. Vui lòng mang thú cưng đến cửa hàng.`;

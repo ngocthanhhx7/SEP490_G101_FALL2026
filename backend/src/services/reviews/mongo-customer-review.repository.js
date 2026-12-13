@@ -14,6 +14,7 @@ import { createUnitOfWork } from '../unit-of-work.service.js';
 import { bookingEndedAt, isRatingTerminalVisit, ratingCompletionAt, RATING_WINDOW_MS } from './booking-rating-window.js';
 import { fail, id, digest } from '../../validators/pet-care.validator.js';
 
+const VISIBLE_STATES = ['SUBMITTED', 'PUBLISHED'];
 const VIETNAM_OFFSET_MS = 7 * 3_600_000;
 const REVIEW_BATCH_SIZE = 100;
 const emptyDistribution = () => ({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
@@ -226,7 +227,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       return result ? [...result.bySitter.values()] : [];
     },
     async getReview({ actor, reviewId }) {
-      const row = await Review.findById(reviewId).select('+comment').lean();
+      const row = await Review.findOne({ _id: reviewId, direction: 'CUSTOMER_TO_SITTER' }).select('+comment').lean();
       if (!row) return null;
       const staff = actor.roles.some(role => ['STAFF', 'ADMIN'].includes(role));
       const isCustomerOwner = actor.roles.includes('CUSTOMER') && String(row.customerId) === String(actor.userId);
@@ -245,9 +246,9 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       const customerOid = oid(customerId);
       const { ProductRating, ProductOrder } = productSalesModels(connection);
       const [sitterReviews, productRatings, orders, bookings] = await Promise.all([
-        Review.find({ customerId: String(customerId), direction: 'CUSTOMER_TO_SITTER' })
+        Review.find({ customerId: String(customerId), direction: 'CUSTOMER_TO_SITTER', state: { $in: VISIBLE_STATES } })
           .select('+comment').sort({ createdAt: -1, _id: -1 }).limit(101).lean(),
-        ProductRating.find({ customerId: customerOid })
+        ProductRating.find({ customerId: customerOid, status: 'SHOWN' })
           .sort({ submittedAt: -1, _id: -1 }).limit(101).lean(),
         ProductOrder.find({
           customerId: customerOid,
@@ -281,7 +282,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
           subtitle: `Đơn online ${doc.orderCode} · ${doc.productCode}`,
           rating: doc.rating,
           comment: doc.comment ?? '',
-          status: doc.status === 'HIDDEN' ? 'HIDDEN' : 'PUBLISHED',
+          status: 'PUBLISHED',
           submittedAt: doc.submittedAt,
           actionUrl: `/customer/product-orders/${doc.orderId}`
         })),
@@ -298,7 +299,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
           rating: doc.rating,
           comment: doc.comment,
           tags: doc.tags,
-          status: doc.state === 'WITHHELD' ? 'HIDDEN' : 'PUBLISHED',
+          status: 'PUBLISHED',
           submittedAt: doc.createdAt,
           actionUrl: doc.bookingId ? `/account/bookings/${doc.bookingId}` : '/account/bookings'
         }))
@@ -392,9 +393,9 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       id(sitterId);
       const sitterOid = oid(sitterId);
       const result = await reviewPage({
-        filter: { sitterId: String(sitterId), direction: 'CUSTOMER_TO_SITTER' },
+        filter: { sitterId: String(sitterId), direction: 'CUSTOMER_TO_SITTER', state: { $in: VISIBLE_STATES } },
         options: { includeFullCustomer: false },
-        matches: row => !row.counterProfileHidden && row.state !== 'WITHHELD',
+        matches: row => !row.counterProfileHidden,
         inPage: row => !rating || row.rating === rating,
         page,
         limit
@@ -455,6 +456,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       const filter = { direction: 'CUSTOMER_TO_SITTER' };
       if (rating !== undefined) filter.rating = rating;
       if (state) filter.state = state;
+      else if (!includeFullCustomer) filter.state = { $in: VISIBLE_STATES };
       if (sitterId) filter.sitterId = sitterId;
       if (from || to) {
         filter.createdAt = {
@@ -474,7 +476,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       });
     },
 
-    async qualityOverview({ days = 30, includeProducts = true, includeSitters = true }) {
+    async qualityOverview({ days = 30, includeHidden = false, includeProducts = true, includeSitters = true }) {
       const nowMs = clock();
       const since = days ? new Date(nowMs - days * 86_400_000) : null;
       const { ProductRating, ProductOrder } = productSalesModels(connection);
@@ -483,8 +485,9 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       const responseRate = (submitted, eligible) => eligible ? Math.round((submitted / eligible) * 1000) / 10 : null;
       let product = null;
       if (includeProducts) {
+        const visibility = includeHidden ? {} : { status: 'SHOWN' };
         const [summary, [cohort]] = await Promise.all([
-          summarizeRows(ProductRating.find({ submittedAt: range }).select('rating status submittedAt')
+          summarizeRows(ProductRating.find({ ...visibility, submittedAt: range }).select('rating status submittedAt')
             .maxTimeMS(5000).lean().cursor(), 'submittedAt'),
           ProductOrder.aggregate([
             { $match: {
@@ -499,7 +502,7 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
               foreignField: 'orderId',
               let: { products: '$productIds' },
               pipeline: [
-                { $match: { submittedAt: { $lte: range.$lte }, $expr: { $in: ['$productId', '$$products'] } } },
+                { $match: { ...visibility, submittedAt: { $lte: range.$lte }, $expr: { $in: ['$productId', '$$products'] } } },
                 { $group: { _id: '$productId' } },
                 { $count: 'count' }
               ],
@@ -528,7 +531,10 @@ export function createMongoCustomerReviewRepository({ connection, clock = Date.n
       if (includeSitters) {
         // Each booking can have more than one rateable sitter. Ended bookings alone cannot define a review response rate.
         const [summary, endedBookingCount] = await Promise.all([
-          summarizeRows(Review.find({ direction: 'CUSTOMER_TO_SITTER', createdAt: range })
+          summarizeRows(Review.find({
+            direction: 'CUSTOMER_TO_SITTER', createdAt: range,
+            ...(includeHidden ? {} : { state: { $in: VISIBLE_STATES } })
+          })
             .select('rating state createdAt').maxTimeMS(5000).lean().cursor()),
           connection.collection('bookings').countDocuments({
             counterProfileHidden: { $ne: true },

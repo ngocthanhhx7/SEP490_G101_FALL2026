@@ -28,7 +28,7 @@ import { PET_CARE_LABELS } from '../../utils/customer-pet-profile.js';
 import {
   ADDRESS_NOT_SERVED, BOOKING_VISIT_LIMIT, BOOKING_VISIT_LIMIT_MESSAGE, BOOKING_VISITS_OVERLAP,
   CARE_INSTRUCTIONS_CONSENT_REQUIRED, CARE_INSTRUCTIONS_PROFILE_CHANGED,
-  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW,
+  GROOMING_DEBT_BLOCKS_BOOKING, PET_ALREADY_BOOKED, PET_PRICE_REVIEW, PICKUP_DISTANCE_UNAVAILABLE_MESSAGE,
   RESPONSIBILITY_POLICY_CHANGED, RESPONSIBILITY_POLICY_UNAVAILABLE, STAFF_PROPOSES_REPLACEMENT
 } from '../../constants/booking-messages.js';
 import { CareInstructionsEditor } from '../../components/care/CareInstructionsEditor.jsx';
@@ -82,7 +82,7 @@ function errorText(error, petName = 'bé') {
     CHECKOUT_ADDRESS_UNAVAILABLE: 'Địa chỉ đã chọn không còn khả dụng. Vui lòng chọn lại hoặc cập nhật địa chỉ.',
     PICKUP_QUOTE_CHANGED: 'Phí đón trả vừa thay đổi. Vui lòng chọn lại địa chỉ đón để lấy phí mới.',
     PICKUP_DISTANCE_EXCEEDED: 'Địa chỉ đón vượt quá khoảng cách cho phép. Bạn có thể tự mang thú cưng đến cửa hàng.',
-    PICKUP_DISTANCE_UNAVAILABLE: 'Chưa xác định được khoảng cách đón trả. Vui lòng thử lại hoặc tự mang thú cưng đến cửa hàng.',
+    PICKUP_DISTANCE_UNAVAILABLE: PICKUP_DISTANCE_UNAVAILABLE_MESSAGE,
     ADDRESS_CONFIRMATION_REQUIRED: 'Vui lòng chọn lại địa chỉ đón đã xác nhận.',
     QUOTE_ALREADY_USED: 'Báo giá này đã được dùng để đặt dịch vụ.',
     SITTER_NOT_ELIGIBLE: 'Người chăm sóc này không còn khả dụng. Vui lòng chọn lại hoặc để Paw World sắp xếp.',
