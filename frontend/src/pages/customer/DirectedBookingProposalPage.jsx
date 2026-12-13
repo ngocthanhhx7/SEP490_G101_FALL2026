@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -26,6 +26,7 @@ function idempotencyKey(seed) {
 }
 
 const MSG182 = 'Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.';
+const MAX_TIMEOUT_MS = 2147483647;
 
 function actionMessage(error) {
   if (error?.code === 'PROPOSAL_EXPIRED') return MSG182;
@@ -54,6 +55,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
   const operationRef = useRef(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [commandState, setCommandState] = useState({ status: 'idle' });
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const load = useCallback(({ signal }) => {
     if (suppliedProposal) return Promise.resolve({ data: suppliedProposal, status: 200 });
     if (typeof api?.getProposal !== 'function') return Promise.resolve({ pending: true, data: null });
@@ -66,12 +68,27 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
   const slots = proposal?.slots || [];
   const pets = proposal?.petSnapshots || petSnapshots || booking?.petSnapshots || [];
   const expiresAtMs = proposal?.expiresAt ? Date.parse(proposal.expiresAt) : NaN;
+  const isPendingConfirmation = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION';
   const isExpired = proposal?.state === 'EXPIRED'
-    || (proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now());
-  const isConfirmable = proposal?.state === 'PENDING_CUSTOMER_CONFIRMATION' && !isExpired && slots.length > 0;
+    || (isPendingConfirmation && Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs);
+  const isConfirmable = isPendingConfirmation && !isExpired && slots.length > 0;
+
+  useEffect(() => {
+    if (!isPendingConfirmation || isExpired || !Number.isFinite(expiresAtMs)) return undefined;
+    const remaining = expiresAtMs - Date.now();
+    const timer = globalThis.setTimeout(() => {
+      setNowMs(Date.now());
+    }, Math.max(0, Math.min(remaining, MAX_TIMEOUT_MS)));
+    return () => globalThis.clearTimeout(timer);
+  }, [isPendingConfirmation, isExpired, expiresAtMs, nowMs]);
 
   async function confirm() {
     if (!isConfirmable || !selectedSlot || commandState.status === 'submitting' || typeof api?.confirmProposal !== 'function') return;
+    const currentNow = Date.now();
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= currentNow) {
+      setNowMs(currentNow);
+      return;
+    }
     setCommandState({ status: 'submitting' });
     try {
       if (!operationRef.current) operationRef.current = { expectedVersion: proposal.version, selectedSlot, idempotencyKey: keyRef.current };
@@ -124,7 +141,7 @@ function ProposalDetails({ api, proposalId: suppliedProposalId, proposal: suppli
             onChange={() => { setSelectedSlot(item); operationRef.current = null; keyRef.current = idempotencyKey(); }} /><span><strong>{formatDate(item.startAt)}</strong><small> đến {formatDate(item.endAt)}</small></span></label>;
         })}</fieldset>}
         {proposal.expiresAt && <p className="directed-proposal__expiry">Hạn xác nhận: {formatDate(proposal.expiresAt)}. Hệ thống sẽ kiểm tra lại thời hạn và khung giờ khi xác nhận.</p>}
-        {isExpired && commandState.status !== 'error' && <Notice state="warning" title="Đã hết hạn">{MSG182}</Notice>}
+        {isExpired && !(commandState.status === 'error' && commandState.message === MSG182) && <Notice state="warning" title="Đã hết hạn">{MSG182}</Notice>}
         {commandState.status === 'error' && <Notice state="error" title="Chưa xác nhận được lịch">{commandState.message}</Notice>}
         {commandState.status === 'pending' && <Notice state="pending" title="Đang chờ xác nhận">Chưa nhận được kết quả. Bạn có thể kiểm tra lại cùng yêu cầu.</Notice>}
         {proposal.state === 'CONFIRMED' && <Notice state="success" title="Đã gửi lời mời nhận ca">Theo dõi đơn để biết khi người chăm sóc nhận lời. <Link to={`/services?booking=${encodeURIComponent(proposal.bookingId || '')}`}>Xem đơn chăm sóc</Link></Notice>}
