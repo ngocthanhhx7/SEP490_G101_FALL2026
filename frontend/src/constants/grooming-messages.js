@@ -124,3 +124,51 @@ export const msg160 = hotline => (hotline
 export const NO_DEPOSIT = 'Không cần đặt cọc. Bạn trả tiền khi đón thú tại cửa hàng, bằng tiền mặt hoặc VietQR.';
 export const VERY_RISKY_NOTE = 'Thú rất hung dữ hoặc dễ hoảng sợ không đặt được trên web. Vui lòng gọi cửa hàng để được hẹn riêng.';
 export const NO_PETS = 'Bạn chưa có hồ sơ thú cưng nào. Hãy thêm thú cưng trước khi đặt lịch.';
+
+// Vietnamese error copy for Staff Grooming Hand-Back & Payment (UC-60).
+export const GROOMING_HAND_BACK_FALLBACK_ERRORS = Object.freeze({
+  markPet: 'Không cập nhật được trạng thái trả thú.',
+  cash: 'Không ghi nhận được thanh toán tiền mặt.',
+  createQr: MSG32,
+  cancelQr: MSG32,
+  close: 'Không thể đóng lịch hẹn.',
+  unpaid: 'Không ghi nhận được trạng thái Chưa trả.',
+  delivered: 'Không xác nhận được trạng thái đã trả tận nhà.'
+});
+
+export const GROOMING_HAND_BACK_ERROR_MESSAGES = Object.freeze({
+  GROOMING_VIETQR_UNAVAILABLE: MSG32,
+  GROOMING_VIETQR_ALREADY_PAID: 'Khách đã thanh toán mã này. Bấm Kiểm tra thanh toán.',
+  COMMAND_PENDING: 'Mã VietQR đang được tạo, vui lòng thử lại sau giây lát.',
+  FIXTURE_PAYMENT_SIMULATED_ONLY: 'Giao dịch mô phỏng không tạo mã VietQR PayOS thật.',
+  GROOMING_ALREADY_PAID: 'Lịch hẹn này đã thu đủ tiền.',
+  GROOMING_PAYMENT_REQUIRED: 'Lịch hẹn vẫn còn tiền chưa thu. Vui lòng thu đủ hoặc chọn Trả thú, ghi nợ.',
+  GROOMING_NO_OUTSTANDING_BALANCE: 'Lịch hẹn không còn số tiền cần ghi nợ.',
+  GROOMING_ALREADY_DELIVERED: 'Lịch hẹn này đã được xác nhận trả tận nhà.',
+  GROOMING_NO_PICKUP: 'Lịch hẹn này không sử dụng dịch vụ đón và trả tận nhà.',
+  GROOMING_PAYMENT_REVIEW_REQUIRED: 'Khoản thu của lịch cần được kiểm tra trước khi thao tác tiếp.',
+  VERSION_CONFLICT: 'Lịch hẹn vừa thay đổi. Vui lòng tải lại lịch và kiểm tra trước khi thao tác lại.',
+  FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
+  RESOURCE_NOT_FOUND: 'Không tìm thấy lịch hẹn. Vui lòng tải lại danh sách.',
+  UNAUTHENTICATED: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+  CSRF_REJECTED: 'Phiên thao tác đã hết hạn. Vui lòng tải lại trang rồi thử lại.',
+  CSRF_NOT_READY: 'Phiên thao tác đã hết hạn. Vui lòng tải lại trang rồi thử lại.'
+});
+
+export const GROOMING_HAND_BACK_PETS_NOT_HANDED_BACK_ERRORS = Object.freeze({
+  close: 'Vui lòng đánh dấu đã trả đủ tất cả thú cưng trước khi đóng lịch.',
+  unpaid: 'Vui lòng đánh dấu đã trả đủ tất cả thú cưng trước khi ghi nợ.'
+});
+
+export const GROOMING_HAND_BACK_NOT_READY_ERRORS = Object.freeze({
+  cash: 'Chỉ thu tiền khi tất cả thú cưng trong lịch đã kết thúc.',
+  createQr: 'Chỉ thu tiền khi tất cả thú cưng trong lịch đã kết thúc.',
+  cancelQr: 'Không có mã VietQR đang chờ để huỷ.',
+  close: 'Chỉ đóng lịch khi tất cả thú cưng đã hoàn tất.',
+  unpaid: 'Chỉ ghi nợ khi tất cả thú cưng đã kết thúc.',
+  markPet: 'Chỉ đánh dấu trả thú khi mọi bé trong lịch đã kết thúc.',
+  delivered: 'Chỉ xác nhận đã trả tận nhà khi mọi bé đã hoàn tất.'
+});
+
+export const GROOMING_HAND_BACK_PAYMENT_VALIDATION_ERROR =
+  'Số tiền thu, tip hoặc tiền khách đưa không hợp lệ. Vui lòng kiểm tra lại.';
