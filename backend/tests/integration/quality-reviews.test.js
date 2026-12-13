@@ -224,6 +224,50 @@ describe('Phase 1 Quality Management & Multi-role Review Integration', () => {
     await call('saleStaff', 'get', '/api/v1/reviews/sitter/me').expect(403);
   });
 
+  test('Only Admin can read hidden product ratings and withheld sitter feedback', async () => {
+    const customerId = new mongoose.Types.ObjectId(actors.customerA.userId), productId = oid(), orderId = oid();
+    await connection.collection('productorders').insertOne({
+      _id: orderId, customerId, channel: 'ONLINE', status: 'DELIVERED',
+      deliveredAt: new Date(BASE_NOW - DAY_MS), lines: [{ productId }]
+    });
+    const hidden = await connection.collection('productratings').insertOne({
+      customerId, productId, orderId,
+      status: 'HIDDEN', rating: 1, comment: 'Restricted', submittedAt: new Date(BASE_NOW)
+    });
+    await ReviewModels.CustomerVisitReview.create({
+      _id: 'rev-held-1', visitId: String(oid()), customerId: actors.customerA.userId,
+      sitterId: actors.sitterA.userId, direction: 'CUSTOMER_TO_SITTER', rating: 1,
+      state: 'WITHHELD', comment: 'Restricted', createdAt: new Date(BASE_NOW)
+    });
+    for (const [role, path] of [['saleStaff', 'sale-staff/product-ratings'], ['staff', 'reviews/admin'], ['sitterA', 'reviews/sitter/me']]) {
+      const list = await call(role, 'get', '/api/v1/' + path).expect(200);
+      expect(list.body.data).toMatchObject({ items: [], total: 0, summary: { count: 0 } });
+    }
+    await call('saleStaff', 'get', '/api/v1/sale-staff/product-ratings?status=HIDDEN').expect(403);
+    await call('staff', 'get', '/api/v1/reviews/admin?state=WITHHELD').expect(403);
+    for (const role of ['staff', 'customerA', 'sitterA']) {
+      await call(role, 'get', '/api/v1/reviews/rev-held-1').expect(404);
+    }
+    for (const role of ['staff', 'saleStaff', 'customerA', 'sitterA']) {
+      for (const action of ['hide', 'show']) {
+        await call(role, 'post', '/api/v1/admin/product-ratings/' + hidden.insertedId + '/' + action)
+          .send({ reason: 'Restricted action' }).expect(403);
+      }
+    }
+    const mine = await call('customerA', 'get', '/api/v1/reviews/my').expect(200);
+    expect(mine.body.data.submitted).toEqual([]);
+    expect(mine.body.data.pending).toEqual([]);
+    const staff = await call('staff', 'get', '/api/v1/reviews/quality-overview').expect(200);
+    expect(staff.body.data.sitter.totalCount).toBe(0);
+    const sale = await call('saleStaff', 'get', '/api/v1/reviews/quality-overview').expect(200);
+    expect(sale.body.data.product).toMatchObject({ totalCount: 0, hiddenCount: 0, cohortSubmittedCount: 0 });
+    const admin = await call('admin', 'get', '/api/v1/reviews/quality-overview').expect(200);
+    expect(admin.body.data.product).toMatchObject({ hiddenCount: 1, cohortSubmittedCount: 1 });
+    await call('admin', 'get', '/api/v1/reviews/rev-held-1').expect(200);
+    const all = await call('admin', 'get', '/api/v1/reviews/admin?state=WITHHELD').expect(200);
+    expect(all.body.data.items.map(row => row.comment)).toEqual(['Restricted']);
+  });
+
   test('Customer /my classifies pending, submitted, and expired across products & sitters with strict ownership', async () => {
     const product = await models.Product.create({
       code: 'SP-0100', name: 'Hạt dinh dưỡng cho mèo', category: 'FOOD', petType: 'CAT',
