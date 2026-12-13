@@ -116,3 +116,34 @@ test('UC-17 compacts service areas beyond two with hover tooltip and inline expa
   const emptyRow = screen.getByRole('row', { name: /Lê Minh/ });
   expect(within(emptyRow).getByText('—')).toBeVisible();
 });
+
+test('UC-17 renders resolved workAreaLabels and falls back to raw code when unknown', async () => {
+  const labeledRow = {
+    ...row,
+    id: 'labeled-areas-app',
+    displayName: 'Lê Bảo Châu',
+    workAreas: ['COMMUNE_00256', 'COMMUNE_UNKNOWN_999'],
+    workAreaLabels: ['Phường Hai Bà Trưng', 'COMMUNE_UNKNOWN_999']
+  };
+  const catalogFallbackRow = {
+    ...row,
+    id: 'catalog-fallback-app',
+    displayName: 'Đỗ Hoàng Nam',
+    workAreas: ['COMMUNE_00256', 'COMMUNE_NO_NAME_888']
+  };
+  const list = jest.fn().mockResolvedValue({
+    data: {
+      applications: [labeledRow, catalogFallbackRow],
+      serviceAreas: [{ id: 'COMMUNE_00256', name: 'Phường Hai Bà Trưng' }]
+    }
+  });
+  show(list);
+
+  const firstRow = await screen.findByRole('row', { name: /Lê Bảo Châu/ });
+  expect(within(firstRow).getByText('Phường Hai Bà Trưng, COMMUNE_UNKNOWN_999')).toBeVisible();
+  expect(firstRow).not.toHaveTextContent('COMMUNE_00256');
+
+  const secondRow = screen.getByRole('row', { name: /Đỗ Hoàng Nam/ });
+  expect(within(secondRow).getByText('Phường Hai Bà Trưng, COMMUNE_NO_NAME_888')).toBeVisible();
+  expect(secondRow).not.toHaveTextContent('COMMUNE_00256');
+});

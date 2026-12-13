@@ -237,7 +237,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           <div><dt>Kinh nghiệm</dt><dd>{resource.data.experience}</dd></div>
           <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[resource.data.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
           <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.map(requestedServiceLabel).join(' · ')}</dd></div>
-          <div><dt>Khu vực mong muốn</dt><dd>{resource.data.workAreas.join(' · ')}</dd></div>
+          <div><dt>Khu vực mong muốn</dt><dd>{(resource.data.workAreaLabels ?? resource.data.workAreas).join(' · ')}</dd></div>
           <div><dt>Lý do quyết định</dt><dd>{resource.data.decisionReason || 'Chưa có'}</dd></div>
           <div><dt>Nộp lại từ</dt><dd>{dateText(resource.data.reapplyAt)}</dd></div>
           <div><dt>Ghi chú phỏng vấn đã lưu (nội bộ)</dt><dd>{resource.data.interviewNote || 'Chưa ghi nhận'}</dd></div>
