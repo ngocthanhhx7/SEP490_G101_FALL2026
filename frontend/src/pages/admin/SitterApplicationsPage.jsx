@@ -1,5 +1,5 @@
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Notice, Select } from '../../components/ui/index.js';
 import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
@@ -56,6 +56,8 @@ export function SitterApplicationsPage({ api = sitterApplicationAdminApi }) {
   const resource = useApiResource(load);
   const data = resource.data;
   const { summary, serviceAreas = [] } = resource.status === 'loading' ? overview : data ?? {};
+  const areaNameById = useMemo(() => new Map(serviceAreas.map(area => [area.id, area.name])), [serviceAreas]);
+  const areaName = code => areaNameById.get(code) ?? code;
 
   function firstPage() { setCursor(''); setHistory([]); }
   function filter(setter, value) { setter(value); firstPage(); }
@@ -124,7 +126,7 @@ export function SitterApplicationsPage({ api = sitterApplicationAdminApi }) {
             <td data-label="Mã">{application.applicationCode ?? '—'}</td>
             <td data-label="Họ tên"><strong>{application.displayName}</strong></td>
             <td data-label="Số điện thoại">{phoneText(application.phoneNumber)}</td>
-            <td data-label="Khu vực phục vụ"><StaffServiceAreas areas={application.workAreas} emptyLabel="—" /></td>
+            <td data-label="Khu vực phục vụ"><StaffServiceAreas areas={application.workAreaLabels ?? application.workAreas} areaName={areaName} emptyLabel="—" /></td>
             <td data-label="Ngày gửi"><time dateTime={application.createdAt}>
               {DATE_FORMAT.format(new Date(application.createdAt))} {TIME_FORMAT.format(new Date(application.createdAt))}
             </time></td>

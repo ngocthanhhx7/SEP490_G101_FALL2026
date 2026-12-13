@@ -1,4 +1,5 @@
 import { createServiceAreaCatalog } from './service-area-catalog.service.js';
+import { resolveAreaLabels } from './service-area-labels.service.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Types } from 'mongoose';
 import { canonicalizeContact } from './contact-crypto.service.js';
@@ -577,6 +578,13 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
 
     const page = rows.slice(0, limit);
+    const allWorkAreaCodes = [...new Set(
+      page.flatMap(row => row.workAreas ?? [])
+        .filter(value => typeof value === 'string' && value.trim())
+        .map(value => value.trim())
+    )];
+    const resolvedWorkAreaLabels = await resolveAreaLabels(connection, allWorkAreaCodes);
+    const workAreaLabelByCode = new Map(allWorkAreaCodes.map((code, index) => [code, resolvedWorkAreaLabels[index] ?? code]));
     const items = page.map(row => {
       const contactValue = adminReadContact(row.contactCiphertext);
       return {
@@ -586,6 +594,10 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         contact: { channel: row.contactChannel, maskedValue: contactValue ? maskContact(row.contactChannel, contactValue) : '••••' },
         ageEligible: row.ageEligible, employmentType: row.employmentType ?? null,
         requestedServices: [...row.requestedServices], workAreas: [...row.workAreas],
+        workAreaLabels: row.workAreas.map(code => {
+          const trimmed = typeof code === 'string' ? code.trim() : code;
+          return workAreaLabelByCode.get(trimmed) ?? code;
+        }),
         state: row.state, reapplyAt: row.reapplyAt?.toISOString() ?? null, version: row.version,
         createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString()
       };
@@ -609,6 +621,17 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
       action: 'APPLICATION_VIEWED', resourceId: id, occurredAt: new Date(now), state: application.state,
       correlationId: correlationId ?? null });
     const result = applicationView(application, adminReadContact(application.contactCiphertext), { includePrivate: true });
+    const uniqueWorkAreas = [...new Set(
+      (application.workAreas ?? [])
+        .filter(value => typeof value === 'string' && value.trim())
+        .map(value => value.trim())
+    )];
+    const resolvedWorkAreaLabels = await resolveAreaLabels(connection, uniqueWorkAreas);
+    const workAreaLabelByCode = new Map(uniqueWorkAreas.map((code, index) => [code, resolvedWorkAreaLabels[index] ?? code]));
+    result.workAreaLabels = application.workAreas.map(code => {
+      const trimmed = typeof code === 'string' ? code.trim() : code;
+      return workAreaLabelByCode.get(trimmed) ?? code;
+    });
     result.assessment = application.assessment ?? null;
     if (application.phoneCiphertext) result.phoneNumber = adminReadContact(application.phoneCiphertext);
     const transitions = await Audit.find({ resourceId: id, action: { $in: ['APPLICATION_REVIEW_STARTED', 'APPLICATION_DECIDED'] } })

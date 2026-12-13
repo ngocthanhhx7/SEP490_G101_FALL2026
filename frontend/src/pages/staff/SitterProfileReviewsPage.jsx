@@ -7,6 +7,8 @@ import { Link } from 'react-router-dom';
 import '../sitter/sitter-public-profile.css';
 import './sitter-profile-reviews.css';
 
+const displayAreas = (row) => (Array.isArray(row?.areaLabels) ? row.areaLabels : row?.areas ?? []);
+
 function ProfileReview({ row, api, refresh, onLock }) {
   const [reason, setReason] = useState('');
   const [decision, setDecision] = useState('APPROVE');
@@ -46,7 +48,7 @@ function ProfileReview({ row, api, refresh, onLock }) {
       <h2>{row.displayName ?? 'Người chăm sóc'}</h2>
       <p className="ops-muted">Mã nhân viên: {employeeCode || 'Chưa có mã'}</p>
       <p className="profile-bio">{row.bio}</p>
-      <p>{row.areas.join(', ') || '—'}</p>
+      <p>{displayAreas(row).join(', ') || '—'}</p>
       {error && <p role="alert">Chưa lưu được quyết định ({error}).</p>}
       {pending && (
         <button type="button" disabled={busy} onClick={submit}>
@@ -183,7 +185,7 @@ export function SitterProfileReviewsPage({ api, userId }) {
               label: 'Giới thiệu',
               render: (r) => <span>{r.bio.length > 130 ? r.bio.slice(0, 130) + '…' : r.bio}</span>,
             },
-            { key: 'areas', label: 'Khu vực', render: (r) => <StaffServiceAreas areas={r.areas} emptyLabel="—" /> },
+            { key: 'areas', label: 'Khu vực', render: (r) => <StaffServiceAreas areas={displayAreas(r)} emptyLabel="—" /> },
             {
               key: 'updatedAt',
               label: 'Cập nhật',

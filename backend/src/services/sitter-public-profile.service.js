@@ -240,12 +240,23 @@ export function createSitterPublicProfileService({ connection, cursorSecret, clo
       const rows = await profiles.find(match).sort({ updatedAt: 1, userId: 1 }).limit(51).lean();
       const pageRows = rows.slice(0, 50);
       const userIds = pageRows.map(r => r.userId);
-      const [names, activeCodes] = await Promise.all([
+      const allAreaCodes = [...new Set(
+        pageRows.flatMap(row => row.areas ?? [])
+          .filter(value => typeof value === 'string' && value.trim())
+          .map(value => value.trim())
+      )];
+      const [names, activeCodes, resolvedAreaLabels] = await Promise.all([
         users.find({ _id: { $in: userIds } }).select('displayName').lean(),
-        findActiveEmployeeCodes({ connection, employeeIds: userIds, asOf: new Date(clock()) })
+        findActiveEmployeeCodes({ connection, employeeIds: userIds, asOf: new Date(clock()) }),
+        resolveAreaLabels(connection, allAreaCodes)
       ]);
+      const areaLabelByCode = new Map(allAreaCodes.map((code, index) => [code, resolvedAreaLabels[index] ?? code]));
       const page = pageRows.map(row => ({
         ...project(row),
+        areaLabels: (row.areas ?? []).map(code => {
+          const trimmed = typeof code === 'string' ? code.trim() : code;
+          return areaLabelByCode.get(trimmed) ?? code;
+        }),
         displayName: names.find(n => String(n._id) === String(row.userId))?.displayName ?? null,
         code: activeCodes.get(String(row.userId)) ?? null
       }));
