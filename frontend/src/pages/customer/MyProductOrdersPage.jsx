@@ -11,7 +11,7 @@ import { ReportFaultyProductDialog } from '../../components/product/ReportFaulty
 import { createFaultyProductClaimApi } from '../../services/faulty-product-claim-api.js';
 import { createPrivateImageApi } from '../../services/private-image-api.js';
 import { createComplaintApi } from '../../services/complaint-api.js';
-import { MSG01 } from '../../constants/common-messages.js';
+import { MSG01, MSG15 } from '../../constants/common-messages.js';
 import { PRODUCT_RECEIVE_LABELS, PRODUCT_PAYMENT_LABELS, PRODUCT_TIER_LABELS, PRODUCT_ORDER_STATUS_LABELS } from '../../constants/product-labels.js';
 import { formatOrderDate, formatOrderDateTime, formatVnd, productErrorText, productMessage } from '../../utils/product-format.js';
 import '../../components/product/product-shop.css';
@@ -432,6 +432,14 @@ export function MyProductOrdersPage() {
     setToastMessage(message || productMessage('MSG185'));
     refreshOrders();
   }, [refreshOrders]);
+
+  if (requested && (requestedOrder.status === 'forbidden' || [403, 404].includes(requestedOrder.httpStatus))) {
+    return <section className="pwc-shop" role="alert" data-message-code="MSG15">
+      <Notice state="forbidden" title={MSG15}>
+        <Link className="pwc-button pwc-button--secondary" to="/customer/product-orders">Về đơn mua hàng</Link>
+      </Notice>
+    </section>;
+  }
 
   if (compact && requested) return <section className="pwc-shop" aria-labelledby="orders-title">
     <h1 id="orders-title" data-duplicate-title>Chi tiết đơn mua</h1>

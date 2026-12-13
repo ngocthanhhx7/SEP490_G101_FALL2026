@@ -76,11 +76,11 @@ const unpaidPrepaidCancelledByCustomer = {
   cancelledAt: '2026-11-26T02:05:00.000Z'
 };
 
-function show(api) {
+function show(api, path = '/customer/product-orders') {
   const fullApi = { getCart: jest.fn().mockResolvedValue({ data: { lines: [], lineCount: 0 } }), ...api };
   const adapter = { resolve: async () => ({ status: 'authenticated', user: { id: 'cust-1', displayName: 'Khách', roles: ['CUSTOMER'] } }) };
   return render(
-    <MemoryRouter initialEntries={['/customer/product-orders']}>
+    <MemoryRouter initialEntries={[path]}>
       <SessionProvider adapter={adapter}>
         <ProductCartProvider api={fullApi}>
           <MyProductOrdersPage />
@@ -89,6 +89,30 @@ function show(api) {
     </MemoryRouter>
   );
 }
+
+describe('direct product order links', () => {
+  const path = '/customer/product-orders?order=' + placedCod.id;
+  const listOrders = async () => ({ data: [handedOrder] });
+
+  test.each([403, 404])('shows only MSG15 for HTTP %i', async (status) => {
+    show({ listOrders, getOrder: jest.fn().mockRejectedValue({ status }) }, path);
+
+    const message = await screen.findByText('Bạn không có quyền mở trang này.');
+    expect(message.closest('[role="alert"][data-message-code="MSG15"]')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Về đơn mua hàng' })).toHaveAttribute('href', '/customer/product-orders');
+    expect(screen.queryByText(/DH-2026/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+  });
+
+  test('keeps the retry action for HTTP 500 and opens the owned order on retry', async () => {
+    const getOrder = jest.fn().mockRejectedValueOnce({ status: 500 }).mockResolvedValue({ data: placedCod });
+    show({ listOrders, getOrder }, path);
+
+    expect(await screen.findByText('Chưa mở được đơn hàng từ thông báo')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(await screen.findByRole('heading', { name: /DH-2026-0001/ })).toBeVisible();
+  });
+});
 
 test('ST-ORD-10 shows Cancel button only for PLACED, asks MSG154, cancels with MSG155, shows MSG156 for HANDED_TO_CARRIER/READY only', async () => {
   let current = [placedCod, handedOrder, readyPickupOrder, deliveredOrder];
