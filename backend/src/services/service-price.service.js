@@ -23,7 +23,7 @@ export function parsePriceVersionInput(value) {
     || Object.keys(value).some(key => !allowed.has(key))
     || [...allowed].some(key => !Object.hasOwn(value, key))) invalid();
   if (!Number.isSafeInteger(value.expectedVersion) || value.expectedVersion < 0
-    || !Number.isSafeInteger(value.amountVnd) || value.amountVnd < 0
+    || !Number.isSafeInteger(value.amountVnd) || value.amountVnd < 1
     || typeof value.unitLabel !== 'string' || value.unitLabel.trim().length < 2 || value.unitLabel.trim().length > 80
     || typeof value.reason !== 'string' || value.reason.trim().length < 3 || value.reason.trim().length > 500
     || typeof value.effectiveAt !== 'string'

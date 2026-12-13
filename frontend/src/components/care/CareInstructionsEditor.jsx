@@ -76,15 +76,15 @@ export function CareInstructionsEditor({
       </div>
 
       {lockedTasks.length > 0 && (
-        <section className="pwc-care-editor__section" aria-label="Công việc theo quy trình dịch vụ">
-          <h4>Công việc theo dịch vụ</h4>
+        <section className="pwc-care-editor__section" aria-label="Việc cần làm trong buổi">
+          <h4>Việc cần làm trong buổi</h4>
           <ul className="pwc-care-editor__locked-list">
             {lockedTasks.map((task, idx) => (
               <li key={task.itemId || idx} className="pwc-care-editor__locked-item">
                 <Lock size={15} aria-hidden="true" />
                 <span>{task.label}</span>
                 <span className="pwc-care-editor__pill pwc-care-editor__pill--required">
-                  {task.required ? 'Bắt buộc theo dịch vụ' : 'Mặc định theo dịch vụ'}
+                  {task.required ? 'Bắt buộc · Mặc định' : 'Mặc định theo dịch vụ'}
                 </span>
               </li>
             ))}
@@ -227,7 +227,7 @@ export function CareInstructionsEditor({
               disabled={lockedTasks.length + customTasks.length >= 30}
               onClick={() => addCustomTask('')}
             >
-              <Plus size={16} aria-hidden="true" /> Thêm dặn dò riêng
+              <Plus size={16} aria-hidden="true" /> Thêm việc
             </Button>
             {prompts.suggestions?.length > 0 && (
               <div className="pwc-care-editor__suggestions" aria-label="Gợi ý nhanh">

@@ -207,7 +207,9 @@ function VersionEditor({ service, mode, request, onSaved }) {
   const [amount, setAmount] = useState(''), [unit, setUnit] = useState(service.price?.unitLabel ?? '');
   const [perVisit, setPerVisit] = useState(''), [maximum, setMaximum] = useState('');
   const [effectiveAt, setEffectiveAt] = useState(localTime), [reason, setReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const clearFieldError = key => setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
   const rows = mode === 'combo' ? resource.data?.policies ?? [] : resource.data?.prices ?? [];
   const latest = rows.find(row => row.version === resource.data?.latestVersion);
   const toBps = value => (/^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN);
@@ -223,21 +225,46 @@ function VersionEditor({ service, mode, request, onSaved }) {
   }));
   async function save(event) {
     event.preventDefault(); if (busy || resource.status !== 'success') return;
+    const nextErrors = {};
+    let bannerError = '';
+    const trimmedUnit = unit.trim();
+    const trimmedReason = reason.trim();
+    const date = effectiveAt ? new Date(effectiveAt) : null;
     if (mode === 'combo') {
-      if (!validComboInputs) { setError('Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.'); return; }
-      if (comboExceedsMax) { setError('Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.'); return; }
-      if (comboReachesCapInOneVisit) {
-        setError('Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).');
-        return;
+      if (!validComboInputs) bannerError = 'Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.';
+      else if (comboExceedsMax) bannerError = 'Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.';
+      else if (comboReachesCapInOneVisit) {
+        bannerError = 'Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).';
       }
-    } else if (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
-      setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.');
+    } else {
+      const trimmedAmount = amount.trim();
+      if (!trimmedAmount) {
+        nextErrors.amount = REQUIRED_MESSAGE;
+      } else if (!/^[1-9]\d*$/.test(trimmedAmount) || !Number.isSafeInteger(Number(trimmedAmount))) {
+        nextErrors.amount = 'Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.';
+        bannerError = nextErrors.amount;
+      }
+      if (!trimmedUnit) nextErrors.unit = REQUIRED_MESSAGE;
+      else if (trimmedUnit.length < 2 || trimmedUnit.length > 80) {
+        nextErrors.unit = 'Nhập đơn vị áp dụng từ 2 đến 80 ký tự.';
+      }
+    }
+    if (!effectiveAt) nextErrors.effectiveAt = REQUIRED_MESSAGE;
+    else if (!Number.isFinite(date.getTime())) nextErrors.effectiveAt = 'Chọn thời điểm hiệu lực hợp lệ.';
+    if (!trimmedReason) nextErrors.reason = REQUIRED_MESSAGE;
+    else if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+      nextErrors.reason = 'Nhập lý do từ 3 đến 500 ký tự.';
+    }
+    if (bannerError || Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError(bannerError);
       return;
     }
+    setFieldErrors({});
     setBusy(true); setError('');
     try {
-      const body = { expectedVersion: resource.data.latestVersion, effectiveAt: new Date(effectiveAt).toISOString(), reason,
-        ...(mode === 'combo' ? { comboPerVisitBps, comboMaxBps } : { amountVnd: Number(amount), unitLabel: unit }) };
+      const body = { expectedVersion: resource.data.latestVersion, effectiveAt: date.toISOString(), reason: trimmedReason,
+        ...(mode === 'combo' ? { comboPerVisitBps, comboMaxBps } : { amountVnd: Number(amount.trim()), unitLabel: trimmedUnit }) };
       const result = await request(path, { method: 'POST', body });
       if (result.pending) setError('Đang chờ xác nhận. Tải lại để kiểm tra.'); else onSaved();
     } catch (failure) { setError(feedbackText(failure)); } finally { setBusy(false); }
@@ -248,7 +275,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
     {resource.status === 'success' && <>
       <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Phiên bản</th><th>{mode === 'combo' ? 'Ưu đãi mỗi lượt / tối đa' : 'Giá / đơn vị'}</th><th>Hiệu lực</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.version}><td>{row.version}</td><td>{mode === 'combo' ? `${row.comboPerVisitBps / 100}% / ${row.comboMaxBps / 100}%` : money(row.amountVnd) + ' / ' + row.unitLabel}</td><td>{date(row.effectiveAt)}</td></tr>)}</tbody></table></div>
-      <form className="workspace-form" onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
+      <form className="workspace-form" noValidate onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
         {mode === 'combo' ? <><Input label="Giảm mỗi lượt (%)" type="number" min="0" max="10" step="0.01" value={perVisit || (perVisit === '0' ? '0' : '')} placeholder={String((latest?.comboPerVisitBps ?? 0) / 100)} onChange={e => setPerVisit(e.target.value)} />
           <Input label="Giảm tối đa (%)" type="number" min="0" max="10" step="0.01" value={maximum} placeholder={String((latest?.comboMaxBps ?? 0) / 100)} onChange={e => setMaximum(e.target.value)} />
           <div className="pwc-combo-preview" aria-label="Xem trước mức giảm theo số buổi">
@@ -270,10 +297,18 @@ function VersionEditor({ service, mode, request, onSaved }) {
                 : 'Nếu giữ mức này, khách đặt 1 buổi đã đạt mức giảm tối đa. Hãy đặt giảm mỗi lượt nhỏ hơn trần tối đa (hoặc nhập 0 và 0 để tắt).'}
             </Notice>
           )}</>
-          : <><Input label="Giá (VND)" required inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={amount} onChange={e => setAmount(e.target.value)} />
-            <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit} onChange={e => setUnit(e.target.value)} /></>}
-        <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
-        <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
+          : <><Input label="Giá (VND)" required inputMode="numeric" pattern="[1-9][0-9]*" value={amount}
+              error={fieldErrors.amount}
+              onChange={e => { setAmount(e.target.value); clearFieldError('amount'); }} />
+            <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit}
+              error={fieldErrors.unit}
+              onChange={e => { setUnit(e.target.value); clearFieldError('unit'); }} /></>}
+        <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt}
+          error={fieldErrors.effectiveAt}
+          onChange={e => { setEffectiveAt(e.target.value); clearFieldError('effectiveAt'); }} />
+        <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason}
+          error={fieldErrors.reason}
+          onChange={e => { setReason(e.target.value); clearFieldError('reason'); }} />
         {error && <Notice state="error" title="Chưa lưu thay đổi">{error}</Notice>}
         <Button type="submit" loading={busy} disabled={mode === 'combo' && !latest}>Lưu phiên bản mới</Button>
       </form>
@@ -405,7 +440,9 @@ function ServicePhotosEditor({ service, request, onChanged }) {
 function PolicyEditor({ service, request, onSaved }) {
   const [title, setTitle] = useState(service.policy?.title ?? ''), [body, setBody] = useState(service.policy?.body ?? '');
   const [effectiveAt, setEffectiveAt] = useState(localTime), [reason, setReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const clearFieldError = key => setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
   return <form className="workspace-form" onSubmit={async event => {
     event.preventDefault(); if (busy) return; setBusy(true); setError('');
     try {
