@@ -30,14 +30,14 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
     setMapPending(false);
     setMapError(item.commune ? '' : 'Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
     change(previous => ({ ...previous, location: item.label, coordinates: item.coordinates,
-      commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false }));
+      commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false, coverageRejected: false }));
   };
   const selectPoint = async coordinates => {
     const ticket = ++generation.current;
     onSelectionState('pending');
     setMapPending(true);
     setMapError('');
-    change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false }));
+    change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false, coverageRejected: false }));
     try {
       const result = await api.reverseAddress(coordinates);
       if (ticket !== generation.current) return;
@@ -50,7 +50,7 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
       }
     }
   };
-  const unserved = submitted && draft.commune && !draft.areaCode;
+  const unserved = draft.coverageRejected || (submitted && draft.commune && !draft.areaCode);
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
       selectionGeneration={generation} onSelectionPending={state => {
@@ -118,7 +118,13 @@ function CustomerAddressPage({ api: suppliedApi }) {
       setSaved(operation.type === 'archive' ? `Đã xóa ${noun} khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.` : 'Đã lưu thay đổi.'); resource.retry();
     } catch (failure) {
       if (['TIMEOUT', 'NETWORK_ERROR', 'ABORTED'].includes(failure.code) || failure.status >= 500) setUncertain(true);
-      else { setUncertain(false); attempt.current = null; setError(errorMessage(failure)); }
+      else {
+        setUncertain(false);
+        attempt.current = null;
+        if (operation.type === 'save' && failure.status === 422 && failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA') {
+          setDraft(previous => ({ ...previous, coverageRejected: true }));
+        } else setError(errorMessage(failure));
+      }
     } finally { locked.current = false; setBusy(false); }
   }
   function start(operation) {

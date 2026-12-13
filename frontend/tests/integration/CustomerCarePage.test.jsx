@@ -140,6 +140,36 @@ test('an unserved map pin shows MSG18 under the full address and prevents saving
   expect(api.save).not.toHaveBeenCalled();
 });
 
+test.each(['pin', 'search'])('a 422 coverage error appears under the address and clears on a new %s selection', async source => {
+  const api = setup('addresses', { status: 422, code: 'ADDRESS_OUT_OF_SERVICE_AREA' });
+  api.reverseAddress.mockResolvedValueOnce({ data: { label: 'Outside', coordinates: [108.224, 16.067], commune: 'Xã Mẫu', areaCode: 'HN-TEST' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Outside'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  const address = screen.getByLabelText(/Địa chỉ đầy đủ/);
+  const message = 'Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.';
+  await waitFor(() => expect(address).toHaveAccessibleDescription(message));
+  expect(screen.queryByText(/Chưa nhận được kết quả từ máy chủ/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà mới' } });
+  expect(address).toHaveAccessibleDescription(message);
+  if (source === 'pin') {
+    fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+    await waitFor(() => expect(address).toHaveValue('Synthetic map address'));
+  } else {
+    fireEvent.change(screen.getByLabelText('Tìm địa chỉ'), { target: { value: 'Synthetic' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm địa chỉ' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Synthetic address' }));
+    await waitFor(() => expect(address).toHaveValue('Synthetic address'));
+  }
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ })).not.toBeChecked();
+});
+
 test('the address popup retains an uncertain save and retries the same command', async () => {
   const api = setup('addresses', { code: 'NETWORK_ERROR' });
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
