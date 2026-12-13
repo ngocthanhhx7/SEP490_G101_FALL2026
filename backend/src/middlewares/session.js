@@ -4,6 +4,7 @@ import { AppError } from '../utils/app-error.js';
 import { ACCOUNT_ROLES } from '../constants/account-roles.js';
 
 const ROLES = new Set(ACCOUNT_ROLES);
+const FORBIDDEN_MESSAGE = 'You do not have permission to open this page.';
 
 export function requireSession(sessionPort, { clock = Date.now } = {}) {
   if (
@@ -53,7 +54,7 @@ export function requireRoles(...roles) {
         new AppError(401, 'UNAUTHENTICATED', 'Authentication required')
       );
     if (!roles.some((role) => hasRole(req.auth.roles, role))) {
-      return next(new AppError(403, 'FORBIDDEN', 'Action is not permitted'));
+      return next(new AppError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE));
     }
     next();
   };
@@ -123,7 +124,7 @@ export function requireGuestOrCustomer(sessionPort) {
   return async (req, _res, next) => {
     const session = await sessionPort?.authenticate(req, { revokeInvalid: false });
     if (session && !hasRole(session.roles, 'CUSTOMER')) {
-      throw new AppError(403, 'FORBIDDEN', 'Chat is available to guests and customers');
+      throw new AppError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE);
     }
     next();
   };

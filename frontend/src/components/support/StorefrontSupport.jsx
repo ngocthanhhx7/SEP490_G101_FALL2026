@@ -5,7 +5,7 @@ import { useStorefrontDirectory } from '../../contexts/StorefrontDirectoryContex
 import { sendSupportChat } from '../../services/storefront-support-api.js';
 import './storefront-support.css';
 
-const suggestions = ['Có những dịch vụ gì?', 'Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
+const suggestions = ['Đặt dịch vụ', 'Mua sản phẩm', 'Xem đơn mua hàng', 'Địa chỉ cửa hàng', 'Thú cưng không khỏe'];
 const mascot = '/pwa/chatbot.webp';
 const launcherHints = ['Pô giúp bạn tìm dịch vụ cho bé nhé?', 'Pô giúp bạn xem đơn hàng hoặc tìm cửa hàng.'];
 const actionPaths = new Set(['/services', '/products', '/account/bookings', '/customer/product-orders', '/policies/purchase',
@@ -180,7 +180,7 @@ export function StorefrontSupport() {
           <img src={mascot} width={76} height={76} alt="" />
           <div>
             <strong>Chào bạn! Mình là Pô — trợ lý Corgi của PawWorld 🐾</strong>
-            <p>Bạn muốn đặt lịch cho bé, mua hàng hay tìm địa chỉ cửa hàng?</p>
+            <p>Pô có thể giúp bạn tìm dịch vụ, theo dõi đơn mua hàng hoặc xem địa chỉ cửa hàng.</p>
           </div>
         </article>
         {turns.map(({ question, reply }, index) => <div className="pwc-support-turn" key={index}>
