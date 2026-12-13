@@ -189,6 +189,21 @@ describe('Call: phone number of one visit', () => {
     await call(bare, 'get', '/visit-board?tab=all', 'staff').expect(200);
   });
 
+  test.each(['staff', 'admin'])('%s sees the booking code and address only in dispatch details, without private contact data', async role => {
+    const visitId = await seedVisit({ sitter: null, startsAt: NOW + 3600000 });
+    const filter = { _id: new mongoose.Types.ObjectId(visitId) };
+    const { bookingId } = await col('visits').findOne(filter);
+    await col('bookings').updateOne({ _id: bookingId }, { $set: { code: 'BK-0042', contactPhone: '0900000000' } });
+    await col('visits').updateOne(filter, { $set: {
+      'snapshots.serviceAddress': '45 Thái Hà', 'snapshots.privateAccessNotes': 'private instruction', 'snapshots.contactPhone': '0900000000'
+    } });
+    const detail = await call(app, 'get', `/visits/${visitId}/dispatch`, role).expect(200);
+    expect(detail.body.data).toMatchObject({ bookingCode: 'BK-0042', serviceAddress: '45 Thái Hà' });
+    expect(JSON.stringify(detail.body.data)).not.toMatch(/privateAccessNotes|private instruction|contactPhone|0900000000/);
+    const queue = await call(app, 'get', '/dispatch', role).expect(200);
+    expect(queue.body.data.items.find(row => row.id === visitId)).not.toHaveProperty('serviceAddress');
+  });
+
   test('Staff opens dispatch details beyond the first queue page with the same role and booking gates', async () => {
     const created = [];
     for (let index = 0; index < 56; index++) {

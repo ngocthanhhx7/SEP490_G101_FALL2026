@@ -125,6 +125,21 @@ test('the archived address message disappears after five seconds', async () => {
   } finally { jest.useRealTimers(); }
 });
 
+test('an unserved map pin shows MSG18 under the full address and prevents saving', async () => {
+  const api = setup('addresses');
+  api.reverseAddress.mockResolvedValueOnce({ data: { label: 'Synthetic map address', coordinates: [105.85, 21.03], commune: 'Xã Mẫu', areaCode: '' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Synthetic map pin' }));
+  await waitFor(() => expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveValue('Synthetic map address'));
+  fireEvent.change(screen.getByLabelText(/Tên gợi nhớ/), { target: { value: 'Nhà' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Tên người liên hệ/ }), { target: { value: 'Nguyễn An' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Số điện thoại/ }), { target: { value: '0912345678' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận địa chỉ/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }));
+  expect(screen.getByLabelText(/Địa chỉ đầy đủ/)).toHaveAccessibleDescription('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
+  expect(api.save).not.toHaveBeenCalled();
+});
+
 test('the address popup retains an uncertain save and retries the same command', async () => {
   const api = setup('addresses', { code: 'NETWORK_ERROR' });
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm địa chỉ' }));
