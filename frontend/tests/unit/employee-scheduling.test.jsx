@@ -320,7 +320,7 @@ test('GBR-13 tells a sitter that a concurrent acceptance took the visit and refr
   api.respond.mockRejectedValueOnce({ status: 409, code: 'VISIT_ALREADY_ASSIGNED' });
   render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: 'Nhận việc' }));
-  expect(await screen.findByText('Buổi đã có người nhận.')).toBeInTheDocument();
+  expect(await screen.findByText('Buổi này không còn dành cho bạn: đã có người nhận, lời mời đã hết hạn hoặc bạn đã có buổi khác vào giờ này.')).toBeInTheDocument();
   await waitFor(() => expect(api.offers.mock.calls.length).toBeGreaterThan(1));
 });
 test('ST-BKG-05: declining an offer opens an inline form, shows MSG01 without reason, and shows MSG79 on submit', async () => {

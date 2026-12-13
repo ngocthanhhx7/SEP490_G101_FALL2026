@@ -113,7 +113,7 @@ function CustomerAddressPage({ api: suppliedApi }) {
         : await api.save(kind, operation.id, operation.body, operation.key);
       if (result.pending) { setUncertain(true); return; }
       attempt.current = null; setUncertain(false); setEditor(null); setDraft(null); setArchive(null);
-      setSaved(operation.type === 'archive' ? `Đã xóa ${noun} khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.` : `Đã lưu ${noun}.`); resource.retry();
+      setSaved(operation.type === 'archive' ? `Đã xóa ${noun} khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.` : 'Đã lưu thay đổi.'); resource.retry();
     } catch (failure) {
       if (['TIMEOUT', 'NETWORK_ERROR', 'ABORTED'].includes(failure.code) || failure.status >= 500) setUncertain(true);
       else { setUncertain(false); attempt.current = null; setError(errorMessage(failure)); }

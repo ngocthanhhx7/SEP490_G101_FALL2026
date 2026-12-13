@@ -33,7 +33,7 @@ export function complaintSubject(item) {
 }
 
 const messages = {
-  COMPLAINT_WINDOW_EXPIRED: 'Chỉ có thể gửi khiếu nại trong 7 ngày sau khi buổi hoặc lịch đặt kết thúc.',
+  COMPLAINT_WINDOW_EXPIRED: 'Chỉ có thể gửi khiếu nại trong 7 ngày sau khi buổi kết thúc hoặc được nhân viên đóng, hoặc sau khi bạn nhận kết quả xử lý sự cố nếu mốc này muộn hơn (với cả lịch đặt: sau khi lịch đặt kết thúc; với đơn chưa nhận được: sau khi đơn được đánh dấu Đã giao).',
   COMPLAINT_ALREADY_OPEN: 'Bạn đã có khiếu nại đang mở về buổi hoặc lịch đặt này.',
   VERSION_CONFLICT: 'Thông tin đã thay đổi. Hãy tải lại và thử lại.',
   OBJECTION_ALREADY_USED: 'Bạn đã dùng lượt không đồng ý cho khiếu nại này.',

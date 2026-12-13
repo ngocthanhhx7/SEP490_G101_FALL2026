@@ -99,11 +99,11 @@ test('the saved address message remains for five seconds then disappears', async
   jest.useFakeTimers();
   try {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' })); });
-    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đã lưu thay đổi.' })).toBeVisible();
     act(() => { jest.advanceTimersByTime(4999); });
-    expect(screen.getByRole('heading', { name: 'Đã lưu địa chỉ.' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Đã lưu thay đổi.' })).toBeVisible();
     act(() => { jest.advanceTimersByTime(1); });
-    expect(screen.queryByRole('heading', { name: 'Đã lưu địa chỉ.' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Đã lưu thay đổi.' })).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
 });
 

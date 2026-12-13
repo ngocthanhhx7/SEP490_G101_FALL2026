@@ -120,7 +120,7 @@ test('UC-51 ST-CAS-10 rejects proposal requiring reason (MSG01) and shows MSG135
 
   fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Không đủ cơ sở hoàn tiền.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
-  expect(await screen.findByText(/Đã từ chối đề xuất hoàn tiền/)).toBeVisible();
+  expect(await screen.findByText('Đã từ chối đề xuất. Nhân viên và khách hàng đã được thông báo.')).toBeVisible();
   expect(api.decideRefund).toHaveBeenCalledWith(expect.objectContaining({
     complaintId: pendingItem.id,
     expectedVersion: 1,

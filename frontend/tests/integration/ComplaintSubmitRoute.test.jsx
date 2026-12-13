@@ -139,7 +139,7 @@ test('UC-52 notification link opens a complaint outside the first page and keeps
 
 
 test.each([
-  ['COMPLAINT_WINDOW_EXPIRED', /Chỉ có thể gửi khiếu nại trong 7 ngày/],
+  ['COMPLAINT_WINDOW_EXPIRED', 'Chỉ có thể gửi khiếu nại trong 7 ngày sau khi buổi kết thúc hoặc được nhân viên đóng, hoặc sau khi bạn nhận kết quả xử lý sự cố nếu mốc này muộn hơn (với cả lịch đặt: sau khi lịch đặt kết thúc; với đơn chưa nhận được: sau khi đơn được đánh dấu Đã giao).'],
   ['COMPLAINT_ALREADY_OPEN', /Bạn đã có khiếu nại đang mở/]
 ])('UC-52 shows R3 submit error %s', async (code, message) => {
   show(base + '/complaints/new?visit=' + visitId, { ['POST ' + apiBase]: () => reply({ code }, 409) });
