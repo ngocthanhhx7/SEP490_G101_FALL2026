@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
+import { MSG195 } from '../../constants/storefront-directory-messages.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import './storefront-directory-settings.css';
 
@@ -39,6 +40,15 @@ function DirectoryForm({ initial, request, reload }) {
   async function save(event) {
     event.preventDefault();
     if (pending) return;
+    const fieldErrors = {};
+    data.branches.forEach((branch, index) => {
+      if (!String(branch.name ?? '').trim()) fieldErrors['branches.' + index + '.name'] = MSG195;
+      if (!String(branch.address ?? '').trim()) fieldErrors['branches.' + index + '.address'] = MSG195;
+    });
+    if (Object.keys(fieldErrors).length > 0) {
+      setStatus({ error: true, conflict: false, fields: fieldErrors, message: MSG195 });
+      return;
+    }
     setPending(true);
     setStatus(null);
     try {
@@ -80,13 +90,13 @@ function DirectoryForm({ initial, request, reload }) {
   function renderField([key, label, type, limit], name, value, onChange, required = false) {
     const message = status?.fields?.[name];
     return <label key={key}>{label}{required && ' *'}
-      <input className="pwc-control" type={type} maxLength={limit} required={required} value={value ?? ''}
+      <input className="pwc-control" type={type} maxLength={limit} aria-required={required || undefined} value={value ?? ''}
         aria-invalid={message ? true : undefined} onChange={event => onChange(key, event.target.value)} />
       {message && <small>{message}</small>}
     </label>;
   }
 
-  return <form onSubmit={save}>
+  return <form noValidate onSubmit={save}>
     <fieldset disabled={pending}>
       <legend>Kênh liên hệ công khai</legend>
       <div className="pwc-directory-fields">
