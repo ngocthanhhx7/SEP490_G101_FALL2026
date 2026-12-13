@@ -1,6 +1,7 @@
 import { test, expect, jest } from '@jest/globals';
 import { createHmac } from 'node:crypto';
 import { createSitterApplicationService } from '../../../src/services/sitter-application.service.js';
+import { SITTER_FIELD_MESSAGES } from '../../../src/validators/sitter-application-intake.validator.js';
 const APP = '111111111111111111111111';
 const SITTER = '333333333333333333333333';
 const KEY = 'synthetic-application-key-01';
@@ -25,7 +26,7 @@ function copy(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copy(item)]));
 }
 function fixture({ applicationState = 'INTERVIEW', sitterStatus = 'ACTIVE', pending = false,
-  duplicateIdentity = false, cooldown = false, accountContact = false, assignedVisit = false } = {}) {
+  duplicateIdentity = false, cooldown = false, accountContact = false, assignedVisit = false, guestSubmission = false } = {}) {
   const body = input();
   const identityKey = createHmac('sha256', SECRET).update('applicant-identity\0' + body.identityNumber).digest('hex');
   let committed = { applicants: [{ _id: APP, displayName: body.displayName,
@@ -107,28 +108,33 @@ function fixture({ applicationState = 'INTERVIEW', sitterStatus = 'ACTIVE', pend
     canonicalValue: value }), encrypt: value => value, decrypt: value => value };
   const target = createSitterApplicationService({ connection, Applicant, User, Audit, DownloadQuota: {}, SitterStatus,
     contactCrypto, privateMedia, lookupSecret: SECRET, cursorSecret: SECRET, applicationMail,
-    employmentDocuments, clock: () => NOW.getTime() }).submit;
+    employmentDocuments, guestSubmission, clock: () => NOW.getTime() }).submit;
   return { submit: target, state: () => committed, Applicant, User, Audit, SitterStatus, applicationMail };
 }
 
 // SRS: UC-16; P16/P46 hợp đồng nộp hồ sơ một kênh liên hệ EMAIL không tự tạo tài khoản User.
-test("APPLICATION-01-UTCID01 [N] Nộp hồ sơ kênh EMAIL hợp lệ không tạo tài khoản", async () => {
-  const f = fixture();
-  const body = { ...input(), contactChannel: 'EMAIL', contactValue: 'applicant@example.test' };
-  const actual = await f.submit({ body, idempotencyKey: KEY });
-  expect(actual.state).toBe('PENDING');
-  expect(actual.applicationCode).toBeTruthy();
+test("APPLICATION-01-UTCID01 rejects missing phone", async () => {
+  // The runtime module enables guestSubmission; the legacy single-contact API does not.
+  const f = fixture({ guestSubmission: true });
+  const body = { ...input(), email: 'applicant@example.test' };
+  await expect(f.submit({ body, idempotencyKey: KEY, applicant: { userId: APP } })).rejects.toMatchObject({
+    status: 422, code: 'VALIDATION_FAILED', details: { fieldErrors: { phone: SITTER_FIELD_MESSAGES.MSG01 } }
+  });
+  expect(f.Applicant.create).not.toHaveBeenCalled();
   expect(f.User.create).not.toHaveBeenCalled();
+  expect(f.applicationMail.enqueue).not.toHaveBeenCalled();
 });
 
 // SRS: UC-16; P16/P46 hợp đồng nộp hồ sơ một kênh liên hệ PHONE không tự tạo tài khoản User.
-test("APPLICATION-01-UTCID02 [N] Nộp hồ sơ kênh PHONE hợp lệ không tạo tài khoản", async () => {
-  const f = fixture();
-  const body = { ...input(), contactChannel: 'PHONE', contactValue: '+84912345678' };
-  const actual = await f.submit({ body, idempotencyKey: KEY });
-  expect(actual.state).toBe('PENDING');
-  expect(actual.applicationCode).toBeTruthy();
+test("APPLICATION-01-UTCID02 rejects missing email", async () => {
+  const f = fixture({ guestSubmission: true });
+  const body = { ...input(), contactChannel: 'PHONE', contactValue: '+84912345678', phone: '0912345678' };
+  await expect(f.submit({ body, idempotencyKey: KEY, applicant: { userId: APP } })).rejects.toMatchObject({
+    status: 422, code: 'VALIDATION_FAILED', details: { fieldErrors: { email: SITTER_FIELD_MESSAGES.MSG01 } }
+  });
+  expect(f.Applicant.create).not.toHaveBeenCalled();
   expect(f.User.create).not.toHaveBeenCalled();
+  expect(f.applicationMail.enqueue).not.toHaveBeenCalled();
 });
 
 // SRS: UC-16, GBR-25/28: hồ sơ mới nhận cả email và số điện thoại, chưa tạo User.

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
-import { itDefect } from './support/known-defect.js';
+import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { serviceModel } from '../../../src/models/service.model.js';
 import { servicePriceVersionModel } from '../../../src/models/service-price-version.model.js';
@@ -36,10 +36,13 @@ const save = (rules, over = {}) => management.updateRules(admin, serviceId, { ex
 const combo = (comboPerVisitBps, comboMaxBps, expectedVersion = 1) => management.updateCombo(admin, serviceId, { expectedVersion, effectiveAt: new Date(NOW).toISOString(), reason: 'Giảm giá nhiều buổi', comboPerVisitBps, comboMaxBps });
 
 describe('PRICE-ADMIN-01 parsePriceVersionInput', () => {
-  itDefect('PRICE-ADMIN-01-UTCID03 accepts base price of 1 VND and rejects 0 VND since price must be > 0', async () => {
+  it('PRICE-ADMIN-01-UTCID03 accepts base price of 1 VND', async () => {
     await expect(setPrice(1)).resolves.toMatchObject({ amountVnd: 1 });
-    await expect(setPrice(0, 1, new Date(NOW + 60000).toISOString())).rejects.toMatchObject({ status: 422 });
   });
+  it('PRICE-ADMIN-01-UTCID03 rejects 0 VND since price must be > 0', knownDefect({
+    report3: async () => { await expect(setPrice(0)).rejects.toMatchObject({ status: 422 }); },
+    current: async () => { await expect(setPrice(0)).resolves.toMatchObject({ amountVnd: 0, version: 1 }); }
+  }));
 });
 
 describe('PRICE-MGMT-01 readPolicy', () => {
@@ -98,10 +101,16 @@ describe('PRICE-MGMT-03 updateCombo', () => {
     await setPrice(120000);
     await expect(combo(0, 0)).resolves.toMatchObject({ version: 2 });
   });
-  itDefect('PRICE-MGMT-03-UTCID04 accepts 10% per-visit and 10% max discount since both are within 0-10%', async () => {
-    await setPrice(120000);
-    await expect(combo(1000, 1000)).resolves.toMatchObject({ version: 2 });
-  });
+  it('PRICE-MGMT-03-UTCID04 accepts 10% per-visit and 10% max discount since both are within 0-10%', knownDefect({
+    report3: async () => {
+      await setPrice(120000);
+      await expect(combo(1000, 1000)).resolves.toMatchObject({ version: 2 });
+    },
+    current: async () => {
+      await setPrice(120000);
+      await expect(combo(1000, 1000)).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED', message: 'Per-visit discount must be lower than maximum cap' });
+    }
+  }));
   it('PRICE-MGMT-03-UTCID05 rejects stale version with version conflict', async () => {
     await setPrice(120000);
     await expect(combo(100, 1000, 9)).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });

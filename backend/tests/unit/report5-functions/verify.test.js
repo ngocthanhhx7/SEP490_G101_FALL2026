@@ -126,6 +126,8 @@ async function expectLogin(f) {
   expectConsumed(f);
   expect(f.sessionService.issueInTransaction).toHaveBeenCalledTimes(1);
   expect(f.sessionService.issueInTransaction.mock.calls[0][0]).toBe(f.state.user);
+  expect(f.User.create).not.toHaveBeenCalled();
+  expect(f.Contact.updateMany).not.toHaveBeenCalled();
   expect(f.register).not.toHaveBeenCalled();
   expect(f.Contact.create).not.toHaveBeenCalled();
   expect(f.delivery.send).not.toHaveBeenCalled();
@@ -314,7 +316,21 @@ test("OTP-02-UTCID15 [A] Đã gửi lại mã: mã cũ không còn được ch�
   f.state.challenge.usedAt = new Date(NOW - 1000);
   f.state.challenge.invalidationReason = 'RESENT';
 
+  // The workbook's stale challenge must be rejected without authentication.
   await expectRejected(f, 'OTP_REPLACED', 400);
+
+  // The actual sign-in UI replaces challengeId after resend. Typing the old
+  // code into that new challenge must consume one failed attempt (GBR-07).
+  const latest = createFixture();
+  const newChallengeId = '10000000-0000-4000-8000-000000000003';
+  latest.state.challenge.challengeId = newChallengeId;
+  latest.state.challenge.codeDigest = createHmac('sha256', SECRET)
+    .update(`otp\0${newChallengeId}\0${latest.state.challenge.contactLookup}\0LOGIN\0${'004202'}`).digest('hex');
+  latest.input.challengeId = newChallengeId;
+  // The user still enters the previous six-digit code.
+  await expectRejected(latest, 'OTP_INCORRECT', 400);
+  expectWrongCount(latest, 1, false);
+  // Replays of the old challenge ID remain a separate API-contract question.
 });
 
 // SRS: SRS Glossary OTP (one-time password); UC-05 / GBR-07.

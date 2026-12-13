@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
-import { itDefect } from './support/known-defect.js';
+import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { createMongoCustomerReviewRepository } from '../../../src/services/reviews/mongo-customer-review.repository.js';
 import { createReviewService, safeReview } from '../../../src/services/reviews/review.service.js';
@@ -91,10 +91,14 @@ describe('VISIT-RATE-02 listByCustomer', () => {
     await expect(mine()).resolves.toMatchObject({ counts: { pending: 2, expired: 0 } });
   });
   // Report 3 GBR-54, UC-98: the customer is not told that an Admin hid the product rating.
-  itDefect('VISIT-RATE-02-UTCID04 hides HIDDEN moderation status from customer when product rating is hidden', async () => {
+  const hiddenStatuses = async () => {
     await productRating({ status: 'HIDDEN', hiddenReason: 'Có số điện thoại', hiddenAt: new Date(NOW) });
-    expect((await mine()).submitted.map(row => row.status)).not.toContain('HIDDEN');
-  });
+    return (await mine()).submitted.map(row => row.status);
+  };
+  it('VISIT-RATE-02-UTCID04 hides HIDDEN moderation status from customer when product rating is hidden', knownDefect({
+    report3: async () => { expect(await hiddenStatuses()).not.toContain('HIDDEN'); },
+    current: async () => { expect(await hiddenStatuses()).toEqual(['HIDDEN']); }
+  }));
 });
 describe('VISIT-RATE-03 listBySitter', () => {
   const list = over => repository.listBySitter({ sitterId: sitter.userId, ...over });

@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { itDefect } from './support/known-defect.js';
+import { knownDefect } from './support/known-defect.js';
 import { createRegistrationPolicyService } from '../../../src/services/registration-policy.service.js';
 import { parseRegistrationName, validateRegistrationChallenge, validateRegistrationVerification } from '../../../src/validators/customer-registration.validator.js';
 import { validateSitterApplicationFields } from '../../../src/validators/sitter-application-intake.validator.js';
@@ -71,9 +71,11 @@ describe('REG-IN-02 validateRegistrationChallenge', () => {
   it.each(['091234567', '09123456789'])('REG-IN-02-UTCID04 9-digit or 11-digit phone number (%s) returns MSG03', contact => {
     expect(() => validateRegistrationChallenge(body({ secondaryContact: { channel: 'PHONE', contact } }))).toThrow(fieldErrors({ phone: 'MSG03' }));
   });
-  itDefect('REG-IN-02-UTCID05 10-digit phone number starting with 0 is accepted per MSG03', () => {
-    expect(validateRegistrationChallenge(body({ secondaryContact: { channel: 'PHONE', contact: '0212345678' } })).secondaryContact.contact).toBe('+84212345678');
-  });
+  const landline = () => validateRegistrationChallenge(body({ secondaryContact: { channel: 'PHONE', contact: '0212345678' } }));
+  it('REG-IN-02-UTCID05 10-digit phone number starting with 0 is accepted per MSG03', knownDefect({
+    report3: () => { expect(landline().secondaryContact.contact).toBe('+84212345678'); },
+    current: () => { expect(landline).toThrow(fieldErrors({ phone: 'MSG03' })); }
+  }));
 });
 
 describe('REG-IN-03 validateRegistrationVerification', () => {
@@ -120,9 +122,10 @@ describe('APP-IN-01 validateSitterApplicationFields', () => {
     expect(check({ workAreas: areas(10) })).toEqual({ phone: '+84912345678' });
     expect(() => check({ workAreas: areas(11) })).toThrow(wrong(['workAreas']));
   });
-  itDefect('APP-IN-01-UTCID05 current residence address is optional', () => {
-    expect(check({ residence: '' })).toEqual({ phone: '+84912345678' });
-  });
+  it('APP-IN-01-UTCID05 current residence address is optional', knownDefect({
+    report3: () => { expect(check({ residence: '' })).toEqual({ phone: '+84912345678' }); },
+    current: () => { expect(() => check({ residence: '' })).toThrow(wrong(['residence'])); }
+  }));
 });
 
 describe('APP-MAIL-02 enqueue', () => {
