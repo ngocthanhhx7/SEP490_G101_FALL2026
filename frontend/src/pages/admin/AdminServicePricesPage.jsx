@@ -5,13 +5,14 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import './admin-service-prices.css';
 
+const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 const localDateTime = (value = new Date()) =>
   new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const errorMessage = error => {
   if (error?.status === 401) return 'Phiên làm việc đã hết hạn. Đăng nhập lại rồi thử tiếp.';
   if (error?.status === 403) return 'Chỉ quản trị viên được thay đổi cấu hình giá.';
   if (error?.status === 409) return 'Giá vừa được thay đổi ở nơi khác. Tải lại trước khi tiếp tục.';
-  if (error?.status === 422) return 'Vui lòng nhập số nguyên lớn hơn 0.';
+  if (error?.status === 422) return 'Giá phải là số nguyên VND lớn hơn 0 và các trường khác phải hợp lệ.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Chưa nhận được xác nhận. Tải lại để kiểm tra trạng thái.';
   return 'Không thể hoàn tất yêu cầu. Hãy tải lại và thử lại sau.';
 };
@@ -27,8 +28,10 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
   const [unitLabel, setUnitLabel] = useState('');
   const [effectiveAt, setEffectiveAt] = useState(localDateTime());
   const [reason, setReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const clearFieldError = key => setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
   const [history, setHistory] = useState({ serviceId: null, cursors: [null] });
   const apiRequest = useMemo(() => suppliedRequest ?? createApiClient({
     getCsrfToken: session.getCsrfToken, onUnauthorized: session.invalidate
@@ -57,26 +60,48 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
   const save = async event => {
     event.preventDefault();
     if (!selected || !isAdmin || pending || !historyReady) return;
-    if (!/^[1-9]\d*$/.test(amountText) || !Number.isSafeInteger(Number(amountText))) {
-      setFeedback({ state: 'error', text: 'Vui lòng nhập số nguyên lớn hơn 0.' });
+    const nextErrors = {};
+    const trimmedAmount = amountText.trim();
+    if (!trimmedAmount) {
+      nextErrors.amountText = REQUIRED_MESSAGE;
+    } else if (!/^[1-9]\d*$/.test(trimmedAmount) || !Number.isSafeInteger(Number(trimmedAmount))) {
+      nextErrors.amountText = 'Vui lòng nhập số nguyên lớn hơn 0.';
+    }
+    const trimmedUnit = unitLabel.trim();
+    if (!trimmedUnit) {
+      nextErrors.unitLabel = REQUIRED_MESSAGE;
+    } else if (trimmedUnit.length < 2 || trimmedUnit.length > 80) {
+      nextErrors.unitLabel = 'Nhập đơn vị áp dụng từ 2 đến 80 ký tự.';
+    }
+    const date = effectiveAt ? new Date(effectiveAt) : null;
+    if (!effectiveAt) {
+      nextErrors.effectiveAt = REQUIRED_MESSAGE;
+    } else if (!Number.isFinite(date.getTime())) {
+      nextErrors.effectiveAt = 'Chọn thời điểm hiệu lực hợp lệ.';
+    }
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
+      nextErrors.reason = REQUIRED_MESSAGE;
+    } else if (trimmedReason.length < 3 || trimmedReason.length > 500) {
+      nextErrors.reason = 'Nhập lý do từ 3 đến 500 ký tự.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setFeedback(nextErrors.amountText ? { state: 'error', text: nextErrors.amountText } : null);
       return;
     }
-    const date = new Date(effectiveAt);
-    if (!Number.isFinite(date.getTime())) {
-      setFeedback({ state: 'error', text: 'Chọn thời điểm hiệu lực hợp lệ.' });
-      return;
-    }
+    setFieldErrors({});
     setPending(true); setFeedback(null);
     const body = {
       expectedVersion: pricesResource.data?.latestVersion ?? 0,
-      amountVnd: Number(amountText), unitLabel: unitLabel.trim(), effectiveAt: date.toISOString(), reason: reason.trim()
+      amountVnd: Number(trimmedAmount), unitLabel: trimmedUnit, effectiveAt: date.toISOString(), reason: trimmedReason
     };
     try {
       const response = await apiRequest('/service-prices/admin/' + selected.id, { method: 'POST', body });
       if (response.pending) setFeedback({ state: 'pending', text: 'Yêu cầu đang xử lý. Tải lại để xác nhận.' });
       else {
         setFeedback({ state: 'success', text: 'Đã lưu phiên bản giá mới.' });
-        setAmountText(''); setUnitLabel(''); setReason(''); setEffectiveAt(localDateTime());
+        setAmountText(''); setUnitLabel(''); setReason(''); setEffectiveAt(localDateTime()); setFieldErrors({});
         resetHistory();
       }
     } catch (error) {
@@ -113,7 +138,7 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
         {servicesResource.status === 'empty' && <Notice state="empty" title="Chưa có dịch vụ">Tạo dịch vụ trước khi cấu hình giá.</Notice>}
         {services.length > 0 && <ul className="admin-price-service-items">{services.map(service => <li key={service.id}>
           <button type="button" disabled={pending} aria-pressed={selected?.id === service.id} onClick={() => {
-            setSelectedId(service.id); setHistory({ serviceId: service.id, cursors: [null] }); setFeedback(null);
+            setSelectedId(service.id); setHistory({ serviceId: service.id, cursors: [null] }); setFeedback(null); setFieldErrors({});
           }}>
             <strong>{service.name}</strong><small>{service.code}</small>
           </button>
@@ -146,13 +171,19 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
         {isAdmin && selected && <form className="admin-price-form" noValidate onSubmit={save}>
           <h3>Tạo phiên bản giá</h3>
           <Input label="Giá (VND)" required inputMode="numeric" pattern="[1-9][0-9]*" value={amountText}
-            onChange={event => setAmountText(event.target.value)} hint="Chỉ nhập số nguyên lớn hơn 0; không nhập dấu phân cách." />
+            error={fieldErrors.amountText}
+            onChange={event => { setAmountText(event.target.value); clearFieldError('amountText'); }}
+            hint="Chỉ nhập số nguyên lớn hơn 0; không nhập dấu phân cách." />
           <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unitLabel}
-            onChange={event => setUnitLabel(event.target.value)} hint="Dùng đơn vị tính đã được nhóm thống nhất cho dịch vụ." />
+            error={fieldErrors.unitLabel}
+            onChange={event => { setUnitLabel(event.target.value); clearFieldError('unitLabel'); }}
+            hint="Dùng đơn vị tính đã được nhóm thống nhất cho dịch vụ." />
           <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt}
-            onChange={event => setEffectiveAt(event.target.value)} />
+            error={fieldErrors.effectiveAt}
+            onChange={event => { setEffectiveAt(event.target.value); clearFieldError('effectiveAt'); }} />
           <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason}
-            onChange={event => setReason(event.target.value)} />
+            error={fieldErrors.reason}
+            onChange={event => { setReason(event.target.value); clearFieldError('reason'); }} />
           <Button type="submit" disabled={!historyReady} loading={pending} loadingLabel="Đang lưu…">Lưu phiên bản giá</Button>
         </form>}
       </section>

@@ -57,8 +57,64 @@ test('Admin is blocked from submitting 0 or negative base price before calling t
   for (const invalidAmount of ['0', '-5000']) {
     fireEvent.change(screen.getByLabelText('Giá (VND)', { exact: false }), { target: { value: invalidAmount } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu phiên bản giá' }));
-    expect(await screen.findByText('Vui lòng nhập số nguyên lớn hơn 0.')).toBeVisible();
+    expect(await screen.findByLabelText('Giá (VND)', { exact: false })).toHaveAccessibleDescription(expect.stringContaining('Vui lòng nhập số nguyên lớn hơn 0.'));
   }
+  expect(apiRequest.mock.calls.filter(([, opts]) => opts?.method === 'POST')).toHaveLength(0);
+});
+
+test('Valid base price 95000 with missing or too-short unit, effectiveAt or reason blocks POST and flags only the invalid field', async () => {
+  const apiRequest = jest.fn(async (path, options = {}) => {
+    if (path === '/services/admin') return { data: [service], status: 200 };
+    if (path === '/service-prices/admin/' + service.id + '/history?limit=20' && !options.method) {
+      return { data: { prices: [], latestVersion: 0, nextCursor: null }, status: 200 };
+    }
+    throw new Error('POST should not be called when required fields are invalid');
+  });
+  renderPage(apiRequest);
+
+  expect(await screen.findByText('Chưa cấu hình giá')).toBeVisible();
+  const amountInput = screen.getByLabelText('Giá (VND)', { exact: false });
+  const unitInput = screen.getByLabelText('Đơn vị áp dụng', { exact: false });
+  const effectiveInput = screen.getByLabelText('Thời điểm hiệu lực', { exact: false });
+  const reasonInput = screen.getByLabelText('Lý do thay đổi', { exact: false });
+  const submit = screen.getByRole('button', { name: 'Lưu phiên bản giá' });
+
+  // Valid price 95000 + valid unit + empty reason -> blocks POST, flags reason, does NOT show price error
+  fireEvent.change(amountInput, { target: { value: '95000' } });
+  fireEvent.change(unitInput, { target: { value: 'mỗi lượt' } });
+  fireEvent.change(reasonInput, { target: { value: '' } });
+  fireEvent.click(submit);
+  expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+  expect(reasonInput).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(amountInput).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByText('Vui lòng nhập số nguyên lớn hơn 0.')).not.toBeInTheDocument();
+
+  // Short reason (< 3 chars)
+  fireEvent.change(reasonInput, { target: { value: 'ab' } });
+  fireEvent.click(submit);
+  expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+  expect(reasonInput).toHaveAccessibleDescription('Nhập lý do từ 3 đến 500 ký tự.');
+  expect(screen.queryByText('Vui lòng nhập số nguyên lớn hơn 0.')).not.toBeInTheDocument();
+
+  // Missing unit + valid reason
+  fireEvent.change(reasonInput, { target: { value: 'Cập nhật giá hợp lệ' } });
+  fireEvent.change(unitInput, { target: { value: '' } });
+  fireEvent.click(submit);
+  expect(unitInput).toHaveAttribute('aria-invalid', 'true');
+  expect(unitInput).toHaveAccessibleDescription(expect.stringContaining('Trường này là bắt buộc.'));
+  expect(amountInput).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByText('Vui lòng nhập số nguyên lớn hơn 0.')).not.toBeInTheDocument();
+
+  // Short unit (< 2 chars) and missing effectiveAt
+  fireEvent.change(unitInput, { target: { value: 'x' } });
+  fireEvent.change(effectiveInput, { target: { value: '' } });
+  fireEvent.click(submit);
+  expect(unitInput).toHaveAttribute('aria-invalid', 'true');
+  expect(unitInput).toHaveAccessibleDescription(expect.stringContaining('Nhập đơn vị áp dụng từ 2 đến 80 ký tự.'));
+  expect(effectiveInput).toHaveAttribute('aria-invalid', 'true');
+  expect(effectiveInput).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(screen.queryByText('Vui lòng nhập số nguyên lớn hơn 0.')).not.toBeInTheDocument();
+
   expect(apiRequest.mock.calls.filter(([, opts]) => opts?.method === 'POST')).toHaveLength(0);
 });
 
