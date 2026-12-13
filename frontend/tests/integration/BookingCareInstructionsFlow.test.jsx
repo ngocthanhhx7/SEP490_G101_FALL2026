@@ -25,7 +25,8 @@ test('Khách thấy đúng nhãn và cờ bắt buộc của việc khoá bắt 
   withSession(<BookingCareInstructionsPage api={api} bookingId={BOOKING_ID} />);
   await screen.findByText('Chơi cùng bé');
   expect(screen.getByText('Mặc định theo dịch vụ')).toBeVisible();
-  expect(screen.getAllByText('Bắt buộc theo dịch vụ')).toHaveLength(2);
+  expect(screen.getAllByText('Bắt buộc · Mặc định')).toHaveLength(2);
+  expect(screen.getByRole('heading', { name: 'Việc cần làm trong buổi' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Xoá dặn dò 2' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hướng dẫn' }));
@@ -163,7 +164,7 @@ test('customer edits feeding instructions, adds task, confirms and sees MSG51 to
 
   fireEvent.click(screen.getByRole('button', { name: /Cập nhật hướng dẫn/ }));
   fireEvent.change(await screen.findByLabelText('Cho ăn (Milo)'), { target: { value: 'Pate gà' } });
-  fireEvent.click(screen.getByRole('button', { name: /Thêm dặn dò riêng/i }));
+  fireEvent.click(screen.getByRole('button', { name: /Thêm việc/i }));
   const customInputs = screen.getAllByLabelText(/Dặn dò bổ sung \d+/);
   fireEvent.change(customInputs.at(-1), { target: { value: 'Chải lông' } });
   expect(screen.queryByRole('checkbox', { name: /Bắt buộc/i })).not.toBeInTheDocument();

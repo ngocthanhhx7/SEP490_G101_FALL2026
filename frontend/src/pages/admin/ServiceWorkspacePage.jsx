@@ -230,7 +230,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
         setError('Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).');
         return;
       }
-    } else if (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
+    } else if (!/^[1-9]\d*$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
       setError('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.');
       return;
     }
@@ -248,7 +248,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
     {resource.status === 'success' && <>
       <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Phiên bản</th><th>{mode === 'combo' ? 'Ưu đãi mỗi lượt / tối đa' : 'Giá / đơn vị'}</th><th>Hiệu lực</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.version}><td>{row.version}</td><td>{mode === 'combo' ? `${row.comboPerVisitBps / 100}% / ${row.comboMaxBps / 100}%` : money(row.amountVnd) + ' / ' + row.unitLabel}</td><td>{date(row.effectiveAt)}</td></tr>)}</tbody></table></div>
-      <form className="workspace-form" onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
+      <form className="workspace-form" noValidate onSubmit={save}><h3>{mode === 'combo' ? 'Điều chỉnh ưu đãi nhiều buổi' : 'Cập nhật giá'}</h3>
         {mode === 'combo' ? <><Input label="Giảm mỗi lượt (%)" type="number" min="0" max="10" step="0.01" value={perVisit || (perVisit === '0' ? '0' : '')} placeholder={String((latest?.comboPerVisitBps ?? 0) / 100)} onChange={e => setPerVisit(e.target.value)} />
           <Input label="Giảm tối đa (%)" type="number" min="0" max="10" step="0.01" value={maximum} placeholder={String((latest?.comboMaxBps ?? 0) / 100)} onChange={e => setMaximum(e.target.value)} />
           <div className="pwc-combo-preview" aria-label="Xem trước mức giảm theo số buổi">
@@ -270,7 +270,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
                 : 'Nếu giữ mức này, khách đặt 1 buổi đã đạt mức giảm tối đa. Hãy đặt giảm mỗi lượt nhỏ hơn trần tối đa (hoặc nhập 0 và 0 để tắt).'}
             </Notice>
           )}</>
-          : <><Input label="Giá (VND)" required inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={amount} onChange={e => setAmount(e.target.value)} />
+          : <><Input label="Giá (VND)" required inputMode="numeric" pattern="[1-9][0-9]*" value={amount} onChange={e => setAmount(e.target.value)} />
             <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit} onChange={e => setUnit(e.target.value)} /></>}
         <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
         <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />

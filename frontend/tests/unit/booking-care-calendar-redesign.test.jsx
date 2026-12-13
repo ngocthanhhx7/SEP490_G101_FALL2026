@@ -176,7 +176,7 @@ test('A full service checklist reserves 15 tasks and pet condition before adding
   const lockedTasks = Array.from({ length: 16 }, (_, i) => ({ label: `Quy trình ${i}`, locked: true }));
   const tasks = Array.from({ length: 14 }, (_, i) => ({ label: `Dặn dò ${i}` }));
   const { rerender } = render(<CareInstructionsEditor lockedTasks={lockedTasks} value={{ tasks }} />);
-  expect(screen.getByRole('button', { name: 'Thêm dặn dò riêng' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Thêm việc' })).toBeDisabled();
   rerender(<CareInstructionsEditor lockedTasks={lockedTasks} value={{ tasks: tasks.slice(1) }} />);
-  expect(screen.getByRole('button', { name: 'Thêm dặn dò riêng' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Thêm việc' })).toBeEnabled();
 });

@@ -86,7 +86,7 @@ function normalizeListQuery(query, allowedKeys) {
   return { search: search.trim(), role, state, limit, cursor };
 }
 
-export function createUserAdminService({ connection, User, Contact, Avatar, Audit, sessionService,
+export function createUserAdminService({ connection, User, Contact, Avatar, Audit, SitterStatus = null, sessionService,
   contactCrypto, cursorSecret, clock = Date.now }) {
   if (!connection?.transaction || !User || !Contact || !Audit
     || typeof sessionService?.revokeUserSessions !== 'function'
@@ -109,11 +109,26 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     return grouped;
   }
 
-  async function views(users) {
+  function effectiveState(user, suspendedIdSet) {
+    if (user.state === 'ACTIVE' && Array.isArray(user.roles) && user.roles.includes('PET_SITTER')
+      && suspendedIdSet.has(String(user._id))) {
+      return 'SUSPENDED';
+    }
+    return user.state;
+  }
+
+  async function suspendedSitterIds() {
+    const statusModel = SitterStatus ?? connection?.models?.SitterStatus ?? null;
+    if (typeof statusModel?.find !== 'function') return [];
+    const rows = await statusModel.find({ status: 'SUSPENDED' }).select('userId').lean();
+    return rows.map(row => row.userId).filter(Boolean);
+  }
+
+  async function views(users, suspendedIdSet = new Set()) {
     const contacts = await contactViews(users);
     return users.map(user => ({
       id: user._id.toString(), displayName: user.displayName, roles: [...user.roles],
-      state: user.state, version: user.version,
+      state: effectiveState(user, suspendedIdSet), version: user.version,
       createdAt: new Date(user.createdAt).toISOString(), updatedAt: new Date(user.updatedAt).toISOString(),
       contacts: contacts.get(user._id.toString()) ?? []
     }));
@@ -122,9 +137,8 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
   async function list(query) {
     const filters = normalizeListQuery(query, new Set(['search', 'role', 'state', 'limit', 'cursor']));
     const fingerprint = filterFingerprint(filters);
-    const conditions = [{ synthetic: { $ne: true } }];
-    if (filters.role) conditions.push({ roles: filters.role });
-    if (filters.state) conditions.push({ state: filters.state });
+    const baseConditions = [{ synthetic: { $ne: true } }];
+    if (filters.role) baseConditions.push({ roles: filters.role });
     if (filters.search) {
       const namePattern = new RegExp(escapeRegex(filters.search), 'i');
       const needle = filters.search.toLowerCase();
@@ -146,10 +160,26 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
           matchedUserIds.push(item.userId);
         }
       }
-      conditions.push(matchedUserIds.length
+      baseConditions.push(matchedUserIds.length
         ? { $or: [{ displayName: namePattern }, { _id: { $in: matchedUserIds } }] }
         : { displayName: namePattern });
     }
+
+    const suspendedIds = await suspendedSitterIds();
+    const suspendedIdSet = new Set(suspendedIds.map(String));
+    const activeStateCondition = suspendedIds.length
+      ? { state: 'ACTIVE', $nor: [{ roles: 'PET_SITTER', _id: { $in: suspendedIds } }] }
+      : { state: 'ACTIVE' };
+    const lockedStateCondition = { state: 'LOCKED' };
+    const suspendedStateCondition = suspendedIds.length
+      ? { $or: [{ state: 'SUSPENDED' }, { state: 'ACTIVE', roles: 'PET_SITTER', _id: { $in: suspendedIds } }] }
+      : { state: 'SUSPENDED' };
+
+    const conditions = [...baseConditions];
+    if (filters.state === 'ACTIVE') conditions.push(activeStateCondition);
+    else if (filters.state === 'LOCKED') conditions.push(lockedStateCondition);
+    else if (filters.state === 'SUSPENDED') conditions.push(suspendedStateCondition);
+
     if (filters.cursor) {
       const position = cursor.decode(filters.cursor, fingerprint);
       conditions.push({ $or: [
@@ -157,15 +187,37 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
         { createdAt: position.createdAt, _id: { $lt: position.id } }
       ] });
     }
-    const users = await User.find({ $and: conditions }).select('displayName roles state version createdAt updatedAt')
-      .sort({ createdAt: -1, _id: -1 }).limit(filters.limit + 1).lean();
+
+    const countsPromise = typeof User.countDocuments === 'function'
+      ? Promise.all([
+        User.countDocuments({ $and: baseConditions }),
+        User.countDocuments({ $and: [...baseConditions, activeStateCondition] }),
+        User.countDocuments({ $and: [...baseConditions, lockedStateCondition] }),
+        User.countDocuments({ $and: [...baseConditions, suspendedStateCondition] })
+      ]).then(([all, active, locked, suspended]) => ({ all, active, locked, suspended }))
+      : User.find({ $and: baseConditions }).select('roles state').lean().then(matching => {
+        let active = 0; let locked = 0; let suspended = 0;
+        for (const row of matching) {
+          const st = effectiveState(row, suspendedIdSet);
+          if (st === 'ACTIVE') active += 1;
+          else if (st === 'LOCKED') locked += 1;
+          else if (st === 'SUSPENDED') suspended += 1;
+        }
+        return { all: matching.length, active, locked, suspended };
+      });
+
+    const [users, counts] = await Promise.all([
+      User.find({ $and: conditions }).select('displayName roles state version createdAt updatedAt')
+        .sort({ createdAt: -1, _id: -1 }).limit(filters.limit + 1).lean(),
+      countsPromise
+    ]);
     const hasMore = users.length > filters.limit;
     const page = users.slice(0, filters.limit);
     const nextCursor = hasMore && page.length
       ? cursor.encode({ createdAt: new Date(page.at(-1).createdAt).toISOString(), id: page.at(-1)._id.toString() }, fingerprint)
       : null;
     const [accounts, photos] = await Promise.all([
-      views(page),
+      views(page, suspendedIdSet),
       page.length && Avatar
         ? Avatar.find({ _id: { $in: page.map(user => `user:${user._id}`) }, present: true }).select('_id').lean()
         : []
@@ -173,7 +225,8 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
     const photoIds = new Set(photos.map(photo => photo._id));
     return {
       users: accounts.map(account => photoIds.has(`user:${account.id}`) ? { ...account, hasAvatar: true } : account),
-      nextCursor
+      nextCursor,
+      counts
     };
   }
 
@@ -188,7 +241,14 @@ export function createUserAdminService({ connection, User, Contact, Avatar, Audi
   async function getById(userId) {
     const user = await findAccount(userId,
       'displayName roles state version createdAt updatedAt +familyAndMiddleName +givenName +birthDate +gender');
-    const [account] = await views([user]);
+    const statusModel = SitterStatus ?? connection?.models?.SitterStatus ?? null;
+    const suspendedIdSet = new Set();
+    if (user.state === 'ACTIVE' && Array.isArray(user.roles) && user.roles.includes('PET_SITTER')
+      && typeof statusModel?.exists === 'function') {
+      const suspended = await statusModel.exists({ userId: user._id, status: 'SUSPENDED' });
+      if (suspended) suspendedIdSet.add(String(user._id));
+    }
+    const [account] = await views([user], suspendedIdSet);
     return {
       ...account,
       fullName: [user.familyAndMiddleName, user.givenName].filter(Boolean).join(' ') || user.displayName,

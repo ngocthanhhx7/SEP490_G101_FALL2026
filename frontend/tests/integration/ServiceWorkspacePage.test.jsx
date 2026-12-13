@@ -323,3 +323,16 @@ test('Admin opens service photo dialog, uploads with CAS version, and deletes ph
   ));
   expect(within(dialog).queryByText('Ảnh thư viện mới')).not.toBeInTheDocument();
 });
+
+test('blocks zero and negative base prices before sending POST in service price editor', async () => {
+  const request = setup();
+  await action('Cập nhật giá');
+  const priceDialog = screen.getByRole('dialog');
+  fireEvent.change(await within(priceDialog).findByLabelText(/Lý do thay đổi/), { target: { value: 'Kiểm tra giá 0 và âm' } });
+  for (const invalidAmount of ['0', '-1000']) {
+    fireEvent.change(within(priceDialog).getByLabelText(/Giá \(VND\)/), { target: { value: invalidAmount } });
+    fireEvent.click(within(priceDialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
+    expect(await within(priceDialog).findByText('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.')).toBeVisible();
+  }
+  expect(request.mock.calls.filter(([path, opts]) => path.startsWith('/service-prices/admin/') && opts?.method === 'POST')).toHaveLength(0);
+});

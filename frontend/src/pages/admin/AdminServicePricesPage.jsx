@@ -11,7 +11,7 @@ const errorMessage = error => {
   if (error?.status === 401) return 'Phiên làm việc đã hết hạn. Đăng nhập lại rồi thử tiếp.';
   if (error?.status === 403) return 'Chỉ quản trị viên được thay đổi cấu hình giá.';
   if (error?.status === 409) return 'Giá vừa được thay đổi ở nơi khác. Tải lại trước khi tiếp tục.';
-  if (error?.status === 422) return 'Giá phải là số nguyên VND không âm và các trường khác phải hợp lệ.';
+  if (error?.status === 422) return 'Vui lòng nhập số nguyên lớn hơn 0.';
   if (error?.code === 'TIMEOUT' || error?.code === 'NETWORK_ERROR') return 'Chưa nhận được xác nhận. Tải lại để kiểm tra trạng thái.';
   return 'Không thể hoàn tất yêu cầu. Hãy tải lại và thử lại sau.';
 };
@@ -57,8 +57,8 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
   const save = async event => {
     event.preventDefault();
     if (!selected || !isAdmin || pending || !historyReady) return;
-    if (!/^(0|[1-9]\d*)$/.test(amountText) || !Number.isSafeInteger(Number(amountText))) {
-      setFeedback({ state: 'error', text: 'Nhập số nguyên VND từ 0 đến giới hạn số nguyên an toàn.' });
+    if (!/^[1-9]\d*$/.test(amountText) || !Number.isSafeInteger(Number(amountText))) {
+      setFeedback({ state: 'error', text: 'Vui lòng nhập số nguyên lớn hơn 0.' });
       return;
     }
     const date = new Date(effectiveAt);
@@ -143,10 +143,10 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
             onClick={() => setHistory({ serviceId: selected.id, cursors: [...cursors, pricesResource.data.nextCursor] })}>Trang sau</Button>
           <Button variant="secondary" disabled={pending} onClick={resetHistory}>Tải lại lịch sử</Button>
         </nav>
-        {isAdmin && selected && <form className="admin-price-form" onSubmit={save}>
+        {isAdmin && selected && <form className="admin-price-form" noValidate onSubmit={save}>
           <h3>Tạo phiên bản giá</h3>
-          <Input label="Giá (VND)" required inputMode="numeric" pattern="(0|[1-9][0-9]*)" value={amountText}
-            onChange={event => setAmountText(event.target.value)} hint="Chỉ nhập số nguyên không âm; không nhập dấu phân cách." />
+          <Input label="Giá (VND)" required inputMode="numeric" pattern="[1-9][0-9]*" value={amountText}
+            onChange={event => setAmountText(event.target.value)} hint="Chỉ nhập số nguyên lớn hơn 0; không nhập dấu phân cách." />
           <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unitLabel}
             onChange={event => setUnitLabel(event.target.value)} hint="Dùng đơn vị tính đã được nhóm thống nhất cho dịch vụ." />
           <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt}

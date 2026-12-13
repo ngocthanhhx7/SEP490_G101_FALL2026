@@ -39,6 +39,29 @@ test('Admin writes an integer VND price with explicit unit and effective time', 
   expect(await screen.findByText('Đã lưu phiên bản giá mới.')).toBeVisible();
 });
 
+test('Admin is blocked from submitting 0 or negative base price before calling the API', async () => {
+  const apiRequest = jest.fn(async (path, options = {}) => {
+    if (path === '/services/admin') return { data: [service], status: 200 };
+    if (path === '/service-prices/admin/' + service.id + '/history?limit=20' && !options.method) {
+      return { data: { prices: [], latestVersion: 0, nextCursor: null }, status: 200 };
+    }
+    throw new Error('POST should not be called for invalid price');
+  });
+  renderPage(apiRequest);
+
+  expect(await screen.findByRole('heading', { name: 'Cấu hình giá dịch vụ' })).toBeVisible();
+  expect(await screen.findByText('Chưa cấu hình giá')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Đơn vị áp dụng', { exact: false }), { target: { value: 'mỗi lượt' } });
+  fireEvent.change(screen.getByLabelText('Lý do thay đổi', { exact: false }), { target: { value: 'Kiểm tra biên giá' } });
+
+  for (const invalidAmount of ['0', '-5000']) {
+    fireEvent.change(screen.getByLabelText('Giá (VND)', { exact: false }), { target: { value: invalidAmount } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu phiên bản giá' }));
+    expect(await screen.findByText('Vui lòng nhập số nguyên lớn hơn 0.')).toBeVisible();
+  }
+  expect(apiRequest.mock.calls.filter(([, opts]) => opts?.method === 'POST')).toHaveLength(0);
+});
+
 test('Staff can view price history without a price editor', async () => {
   const apiRequest = jest.fn(async path => path === '/services/admin'
     ? { data: [service], status: 200 }

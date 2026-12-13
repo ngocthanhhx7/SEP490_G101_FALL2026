@@ -410,7 +410,19 @@ async function listUnifiedBookings({ connection, cursor, parsed, context, phones
     if (strippedPattern && strippedPattern !== pattern) {
       or.push({ bookingCode: { $regex: strippedPattern, $options: 'i' } }, { code: { $regex: strippedPattern, $options: 'i' } });
     }
-    if (/^[a-f0-9]{24}$/i.test(strippedCode)) or.push({ _id: new Types.ObjectId(strippedCode) });
+    if (/^[a-f0-9]{24}$/i.test(strippedCode)) {
+      or.push({ _id: new Types.ObjectId(strippedCode) });
+    } else if (/^[a-f0-9]{6,23}$/i.test(strippedCode)) {
+      or.push({
+        $expr: {
+          $regexMatch: {
+            input: { $toString: '$_id' },
+            regex: `${strippedCode}$`,
+            options: 'i'
+          }
+        }
+      });
+    }
     if (matchedUserIds.length) or.push({ customerId: { $in: matchedUserIds } });
     bookingFilter.$or = or;
   }
@@ -428,8 +440,25 @@ async function listUnifiedBookings({ connection, cursor, parsed, context, phones
   }
   if (parsed.search) {
     const pattern = escapeRegex(parsed.search);
+    const strippedCode = stripBookingCodePrefix(parsed.search);
+    const strippedPattern = strippedCode ? escapeRegex(strippedCode) : '';
     const or = [{ code: { $regex: pattern, $options: 'i' } }];
-    if (/^[a-f0-9]{24}$/i.test(parsed.search.trim())) or.push({ _id: new Types.ObjectId(parsed.search.trim()) });
+    if (strippedPattern && strippedPattern !== pattern) {
+      or.push({ code: { $regex: strippedPattern, $options: 'i' } });
+    }
+    if (/^[a-f0-9]{24}$/i.test(strippedCode)) {
+      or.push({ _id: new Types.ObjectId(strippedCode) });
+    } else if (/^[a-f0-9]{6,23}$/i.test(strippedCode)) {
+      or.push({
+        $expr: {
+          $regexMatch: {
+            input: { $toString: '$_id' },
+            regex: `${strippedCode}$`,
+            options: 'i'
+          }
+        }
+      });
+    }
     if (matchedUserIds.length) or.push({ customerId: { $in: matchedUserIds } });
     groomingFilter.$or = or;
   }
