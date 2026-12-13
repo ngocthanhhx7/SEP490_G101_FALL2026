@@ -3,16 +3,15 @@ import { Types } from 'mongoose';
 import { sitterPublicProfileModels } from '../models/sitter-public-profile.model.js';
 import { userModel } from '../models/user.model.js';
 import { sitterApplicationModels } from '../models/sitter-application.model.js';
-import { DEMO_WORK_AREAS } from '../constants/demo-work-areas.js';
 import { validatePublicProfileCommand, validateSelfProfileCommand } from '../validators/sitter-public-profile.validator.js';
 import { hasRole } from '../utils/roles.js';
 import { AppError } from '../utils/app-error.js';
 import { createScopedCursor } from '../utils/scoped-cursor.js';
 import { findActiveEmployeeCodes } from './payroll/employee-code.service.js';
+import { resolveAreaLabels } from './service-area-labels.service.js';
 
 const fail = (status, code) => { throw new AppError(status, code, code); };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const demoAreaLabels = new Map(DEMO_WORK_AREAS.map(area => [area.code, area.label]));
 function project(row) {
   return row ? { userId: String(row.userId), bio: row.bio,
     ...(row.experience ? { experience: row.experience } : {}),
@@ -91,22 +90,6 @@ export function createSitterPublicProfileService({ connection, cursorSecret, clo
       } catch (error) { if (error.code !== 11000 || attempt >= 2) throw error; }
     }
   }
-  async function resolveAreaLabels(rawAreas, session = null) {
-    const codes = [...new Set((rawAreas ?? []).filter(value => typeof value === 'string' && value.trim()))];
-    if (!codes.length) return [];
-    let catalogRows = [];
-    if (connection.db) {
-      const hasAreas = (await connection.db.listCollections({ name: 'serviceareas' }, { nameOnly: true }).toArray()).length > 0;
-      if (hasAreas) {
-        catalogRows = await connection.db.collection('serviceareas')
-          .find({ _id: { $in: codes } }, { ...(session ? { session } : {}), projection: { label: 1 }, maxTimeMS: 2000 })
-          .toArray();
-      }
-    }
-    const dbLabels = new Map(catalogRows.map(row => [String(row._id), row.label]));
-    return codes.map(code => dbLabels.get(code) ?? demoAreaLabels.get(code) ?? code);
-  }
-
   async function readSelfMetrics(userId) {
     const oid = new Types.ObjectId(userId);
     const collections = connection.db
@@ -138,7 +121,7 @@ export function createSitterPublicProfileService({ connection, cursorSecret, clo
   async function buildSelfProfileView(user, row) {
     const metrics = await readSelfMetrics(String(user._id));
     const areaSource = metrics.rawAreas.length ? metrics.rawAreas : (row?.areas ?? []);
-    const areas = await resolveAreaLabels(areaSource);
+    const areas = await resolveAreaLabels(connection, areaSource);
     return {
       id: String(user._id),
       displayName: user.displayName,
