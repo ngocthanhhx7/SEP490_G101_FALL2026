@@ -329,6 +329,8 @@ export function createProductRatingService({ connection, clock = Date.now }) {
       requireRatingViewer(actor);
       const isAdmin = actor.roles.includes('ADMIN');
       const parsed = parseAdminRatingListQuery(query);
+      if (!isAdmin && parsed.status === 'HIDDEN') throw productSalesErrors.forbidden();
+      if (!isAdmin) parsed.status = 'SHOWN';
       const { page, limit } = parsed;
       const filter = buildAdminRatingFilter(parsed);
       const [docs, total, summary] = await Promise.all([

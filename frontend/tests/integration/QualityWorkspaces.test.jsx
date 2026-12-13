@@ -95,11 +95,13 @@ test('StaffQualityReviewsPage and SaleStaffProductRatingsPage enforce read-only 
 
   const { unmount } = render(<StaffQualityReviewsPage api={reviewApi} />);
   expect(await screen.findByText('Sitter A')).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Tạm giữ' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Ẩn' })).not.toBeInTheDocument();
   unmount();
 
   render(<SaleStaffProductRatingsPage api={productApi} qualityApi={reviewApi} />);
   expect(await screen.findByText('Hạt chó')).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Đã ẩn' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Ẩn' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Hiện lại' })).not.toBeInTheDocument();
 });

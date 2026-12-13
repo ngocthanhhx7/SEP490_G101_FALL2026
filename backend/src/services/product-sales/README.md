@@ -180,3 +180,5 @@ only, return shortened customer names (`shortenCustomerName`, e.g.
 Admin moderation (`GET /api/v1/admin/product-ratings`, `hide`, `show`) is
 Admin-only, requires a non-empty hide reason (`MSG01`, max 500 chars), records
 the moderating Admin and timestamp, and never notifies the customer.
+Sale Staff receives only SHOWN product ratings with masked customer identity.
+Explicit HIDDEN filters return 403. Lists, totals and response rates share this scope.

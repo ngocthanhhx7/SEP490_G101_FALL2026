@@ -257,7 +257,7 @@ export function AdminProductRatingsPage({ api, qualityApi: suppliedQualityApi, d
       )}
 
       {showUnifiedWorkspace && activeTab === 'sitters' && (
-        <SitterReviewsTablePanel fetchSitterReviews={qualityApi.listOperationsReviews} />
+        <SitterReviewsTablePanel canViewWithheld fetchSitterReviews={qualityApi.listOperationsReviews} />
       )}
 
       {hidingItem && (
