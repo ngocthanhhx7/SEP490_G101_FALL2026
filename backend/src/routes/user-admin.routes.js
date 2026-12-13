@@ -5,6 +5,7 @@ import { identityModels } from '../models/identity.model.js';
 import { userModel } from '../models/user.model.js';
 import { avatarModel } from '../models/avatar.model.js';
 import { userAdminAuditModel } from '../models/user-admin-audit.model.js';
+import { sitterApplicationModels } from '../models/sitter-application.model.js';
 import {
   requireCsrf,
   requireRoles,
@@ -35,6 +36,7 @@ export function userAdminModule({ config, connection, clock = Date.now } = {}) {
     Avatar: avatarModel(connection),
     Contact: models.Contact,
     Audit: userAdminAuditModel(connection),
+    SitterStatus: sitterApplicationModels(connection).SitterStatus,
     sessionService,
     contactCrypto,
     cursorSecret: config.auth.tokenSecret,

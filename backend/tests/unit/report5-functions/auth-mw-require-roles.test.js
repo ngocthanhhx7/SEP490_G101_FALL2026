@@ -21,7 +21,7 @@ function expectRejected(f, code = 'FORBIDDEN', status = 403) {
   expect(f.next).toHaveBeenCalledTimes(1);
   const error = f.next.mock.calls[0][0];
   expect(error).toMatchObject({ name: 'AppError', status, code,
-    message: code === 'UNAUTHENTICATED' ? 'Authentication required' : 'Action is not permitted' });
+    message: code === 'UNAUTHENTICATED' ? 'Authentication required' : 'You do not have permission to open this page.' });
 }
 
 // SRS: I.4.4 Pet profile — Create/edit; GBR-02.

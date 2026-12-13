@@ -9,6 +9,7 @@ import { useApiResource } from '../../hooks/useApiResource.js';
 import { createApiClient } from '../../services/api-client.js';
 import { createCustomerCareApi } from '../../services/customer-care-api.js';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
+import { PRODUCT_MESSAGES } from '../../constants/product-messages.js';
 import './customer-care.css';
 
 const newAddress = () => ({ label: '', location: '', areaCode: '', coordinates: ['', ''], pointConfirmed: false, privateAccessNotes: '', contactName: '', contactPhone: '' });
@@ -29,14 +30,14 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
     setMapPending(false);
     setMapError(item.commune ? '' : 'Chưa xác định được xã/phường. Hãy tìm hoặc chọn lại địa chỉ.');
     change(previous => ({ ...previous, location: item.label, coordinates: item.coordinates,
-      commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false }));
+      commune: item.commune ?? '', areaCode: item.areaCode ?? '', pointConfirmed: false, coverageRejected: false }));
   };
   const selectPoint = async coordinates => {
     const ticket = ++generation.current;
     onSelectionState('pending');
     setMapPending(true);
     setMapError('');
-    change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false }));
+    change(previous => ({ ...previous, coordinates, location: '', commune: '', areaCode: '', pointConfirmed: false, coverageRejected: false }));
     try {
       const result = await api.reverseAddress(coordinates);
       if (ticket !== generation.current) return;
@@ -49,6 +50,7 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
       }
     }
   };
+  const unserved = draft.coverageRejected || (submitted && draft.commune && !draft.areaCode);
   return <>
     <div className="customer-care__wide"><AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={disabled}
       selectionGeneration={generation} onSelectionPending={state => {
@@ -63,12 +65,12 @@ function AddressForm({ draft, change, catalog, api, disabled, submitted, selecti
         onSelect={selectPoint} disabled={disabled} />
     </div>
     <Input label="Tên gợi nhớ" value={draft.label} required maxLength={100} error={submitted && !draft.label.trim() ? 'Vui lòng nhập tên gợi nhớ.' : ''} disabled={disabled} onChange={e => change({ ...draft, label: e.target.value })} />
-    <Input label="Khu vực phục vụ" value={draft.commune || catalog.workAreas.find(row => row.code === draft.areaCode)?.label || ''} readOnly placeholder="Xã/phường của địa chỉ đã chọn" error={submitted && !draft.areaCode ? draft.commune ? 'Xã/phường đã chọn chưa được mở phục vụ.' : 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : ''} />
+    <Input label="Khu vực phục vụ" value={draft.commune || catalog.workAreas.find(row => row.code === draft.areaCode)?.label || ''} readOnly placeholder="Xã/phường của địa chỉ đã chọn" error={submitted && !draft.areaCode && !draft.commune ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : ''} />
     <div className="customer-care__phone"><Input label="Số điện thoại" type="tel" required value={draft.contactPhone} maxLength={20} autoComplete="tel" pattern="\s*(0[35789][0-9]{8}|\+84[35789][0-9]{8})\s*"
       error={submitted ? !draft.contactPhone.trim() ? 'Vui lòng nhập số điện thoại.' : !/^(?:0|\+84)[35789]\d{8}$/.test(draft.contactPhone.trim()) ? 'Nhập số di động đầu 03, 05, 07, 08, 09 (10 chữ số) hoặc dạng +84 tương ứng.' : '' : ''}
       disabled={disabled} onChange={e => change({ ...draft, contactPhone: e.target.value })} /></div>
     <Input label="Tên người liên hệ" required value={draft.contactName} maxLength={100} autoComplete="name" error={submitted && !draft.contactName.trim() ? 'Vui lòng nhập tên người liên hệ.' : ''} disabled={disabled} onChange={e => change({ ...draft, contactName: e.target.value })} />
-    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={mapError || (submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : '')} />
+    <Input label="Địa chỉ đầy đủ (số nhà, đường, phường/xã, thành phố)" className="customer-care__location" value={draft.location} readOnly maxLength={500} error={unserved ? PRODUCT_MESSAGES.MSG18 : mapError || (submitted && !draft.location ? 'Vui lòng tìm và chọn địa chỉ trên bản đồ.' : '')} />
     <Input label="Ghi chú ra vào riêng (tầng, căn hộ, cách liên hệ)" value={draft.privateAccessNotes} maxLength={1000} disabled={disabled} onChange={e => change({ ...draft, privateAccessNotes: e.target.value })} />
     {mapPending && <p className="customer-care__wide" role="status">Đang xác định địa chỉ và xã/phường…</p>}
     <label className="customer-care__check customer-care__wide"><input type="checkbox" required checked={draft.pointConfirmed} disabled={disabled || selectionState !== 'resolved' || !draft.areaCode || !draft.location}
@@ -116,7 +118,13 @@ function CustomerAddressPage({ api: suppliedApi }) {
       setSaved(operation.type === 'archive' ? `Đã xóa ${noun} khỏi danh sách. Lịch sử đặt dịch vụ được giữ nguyên.` : 'Đã lưu thay đổi.'); resource.retry();
     } catch (failure) {
       if (['TIMEOUT', 'NETWORK_ERROR', 'ABORTED'].includes(failure.code) || failure.status >= 500) setUncertain(true);
-      else { setUncertain(false); attempt.current = null; setError(errorMessage(failure)); }
+      else {
+        setUncertain(false);
+        attempt.current = null;
+        if (operation.type === 'save' && failure.status === 422 && failure.code === 'ADDRESS_OUT_OF_SERVICE_AREA') {
+          setDraft(previous => ({ ...previous, coverageRejected: true }));
+        } else setError(errorMessage(failure));
+      }
     } finally { locked.current = false; setBusy(false); }
   }
   function start(operation) {

@@ -1,5 +1,5 @@
-.counter-sale { --shop-green: var(--pwc-ink); --shop-green-soft: var(--pwc-lavender-soft); padding-top: 1rem; }
-.counter-sale h1 { font-family: var(--pwc-font-body); font-weight: 800; font-size: 2rem; }
+.counter-sale { --shop-green: var(--pwc-primary); --shop-green-soft: var(--pwc-primary-soft); padding-top: 0; }
+.counter-sale h1 { font-family: var(--pwc-font-body); font-weight: 700; font-size: var(--pwc-ws-h1-size); line-height: var(--pwc-ws-h1-line); color: var(--pwc-text-primary); margin: 0 0 4px; }
 .counter-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 1.5rem; }
 .counter-grid > * { min-width: 0; }
 .counter-sale .pwc-shop-panel { background: var(--pwc-surface); box-shadow: none; }

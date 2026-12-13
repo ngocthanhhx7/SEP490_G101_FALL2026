@@ -61,10 +61,10 @@ export function useSchedulingCommand(onSuccess, options) {
   const operation = useRef(null), locked = useRef(false);
   const [busy, setBusy] = useState(false), [pending, setPending] = useState(false),
     [message, setMessage] = useState(null), [messageTone, setMessageTone] = useState(null);
-  const execute = async work => {
+  const execute = async (work, context) => {
     if (locked.current) return;
     if (work && pending) return;
-    if (work) operation.current = { work, key: `schedule:${globalThis.crypto.randomUUID()}` };
+    if (work) operation.current = { work, key: `schedule:${globalThis.crypto.randomUUID()}`, context };
     if (!operation.current) return;
     locked.current = true; setBusy(true); setMessage(null); setMessageTone(null);
     try {
@@ -80,9 +80,11 @@ export function useSchedulingCommand(onSuccess, options) {
       onSuccess?.(result);
     } catch (error) {
       const uncertain = !error.status || error.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error.code);
+      const currentContext = operation.current?.context;
       setPending(uncertain);
       if (!uncertain) operation.current = null;
-      setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : options?.errorMessages?.[error.code] ?? errors[error.code] ?? 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
+      const formatted = !uncertain ? options?.formatError?.(error, currentContext) : null;
+      setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : formatted ?? options?.errorMessages?.[error.code] ?? errors[error.code] ?? 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
       setMessageTone(uncertain ? 'pending' : 'error');
     } finally { locked.current = false; setBusy(false); }
   };

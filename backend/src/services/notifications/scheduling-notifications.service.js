@@ -2,8 +2,11 @@ import { HANDOVER_WINDOW_MS, lateCheckInExempt } from '../care/visit-handover-po
 import { visitEmailFields } from './visit-email.service.js';
 import { fixtureOperatorFilter, hasAnyFixtureAccount, loadFixtureUserIds } from '../fixture-isolation.service.js';
 import { Types } from 'mongoose';
+import { DEMO_WORK_AREAS } from '../../constants/demo-work-areas.js';
 import { digest } from '../../validators/pet-care.validator.js';
-import { vietnamTimeDate } from '../../utils/vietnam-date.js';
+import { vietnamDayMonthYear, vietnamTimeDate } from '../../utils/vietnam-date.js';
+
+const DEMO_AREA_LABELS = new Map(DEMO_WORK_AREAS.map(({ code, label }) => [code, label]));
 
 const dayTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hourCycle: 'h23' });
 
@@ -44,6 +47,30 @@ const messages = {
 // Runs in the same transaction as the operational event; command replay cannot
 // create a second notification or commit a notification for a rolled back offer.
 export function createSchedulingNotifications({ col, clock = Date.now }) {
+  async function offerCreatedMessage(event, visit, booking, session) {
+    const startAt = visit.startAt ? new Date(visit.startAt) : null;
+    if (!startAt || !Number.isFinite(startAt.getTime())) return messages.OfferCreated[1];
+    const offer = /^[a-f0-9]{24}$/i.test(String(event.offerId ?? ''))
+      ? await col('employeevisitoffers')?.findOne?.(
+        { _id: new Types.ObjectId(event.offerId) },
+        { session, projection: { deadline: 1, expiresAt: 1, areaCode: 1 }, maxTimeMS: 2000 }
+      )
+      : null;
+    const rawDeadline = offer?.deadline ?? offer?.expiresAt ?? null;
+    const deadline = rawDeadline ? new Date(rawDeadline) : null;
+    if (!deadline || !Number.isFinite(deadline.getTime())) return messages.OfferCreated[1];
+    const areaCode = visit.areaCode ?? offer?.areaCode ?? booking?.areaCode ?? null;
+    const areaDoc = areaCode
+      ? await col('serviceareas')?.findOne?.({ _id: areaCode }, { session, projection: { label: 1 }, maxTimeMS: 2000 })
+      : null;
+    const areaLabel = areaDoc?.label ?? DEMO_AREA_LABELS.get(areaCode) ?? visit.snapshots?.serviceAreaLabel ?? visit.areaLabel ?? areaCode ?? 'khu vực đã đặt';
+    const visitDate = vietnamDayMonthYear(startAt);
+    const deadlineDate = vietnamDayMonthYear(deadline);
+    const deadlineText = deadlineDate && deadlineDate !== visitDate
+      ? vietnamTimeDate(deadline)
+      : assignedTime.format(deadline);
+    return `Lời mời nhận buổi mới ngày ${visitDate} tại ${areaLabel}. Vui lòng trả lời trước ${deadlineText}.`;
+  }
   async function lateCheckInMessage(visit, booking, session) {
     const name = async userId => userId
       ? (await col('users').findOne({ _id: userId }, { session, projection: { displayName: 1 } }))?.displayName : null;
@@ -99,7 +126,13 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       ? digest([event.type, event.visitId])
       : digest([event.type, event.visitId, event.offerId ?? event.detail?.proposalId ?? event.detail?.noticeKey ?? event.detail?.version]);
     const [title, defaultMessage] = messages[event.type];
-    const message = event.type === 'VisitAssignedDirectly'
+    const visitStartAt = visit.startAt ? new Date(visit.startAt) : null;
+    const hasValidVisitStart = Boolean(visitStartAt && Number.isFinite(visitStartAt.getTime()));
+    const visitDate = hasValidVisitStart ? vietnamDayMonthYear(visitStartAt) : null;
+    const visitTime = hasValidVisitStart ? assignedTime.format(visitStartAt) : null;
+    const message = event.type === 'OfferCreated'
+      ? await offerCreatedMessage(event, visit, booking, session)
+      : event.type === 'VisitAssignedDirectly'
       ? `Bạn được giao buổi ${visit.snapshots?.serviceName ?? 'chăm sóc'} lúc ${assignedTime.format(new Date(visit.startAt))} ngày ${assignedDate.format(new Date(visit.startAt))}.`
       : event.type === 'VisitHandoverRequired' ? (lateCheckInExempt(visit)
       ? 'Buổi được giao khi còn chưa đầy 1 giờ. Hãy xác nhận ngay, trước khi check-in.'
@@ -120,15 +153,23 @@ export function createSchedulingNotifications({ col, clock = Date.now }) {
       if (!recipient.id || (booking?.counterProfileHidden && recipient.role === 'CUSTOMER')) continue;
       const firstForAccount = !seen.has(recipient.id);
       seen.add(recipient.id);
-      const noticeMessage = automaticRejection
-        ? `Yêu cầu rút buổi lúc ${vietnamTimeDate(visit.startAt)} đã bị từ chối. Bạn vẫn phụ trách buổi này.`
-        : event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
-        ? 'Yêu cầu rút đã được duyệt và điều phối đã giao buổi cho người chăm sóc thay thế.'
-        : event.type === 'VisitWithdrawalRequested' && recipient.role === 'PET_SITTER'
-          ? 'Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ nhân viên hoặc quản trị duyệt.'
-          : event.type === 'VisitWithdrawalRejected' && recipient.role === 'CUSTOMER'
-            ? 'Yêu cầu đổi người chăm sóc do người phụ trách gửi đã được xử lý. Người phụ trách buổi vẫn giữ nguyên.'
-            : message;
+      const noticeMessage = event.type === 'VisitWithdrawalRejected' && recipient.role === 'PET_SITTER'
+        ? (visitDate && visitTime
+          ? `Yêu cầu rút khỏi buổi ngày ${visitDate} lúc ${visitTime} đã bị từ chối.`
+          : 'Yêu cầu rút khỏi buổi đã bị từ chối.')
+        : event.type === 'VisitWithdrawalApproved' && recipient.role === 'PET_SITTER'
+          ? (visitDate && visitTime
+            ? `Yêu cầu rút khỏi buổi ngày ${visitDate} lúc ${visitTime} đã được duyệt.`
+            : 'Yêu cầu rút khỏi buổi đã được duyệt.')
+          : event.detail?.reassigned && event.type === 'VisitWithdrawalApproved'
+            ? 'Yêu cầu rút đã được duyệt và điều phối đã giao buổi cho người chăm sóc thay thế.'
+            : event.type === 'VisitWithdrawalRequested' && recipient.role === 'PET_SITTER'
+              ? (visitDate && visitTime
+                ? `Đã gửi yêu cầu rút khỏi buổi ngày ${visitDate} lúc ${visitTime}. Bạn vẫn phụ trách buổi cho đến khi nhân viên quyết định.`
+                : 'Đã gửi yêu cầu rút khỏi buổi. Bạn vẫn phụ trách buổi cho đến khi nhân viên quyết định.')
+              : event.type === 'VisitWithdrawalRejected' && recipient.role === 'CUSTOMER'
+                ? 'Yêu cầu đổi người chăm sóc do người phụ trách gửi đã được xử lý. Người phụ trách buổi vẫn giữ nguyên.'
+                : message;
       await col('notifications').updateOne({ _id: digest([eventId, recipient.id, recipient.role]) }, { $setOnInsert: {
         eventId, recipientId: recipient.id, role: recipient.role, eventType: event.type, title,
         message: roleMessages[event.type]?.[recipient.role] ?? (event.type === 'VisitAssignedDirectly' && recipient.role === 'CUSTOMER'

@@ -63,46 +63,40 @@
 }
 
 .staff-sitter-list .workspace-page-heading h1 {
-  color: var(--sm-ink-strong);
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 3vw, 2.2rem);
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .staff-sitter-list .workspace-page-heading p {
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
-}
-
-.staff-sitter-list .workspace-page-heading .pwc-button--secondary {
-  border-radius: 999px;
-  border-color: var(--sm-card-border);
-  color: var(--pwc-ink);
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .staff-sitter-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: 8px;
 }
 
 .staff-sitter-tabs button {
-  min-height: var(--pwc-target);
-  padding: 0.55rem 1.15rem;
-  border: 1px solid var(--sm-card-border);
-  border-radius: 999px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border: 1px solid var(--pwc-border-subtle);
+  border-radius: var(--pwc-ws-radius-control, 8px);
   background: var(--pwc-surface);
-  color: var(--pwc-ink);
-  font: 700 0.9rem/1.3 var(--pwc-font-body);
+  color: var(--pwc-text-primary);
+  font: 600 13.5px/1.3 var(--pwc-font-body);
   cursor: pointer;
 }
 
 .staff-sitter-tabs button[aria-pressed="true"] {
-  background: var(--sm-tab-active-bg);
-  border-color: var(--pwc-lavender);
-  color: var(--pwc-ink);
-  font-weight: 800;
+  background: var(--pwc-primary-soft);
+  border-color: var(--pwc-primary);
+  color: var(--pwc-text-primary);
+  font-weight: 700;
 }
 
 .staff-sitter-filters {

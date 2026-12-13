@@ -323,3 +323,69 @@ test('Admin opens service photo dialog, uploads with CAS version, and deletes ph
   ));
   expect(within(dialog).queryByText('Ảnh thư viện mới')).not.toBeInTheDocument();
 });
+
+test('blocks zero and negative base prices before sending POST in service price editor', async () => {
+  const request = setup();
+  await action('Cập nhật giá');
+  const priceDialog = screen.getByRole('dialog');
+  fireEvent.change(await within(priceDialog).findByLabelText(/Lý do thay đổi/), { target: { value: 'Kiểm tra giá 0 và âm' } });
+  for (const invalidAmount of ['0', '-1000']) {
+    fireEvent.change(within(priceDialog).getByLabelText(/Giá \(VND\)/), { target: { value: invalidAmount } });
+    fireEvent.click(within(priceDialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
+    expect(within(priceDialog).getByLabelText(/Giá \(VND\)/)).toHaveAttribute('aria-invalid', 'true');
+    expect(within(priceDialog).getAllByText('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.').length).toBeGreaterThan(0);
+  }
+  expect(request.mock.calls.filter(([path, opts]) => path.startsWith('/service-prices/admin/') && opts?.method === 'POST')).toHaveLength(0);
+});
+
+test('valid price 95000 or combo rates with missing unit, effectiveAt or reason block POST and report each field error without flagging price', async () => {
+  const request = setup();
+  await action('Cập nhật giá');
+  const priceDialog = screen.getByRole('dialog', { name: 'Giá dịch vụ' });
+  const amountInput = await within(priceDialog).findByLabelText(/Giá \(VND\)/);
+  const unitInput = within(priceDialog).getByLabelText(/Đơn vị áp dụng/);
+  const effectiveInput = within(priceDialog).getByLabelText(/Thời điểm hiệu lực/);
+  const reasonInput = within(priceDialog).getByLabelText(/Lý do thay đổi/);
+  const savePriceBtn = within(priceDialog).getByRole('button', { name: 'Lưu phiên bản mới' });
+
+  // Valid price 95000 + missing reason
+  fireEvent.change(amountInput, { target: { value: '95000' } });
+  fireEvent.change(unitInput, { target: { value: 'mỗi lượt' } });
+  fireEvent.change(reasonInput, { target: { value: '' } });
+  fireEvent.click(savePriceBtn);
+  expect(reasonInput).toHaveAttribute('aria-invalid', 'true');
+  expect(reasonInput).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(amountInput).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(priceDialog).queryByText('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.')).not.toBeInTheDocument();
+
+  // Valid price 95000 + missing unit + short reason + missing effectiveAt
+  fireEvent.change(unitInput, { target: { value: '' } });
+  fireEvent.change(reasonInput, { target: { value: 'ok' } });
+  fireEvent.change(effectiveInput, { target: { value: '' } });
+  fireEvent.click(savePriceBtn);
+  expect(unitInput).toHaveAttribute('aria-invalid', 'true');
+  expect(unitInput).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(reasonInput).toHaveAccessibleDescription('Nhập lý do từ 3 đến 500 ký tự.');
+  expect(effectiveInput).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(amountInput).not.toHaveAttribute('aria-invalid', 'true');
+  expect(within(priceDialog).queryByText('Nhập số hợp lệ. Giá dùng VND nguyên, tỷ lệ tối đa 2 chữ số thập phân.')).not.toBeInTheDocument();
+  expect(request.mock.calls.filter(([path, opts]) => path.startsWith('/service-prices/admin/') && opts?.method === 'POST')).toHaveLength(0);
+
+  fireEvent.click(within(priceDialog).getByRole('button', { name: 'Đóng' }));
+
+  // Combo form: valid rates + missing reason / effectiveAt blocks POST and flags the right fields
+  await action('Ưu đãi nhiều buổi');
+  const comboDialog = screen.getByRole('dialog');
+  const perVisitInput = await within(comboDialog).findByLabelText('Giảm mỗi lượt (%)');
+  const comboEffective = within(comboDialog).getByLabelText(/Thời điểm hiệu lực/);
+  const comboReason = within(comboDialog).getByLabelText(/Lý do thay đổi/);
+  fireEvent.change(perVisitInput, { target: { value: '1.25' } });
+  fireEvent.change(comboReason, { target: { value: '' } });
+  fireEvent.change(comboEffective, { target: { value: '' } });
+  fireEvent.click(within(comboDialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
+  expect(comboReason).toHaveAttribute('aria-invalid', 'true');
+  expect(comboReason).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(comboEffective).toHaveAttribute('aria-invalid', 'true');
+  expect(comboEffective).toHaveAccessibleDescription('Trường này là bắt buộc.');
+  expect(request.mock.calls.filter(([path, opts]) => path.includes('/combo') && opts?.method === 'POST')).toHaveLength(0);
+});

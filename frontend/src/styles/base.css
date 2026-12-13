@@ -9,7 +9,8 @@ body {
   font-synthesis: none;
 }
 h1, h2, h3 { text-wrap: balance; overflow-wrap: anywhere; }
-h1 { font-family: var(--pwc-font-display); font-weight: 400; font-size: var(--pwc-text-heading); }
+h1 { font-family: var(--pwc-font-display); font-weight: 700; font-size: var(--pwc-text-heading); }
+.pwc-customer-typography h1 { font-weight: 400; }
 p { text-wrap: pretty; }
 a { color: var(--pwc-ink); text-underline-offset: 0.2em; }
 button, input, select, textarea { font: inherit; }

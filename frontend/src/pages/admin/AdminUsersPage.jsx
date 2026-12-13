@@ -441,6 +441,8 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
   );
   const detail = useApiResource(detailLoader);
   const users = list.data?.users ?? [];
+  const counts = list.data?.counts ?? null;
+  const formatStateOption = (label, count) => (Number.isSafeInteger(count) ? `${label} (${count})` : label);
   const selectedUser = detail.data?.id === selectedId ? detail.data : null;
   const currentAdmin = session.user;
 
@@ -794,10 +796,10 @@ export function AdminUsersPage({ apiRequest, embedded = false }) {
                       changeFilter('state', event.target.value)
                     }
                   >
-                    <option value="">Tất cả trạng thái</option>
-                    <option value="ACTIVE">Đang hoạt động</option>
-                    <option value="LOCKED">Đã khóa</option>
-                    <option value="SUSPENDED">Tạm ngưng</option>
+                    <option value="">{formatStateOption('Tất cả trạng thái', counts?.all)}</option>
+                    <option value="ACTIVE">{formatStateOption('Đang hoạt động', counts?.active)}</option>
+                    <option value="LOCKED">{formatStateOption('Đã khóa', counts?.locked)}</option>
+                    <option value="SUSPENDED">{formatStateOption('Tạm ngưng', counts?.suspended)}</option>
                   </Select>
                   <Button type="submit" className="admin-filter-submit">
                     Tìm kiếm

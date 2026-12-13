@@ -5,7 +5,7 @@
 .operational-report__presets, .operational-report__tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .operational-report__presets button, .operational-report__tabs button { border: 1px solid transparent; background: transparent; color: #475569; border-radius: 8px; padding: 10px 13px; font: inherit; cursor: pointer; }
 .operational-report__presets button { border-color: #e5e7eb; border-radius: 999px; font-size: 13px; }
-.operational-report__presets button[aria-pressed="true"], .operational-report__tabs button[aria-pressed="true"] { color: #6b3aa0; background: #f1e8fc; border-color: #e8d9fa; font-weight: 600; }
+.operational-report__presets button[aria-pressed="true"], .operational-report__tabs button[aria-pressed="true"] { color: var(--pwc-primary); background: var(--pwc-primary-soft); border-color: var(--pwc-primary); font-weight: 700; }
 .operational-report__totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; }
 .operational-report__totals > div { border: 1px solid #e5e7eb; background: #fff; border-radius: 12px; padding: 16px; min-width: 0; }
 .operational-report__totals dt { font-size: 14px; color: #475569; }

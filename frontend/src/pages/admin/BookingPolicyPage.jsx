@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { History } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -67,17 +68,20 @@ export function BookingPolicyPage({ api }) {
   }
 
   return <section className="admin-operations" aria-labelledby="booking-policy-title">
-    <header className="admin-audit__event">
+    <header className="workspace-page-heading">
       <div>
         <h1 id="booking-policy-title">Cấu hình chính sách đặt lịch</h1>
         <p>Giới hạn áp dụng khi khách tạo lịch chăm sóc mới trên website.</p>
       </div>
-      <Link
-        className="pwc-button pwc-button--secondary"
-        to="/admin/audit-log?module=SYSTEM&resource=booking-policy"
-      >
-        Xem lịch sử thay đổi
-      </Link>
+      <div className="workspace-heading-actions">
+        <Link
+          className="pwc-button pwc-button--secondary"
+          to="/admin/audit-log?module=SYSTEM&resource=booking-policy"
+        >
+          <History size={16} aria-hidden="true" />
+          Xem lịch sử thay đổi
+        </Link>
+      </div>
     </header>
     {feedback && <Notice state={feedback.state} title={feedback.text} />}
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải chính sách" />}

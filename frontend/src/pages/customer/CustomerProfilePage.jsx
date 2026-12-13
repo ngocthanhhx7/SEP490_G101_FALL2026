@@ -233,10 +233,12 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
 
   function contactField(label, channel, contact) {
     const shown = Boolean(contact && revealedContacts[channel]?.maskedValue === contact.maskedValue);
+    const verified = Boolean(contact?.verifiedAt);
     return <div className="pwc-field" key={channel}>
       <span className="pwc-label">{label}</span>
       <span className="pwc-control customer-profile-readonly">
-        <span>{shown ? revealedContacts[channel].value : contact?.maskedValue ?? 'Chưa cập nhật'}</span>
+        <span className="customer-profile-readonly-value">{shown ? revealedContacts[channel].value : contact?.maskedValue ?? 'Chưa cập nhật'}</span>
+        {verified && <span className="customer-profile-verified">Đã xác nhận</span>}
         {contact && <button type="button" aria-label={`${shown ? 'Ẩn' : 'Hiện'} ${label.toLocaleLowerCase('vi-VN')}`}
           aria-pressed={shown} disabled={revealPending === channel} onClick={() => toggleContact(channel, contact)}>
           {shown ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}

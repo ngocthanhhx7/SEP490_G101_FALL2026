@@ -69,7 +69,7 @@ describe('P17 service price configuration on isolated MongoDB', () => {
       .expect(({ body }) => expect(body.error.code).toBe('FORBIDDEN'));
     expect(await connection.model('ServicePriceVersion').countDocuments({ serviceId })).toBe(0);
 
-    for (const amount of [-1, 12.5, '50000']) {
+    for (const amount of [0, -1, 12.5, '50000']) {
       await request(app).post('/api/v1/service-prices/admin/' + serviceId).set(headers('ADMIN')).send(priceInput(amount)).expect(422);
     }
     await request(app).post('/api/v1/service-prices/admin/' + serviceId).set(headers('ADMIN'))

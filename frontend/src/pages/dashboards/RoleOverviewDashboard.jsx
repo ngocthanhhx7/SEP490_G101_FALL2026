@@ -32,8 +32,8 @@ function formatCount(value) {
 
 function oldCaseNote(over3DaysCount) {
   return over3DaysCount > 0
-    ? `${formatCount(over3DaysCount)} ca mở hơn 3 ngày`
-    : 'Không có ca mở hơn 3 ngày';
+    ? `${formatCount(over3DaysCount)} ca tồn đọng quá 3 ngày`
+    : 'Không có ca tồn đọng quá 3 ngày';
 }
 
 function caseDetailPath(row, kind) {
@@ -54,7 +54,7 @@ function buildStaffTiles(overview) {
     },
     {
       key: 'shopAppointmentsToday',
-      title: 'Lịch spa hôm nay',
+      title: 'Lịch tại cửa hàng hôm nay',
       value: formatCount(overview.shopAppointmentsToday),
       note: 'Lịch hẹn tại cửa hàng hôm nay',
       to: '/staff/grooming',
@@ -104,13 +104,13 @@ function buildAdminOperationalTiles(overview) {
       key: 'visitsToday',
       title: 'Buổi chăm sóc hôm nay',
       value: formatCount(overview.visitsToday),
-      note: 'Tổng buổi chăm sóc trong ngày',
+      note: 'Tính trong ngày hôm nay',
       to: '/staff/dispatch?tab=today',
       Icon: CalendarDays
     },
     {
       key: 'shopAppointmentsToday',
-      title: 'Lịch spa hôm nay',
+      title: 'Lịch tại cửa hàng hôm nay',
       value: formatCount(overview.shopAppointmentsToday),
       note: 'Lịch hẹn tại cửa hàng hôm nay',
       to: '/staff/grooming',
@@ -120,7 +120,7 @@ function buildAdminOperationalTiles(overview) {
       key: 'unassignedVisits',
       title: 'Buổi chưa có người chăm sóc',
       value: formatCount(overview.unassignedVisits),
-      note: 'Đang chờ phân công người chăm sóc',
+      note: 'Tất cả buổi sắp tới chờ phân công',
       to: '/staff/dispatch?tab=needs',
       Icon: UserSearch,
       alert: overview.unassignedVisits > 0
@@ -191,12 +191,12 @@ function OpenOverThreeDaysSection({ items, kind }) {
     <section className="pwc-overview__section" aria-labelledby="overview-old-cases-title">
       <div className="pwc-overview__section-heading">
         <div>
-          <h2 id="overview-old-cases-title">Mở hơn 3 ngày</h2>
-          <p>Các sự cố và khiếu nại đang mở quá 3 ngày cần theo dõi ưu tiên.</p>
+          <h2 id="overview-old-cases-title">Sự cố và khiếu nại tồn đọng</h2>
+          <p>Các sự cố và khiếu nại mở quá 3 ngày cần theo dõi ưu tiên.</p>
         </div>
       </div>
       {items.length === 0 ? (
-        <p className="pwc-overview__empty">Không có trường hợp nào mở hơn 3 ngày.</p>
+        <p className="pwc-overview__empty">Không có sự cố hoặc khiếu nại tồn đọng quá 3 ngày.</p>
       ) : (
         <div className="pwc-overview__table-wrap">
           <table className="pwc-overview__table">
@@ -247,7 +247,7 @@ function DashboardView({ api, kind }) {
 
   return (
     <section className="workspace-page pwc-overview" aria-labelledby="overview-page-title">
-      <header className="pwc-overview__heading">
+      <header className="workspace-page-heading pwc-overview__heading">
         <div>
           <h1 id="overview-page-title">{heading}</h1>
           <p>{subtitle}</p>

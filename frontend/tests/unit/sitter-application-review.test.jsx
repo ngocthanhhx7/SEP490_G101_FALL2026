@@ -8,7 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SitterApplicationReviewPage } from '../../src/pages/admin/SitterApplicationReviewPage.jsx';
 
 const checked = { validIdentity: true, adult: true, portrait: true, petExperience: true };
-const checkLabels = ['CCCD hợp lệ', 'Đủ 18 tuổi', 'Có ảnh chân dung', 'Có kinh nghiệm với thú cưng'];
+const checkLabels = ['Giấy tờ định danh hợp lệ', 'Đủ 18 tuổi', 'Có ảnh chân dung', 'Có kinh nghiệm với thú cưng'];
 
 describe('Admin sitter application review', () => {
   test('requires a rejection reason and sends a versioned Admin decision', async () => {
@@ -23,7 +23,7 @@ describe('Admin sitter application review', () => {
     render(<MemoryRouter initialEntries={[`/admin/applications/${application.id}`]}>
       <Routes><Route path="/admin/applications/:applicationId" element={<SitterApplicationReviewPage api={api} />} /></Routes>
     </MemoryRouter>);
-    await screen.findByText('sitter@example.test · Email');
+    await screen.findByText('sitter@example.test');
     expect(screen.queryByText(/EMAIL/)).not.toBeInTheDocument();
     expect(screen.getByText('Bán thời gian')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối hồ sơ' }));
@@ -77,7 +77,7 @@ test('approval requires a decision reason and describes upgrading the verified a
   render(<MemoryRouter initialEntries={[`/admin/applications/${application.id}`]}>
     <Routes><Route path="/admin/applications/:applicationId" element={<SitterApplicationReviewPage api={api} />} /></Routes>
   </MemoryRouter>);
-  await screen.findByText('applicant@example.test · Email');
+  await screen.findByText('applicant@example.test');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' }));
   expect(await screen.findByText('Nhập lý do duyệt, tối thiểu 3 ký tự.')).toBeVisible();
@@ -154,9 +154,48 @@ test('maps requested service codes and contact channel labels to Vietnamese text
     documents: [], state: 'PENDING', version: 0 };
   const api = { get: jest.fn(async () => ({ data: application })) };
   render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
-  await screen.findByText('+84912345601 · Số điện thoại');
+  await screen.findByText('0912 345 601');
+  expect(screen.getByText('Số điện thoại')).toBeVisible();
+  expect(screen.getByText('Email').nextElementSibling).toHaveTextContent('—');
   expect(screen.getByText('Chăm sóc tại gia · Dắt chó đi dạo')).toBeVisible();
   expect(screen.queryByText(/home-care|dog-walking|PHONE|EMAIL/)).not.toBeInTheDocument();
+});
+
+test('UC-18 shows both contacts, passport details and Vietnam submission time without requesting images on load', async () => {
+  const application = {
+    id: 'a'.repeat(24), displayName: 'Nguyễn Thùy An', state: 'UNDER_REVIEW', version: 1,
+    applicationCode: 'HS-DEMO123', createdAt: '2026-12-12T18:30:00Z',
+    contact: { channel: 'EMAIL', value: 'an@example.test' }, phoneNumber: '+84912345601',
+    identityNumber: 'DEMO12345', dateOfBirth: '1996-12-14', age: 29, ageEligible: true,
+    requestedServices: ['home-care'], workAreas: ['Cầu Giấy'], experience: 'Chăm sóc mèo',
+    documents: [{ documentType: 'PASSPORT', documentId: '1'.repeat(64) }, { documentType: 'PORTRAIT', documentId: '2'.repeat(64) }]
+  };
+  const api = { get: jest.fn(async () => ({ data: application })), readDocument: jest.fn() };
+  render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
+  expect(await screen.findByText('HS-DEMO123')).toBeVisible();
+  expect(screen.getByText(/Ngày nộp 13\/12\/2026 01:30/)).toBeVisible();
+  expect(screen.getByText('14/12/1996 · 29 tuổi')).toBeVisible();
+  expect(screen.getByText('Số hộ chiếu').nextElementSibling).toHaveTextContent('DEMO12345');
+  expect(screen.getByText('0912 345 601')).toBeVisible();
+  expect(screen.getByText('an@example.test')).toBeVisible();
+  expect(screen.getByText('Cầu Giấy')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xem Trang thông tin hộ chiếu' })).toBeEnabled();
+  expect(screen.getByRole('checkbox', { name: 'Giấy tờ định danh hợp lệ' })).not.toBeChecked();
+  expect(screen.queryByText(/CCCD/)).not.toBeInTheDocument();
+  expect(api.readDocument).not.toHaveBeenCalled();
+});
+
+test('UC-18 keeps a legacy record readable without inventing age or ID data', async () => {
+  const data = {
+    displayName: 'Ứng viên cũ', state: 'PENDING', version: 0, contact: { channel: 'EMAIL', value: null },
+    ageEligible: true, dateOfBirth: null, age: null, identityNumber: null, documents: [], workAreas: [], requestedServices: []
+  };
+  render(<MemoryRouter><SitterApplicationReviewPage api={{ get: async () => ({ data }) }} applicationId={'a'.repeat(24)} /></MemoryRouter>);
+  expect(await screen.findByText('Không đọc được thông tin liên hệ')).toBeVisible();
+  expect(screen.getByText('Ngày sinh và tuổi').nextElementSibling).toHaveTextContent('Đủ 18 tuổi');
+  expect(screen.getByText('Số giấy tờ định danh').nextElementSibling).toHaveTextContent('—');
+  expect(screen.getByText('Chưa có tài liệu.')).toBeVisible();
+  expect(screen.queryByText(/1970|null|undefined/)).not.toBeInTheDocument();
 });
 
 test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast while application stays INTERVIEW', async () => {
@@ -217,4 +256,26 @@ test('IT-N44: Admin can save interview note alone at INTERVIEW with MSG51 toast 
   fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Cập nhật ghi chú lỗi 422' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));
   expect(await screen.findByText('Kiểm tra lại thời gian gọi, kết quả phỏng vấn và ghi chú.')).toBeVisible();
+});
+
+test('application detail renders resolved workAreaLabels and preserves unknown raw code', async () => {
+  const application = {
+    id: 'd'.repeat(24),
+    displayName: 'Lê Bảo Châu',
+    contact: { channel: 'EMAIL', value: 'chau@example.test' },
+    ageEligible: true,
+    employmentType: 'FULL_TIME',
+    experience: 'Có kinh nghiệm chăm sóc chó mèo.',
+    requestedServices: ['HOME_CARE'],
+    workAreas: ['COMMUNE_00256', 'COMMUNE_UNKNOWN_999'],
+    workAreaLabels: ['Phường Hai Bà Trưng', 'COMMUNE_UNKNOWN_999'],
+    documents: [],
+    state: 'PENDING',
+    version: 0
+  };
+  const api = { get: jest.fn(async () => ({ data: application })) };
+  render(<MemoryRouter><SitterApplicationReviewPage api={api} applicationId={application.id} /></MemoryRouter>);
+
+  expect(await screen.findByText('Phường Hai Bà Trưng · COMMUNE_UNKNOWN_999')).toBeVisible();
+  expect(screen.queryByText(/COMMUNE_00256/)).not.toBeInTheDocument();
 });

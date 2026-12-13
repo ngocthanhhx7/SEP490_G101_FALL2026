@@ -256,8 +256,24 @@
   }
 }
 
-.pwc-workspace-shell { background: #f6f7f9; --pwc-font-display: var(--pwc-font-body); --pwc-radius-control: 6px; --pwc-radius-panel: 8px; --pwc-text-heading: 26px; }
-.pwc-workspace-shell :is(h1, h2, h3, h4) { font-family: var(--pwc-font-body); }
+.pwc-workspace-shell {
+  background: var(--pwc-canvas);
+  color: var(--pwc-text-primary);
+  --pwc-font-display: var(--pwc-font-body);
+  --pwc-radius-control: var(--pwc-ws-radius-control);
+  --pwc-radius-panel: var(--pwc-ws-radius-card);
+  --pwc-text-heading: var(--pwc-ws-h1-size);
+  font-size: var(--pwc-ws-body-size);
+}
+.pwc-workspace-shell[data-role='PET_SITTER'] { font-size: var(--pwc-text-body); }
+.pwc-workspace-shell :is(h1, h2, h3, h4) { font-family: var(--pwc-font-body); color: var(--pwc-text-primary); }
+.pwc-workspace-shell .pwc-role-shell__main h1 {
+  font-family: var(--pwc-font-body);
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
+}
 .pwc-workspace-shell .pwc-role-shell__header { grid-template-columns: minmax(0, 1fr) auto; min-height: 68px; position: sticky; top: 0; gap: 28px; padding: 8px 24px; border-color: #e0e3e8; }
 .pwc-workspace-shell .pwc-role-shell__workspace { font-size: 14px; }
 .pwc-workspace-shell .pwc-role-shell__body { grid-template-columns: 252px minmax(0, 1fr); transition: grid-template-columns 180ms ease; }
@@ -316,7 +332,10 @@
 .pwc-role-shell__sidebar-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid #edf0f3; }
 .pwc-role-shell__collapse-footer-btn { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #5c6574; font: 600 13px/1.3 var(--pwc-font-body); cursor: pointer; }
 .pwc-role-shell__collapse-footer-btn:hover { background: #f2f4f7; color: var(--pwc-ink); }
-.pwc-workspace-shell .pwc-role-shell__main { padding: 28px; }
+.pwc-workspace-shell .pwc-role-shell__main { padding: 24px; }
+@media (max-width: 64rem) {
+  .pwc-workspace-shell .pwc-role-shell__main { padding: 20px; }
+}
 .pwc-workspace-shell .pwc-role-shell__footer { padding: 12px 24px; border-color: #e0e3e8; font-size: 12px; }
 .pwc-role-shell__nav-group { display: grid; gap: 2px; padding-bottom: 12px; }
 .pwc-role-shell__nav-group + .pwc-role-shell__nav-group { border-top: 1px solid #edf0f3; padding-top: 12px; }
@@ -347,8 +366,8 @@
 .pwc-workspace-shell .pwc-projection { max-width: none; padding: 0; }
 .pwc-workspace-shell .employee-scheduling { max-width: none; padding: 0; margin: 0; color: var(--pwc-ink); }
 .pwc-workspace-shell .payroll-workspace { max-width: none; color: var(--pwc-ink); }
-.pwc-workspace-shell .payroll-workspace button { border-color: #dce0e6; border-radius: 6px; color: var(--pwc-ink); }
-.pwc-workspace-shell .payroll-workspace button[type='submit'] { background: var(--pwc-sun); color: var(--pwc-ink); }
+.pwc-workspace-shell .payroll-workspace button { border-color: var(--pwc-border-subtle); border-radius: var(--pwc-ws-radius-control); color: var(--pwc-text-primary); }
+.pwc-workspace-shell .payroll-workspace button[type='submit'] { background: var(--pwc-primary); border-color: var(--pwc-primary); color: #ffffff; }
 .pwc-workspace-shell .payroll-field input, .pwc-workspace-shell .payroll-field select { border-color: #c9c6d1; color: var(--pwc-ink); }
 @media (max-width: 48rem) {
   .pwc-workspace-shell .pwc-role-shell__body { grid-template-columns: minmax(0, 1fr); }
@@ -361,7 +380,9 @@
   .pwc-workspace-shell .pwc-role-shell__sidebar {
     position: fixed; top: var(--pwc-compact-header-height); height: calc(100dvh - var(--pwc-compact-header-height));
   }
-  .pwc-workspace-shell .pwc-role-shell__main { padding: 20px 16px; }
+  .pwc-workspace-shell .pwc-role-shell__main { padding: 16px; }
+  .pwc-workspace-shell .pwc-role-shell__main h1,
+  .pwc-workspace-shell .pwc-role-shell__main .workspace-page-heading h1 { font-size: var(--pwc-ws-h1-size-mobile); }
   .pwc-workspace-shell .pwc-role-shell__workspace { display: none; }
   .pwc-workspace-shell .pwc-role-shell__drawer-backdrop { inset-block-start: var(--pwc-compact-header-height); }
   .pwc-role-shell__header-start, .pwc-role-shell__header-actions { gap: var(--pwc-space-1); }

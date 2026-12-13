@@ -2,19 +2,19 @@ import { APPLICATION_DOCUMENT_LABELS } from '../../constants/application-documen
 import { EmploymentContractEditor } from '../../components/payroll/EmploymentContractEditor.jsx';
 import { useCallback, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Button, Notice, Toast } from '../../components/ui/index.js';
+import { Button, Notice, Select, Toast } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { sitterApplicationAdminApi } from '../../services/sitter-application-api.js';
 import { StateLabel } from './SitterApplicationsPage.jsx';
 import { ApplicationDocumentDialog } from './ApplicationDocumentDialog.jsx';
-import { vietnamDateTime } from '../../utils/calendar-date.js';
+import { formatVietnamDate, formatVietnamDateTime, vietnamDateTime } from '../../utils/calendar-date.js';
+import { formatPhone } from '../../utils/product-format.js';
 import './sitter-applications.css';
 
 const reviewChecks = [
-  ['validIdentity', 'CCCD hợp lệ'], ['adult', 'Đủ 18 tuổi'],
+  ['validIdentity', 'Giấy tờ định danh hợp lệ'], ['adult', 'Đủ 18 tuổi'],
   ['portrait', 'Có ảnh chân dung'], ['petExperience', 'Có kinh nghiệm với thú cưng']
 ];
-const CONTACT_CHANNEL_LABELS = { EMAIL: 'Email', PHONE: 'Số điện thoại' };
 const SERVICE_CATALOG_LABELS = {
   'pet-bathing': 'Tắm và vệ sinh thú cưng',
   'hair-trimming': 'Cắt tỉa lông',
@@ -54,14 +54,12 @@ function AssessmentFields({ values, showInterview, disabled, onChange }) {
       <label className="sitter-app-admin__search">Thời gian gọi (giờ Việt Nam)
         <input type="datetime-local" value={values.callAt} onChange={event => onChange({ callAt: event.target.value })} />
       </label>
-      <label className="sitter-app-admin__search">Kết quả phỏng vấn
-        <select value={values.outcome} onChange={event => onChange({ outcome: event.target.value })}>
+      <Select label="Kết quả phỏng vấn" value={values.outcome} onChange={event => onChange({ outcome: event.target.value })}>
           <option value="">Chọn kết quả</option>
           <option value="PASSED">Đạt</option>
           <option value="NOT_PASSED">Không đạt</option>
           <option value="UNREACHABLE">Không liên lạc được</option>
-        </select>
-      </label>
+      </Select>
       <label className="sitter-app-admin__search" htmlFor="sitter-interview-note">
         <span>Ghi chú</span>
         <textarea id="sitter-interview-note" rows="3" maxLength="2000" value={values.interviewNote}
@@ -72,8 +70,41 @@ function AssessmentFields({ values, showInterview, disabled, onChange }) {
 }
 
 function dateText(value) {
-  if (!value) return '—';
-  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return formatVietnamDateTime(value) ?? '—';
+}
+
+function ApplicantSummary({ application }) {
+  const { contact, documents, age, ageEligible } = application;
+  const email = contact?.channel === 'EMAIL' ? contact.value : null;
+  const phone = application.phoneNumber || (contact?.channel === 'PHONE' ? contact.value : null);
+  const ageText = Number.isInteger(age) ? `${age} tuổi` : ageEligible ? 'Đủ 18 tuổi' : null;
+  const birthDate = formatVietnamDate(application.dateOfBirth);
+  const idLabel = documents.some(doc => doc.documentType === 'PASSPORT') ? 'Số hộ chiếu'
+    : documents.some(doc => doc.documentType === 'IDENTITY_FRONT') ? 'Số CCCD' : 'Số giấy tờ định danh';
+  return <>
+    <div className="sitter-app-detail__title">
+      <div>
+        <h2>{application.displayName}</h2>
+        <p>Mã hồ sơ <strong>{application.applicationCode || '—'}</strong> · Ngày nộp {dateText(application.createdAt)}</p>
+      </div>
+      <StateLabel state={application.state} />
+    </div>
+    <dl className="sitter-app-detail__facts">
+      <div><dt>Ngày sinh và tuổi</dt><dd>{[birthDate, ageText].filter(Boolean).join(' · ') || '—'}</dd></div>
+      <div><dt>{idLabel}</dt><dd>{application.identityNumber || '—'}</dd></div>
+      <div><dt>Số điện thoại</dt><dd>{phone ? formatPhone(phone.replace(/^\+84(?=\d{9}$)/u, '0')) : '—'}</dd></div>
+      <div><dt>Email</dt><dd>{email || '—'}</dd></div>
+      <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[application.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
+      <div><dt>Dịch vụ mong muốn</dt><dd>{application.requestedServices.map(requestedServiceLabel).join(' · ') || '—'}</dd></div>
+      <div><dt>Khu vực mong muốn</dt><dd>{(application.workAreaLabels ?? application.workAreas).join(' · ') || '—'}</dd></div>
+      <div><dt>Cập nhật gần nhất</dt><dd>{dateText(application.updatedAt)}</dd></div>
+      <div className="sitter-app-detail__experience"><dt>Kinh nghiệm</dt><dd>{application.experience}</dd></div>
+      {application.decisionReason && <div><dt>Lý do quyết định</dt><dd>{application.decisionReason}</dd></div>}
+      {application.reapplyAt && <div><dt>Nộp lại từ</dt><dd>{dateText(application.reapplyAt)}</dd></div>}
+      {application.interviewNote && <div><dt>Ghi chú phỏng vấn đã lưu (nội bộ)</dt><dd>{application.interviewNote}</dd></div>}
+    </dl>
+    {!contact?.value && <p role="status">Không đọc được thông tin liên hệ</p>}
+  </>;
 }
 
 export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, applicationId: suppliedId }) {
@@ -206,11 +237,11 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
 
   return <main className="sitter-app-admin" aria-labelledby="sitter-review-title">
     <Toast message={toastMessage} onClose={() => setToastMessage('')} />
-    <Link to="/admin/sitter-applications">← Danh sách hồ sơ ứng tuyển</Link>
     <header className="sitter-app-admin__header"><div>
-      <p className="sitter-app-admin__eyebrow">Paw World Care · Thẩm định</p>
       <h1 id="sitter-review-title">Chi tiết hồ sơ ứng tuyển</h1>
-    </div></header>
+    </div>
+      <Link className="pwc-button pwc-button--secondary" to="/admin/sitter-applications">Danh sách hồ sơ ứng tuyển</Link>
+    </header>
     {notice && <Notice state={notice.state} title="Kết quả thao tác"><p>{notice.message}</p></Notice>}
     {resource.status === 'loading' && <Notice state="loading" title="Đang tải hồ sơ"><p>Đang tải thông tin được phân quyền.</p></Notice>}
     {resource.status === 'pending' && <Notice state="pending" title="Đang chờ máy chủ"><p>Chưa nhận được hồ sơ hoàn chỉnh.</p></Notice>}
@@ -227,25 +258,10 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
           })}
       </ol>
       <section className="sitter-app-detail" aria-label="Thông tin hồ sơ">
-        <div className="sitter-app-detail__title"><div><h2>{resource.data.displayName}</h2>
-          <p>{resource.data.contact.value}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
-          <StateLabel state={resource.data.state} /></div>
-        <dl>
-          <div><dt>Ngày nộp</dt><dd>{dateText(resource.data.createdAt)}</dd></div>
-          <div><dt>Cập nhật gần nhất</dt><dd>{dateText(resource.data.updatedAt)}</dd></div>
-          <div><dt>Đủ 18 tuổi</dt><dd>{resource.data.ageEligible ? 'Có' : 'Không'}</dd></div>
-          <div><dt>Kinh nghiệm</dt><dd>{resource.data.experience}</dd></div>
-          <div><dt>Hình thức làm việc mong muốn</dt><dd>{({ FULL_TIME: 'Toàn thời gian', PART_TIME: 'Bán thời gian' })[resource.data.employmentType] ?? 'Chưa cung cấp (hồ sơ cũ)'}</dd></div>
-          <div><dt>Dịch vụ mong muốn</dt><dd>{resource.data.requestedServices.map(requestedServiceLabel).join(' · ')}</dd></div>
-          <div><dt>Khu vực mong muốn</dt><dd>{resource.data.workAreas.join(' · ')}</dd></div>
-          <div><dt>Lý do quyết định</dt><dd>{resource.data.decisionReason || 'Chưa có'}</dd></div>
-          <div><dt>Nộp lại từ</dt><dd>{dateText(resource.data.reapplyAt)}</dd></div>
-          <div><dt>Ghi chú phỏng vấn đã lưu (nội bộ)</dt><dd>{resource.data.interviewNote || 'Chưa ghi nhận'}</dd></div>
-        </dl>
+        <ApplicantSummary application={application} />
         <section aria-labelledby="sitter-app-documents-title">
           <h3 id="sitter-app-documents-title">Tài liệu riêng tư ({resource.data.documents.length})</h3>
-          {resource.data.documents.length ? <ul>{resource.data.documents.map(document => <li key={document.documentId}>
-            <span>{APPLICATION_DOCUMENT_LABELS[document.documentType] ?? 'Tài liệu bổ sung'}</span>
+          {resource.data.documents.length ? <ul className="sitter-app-detail__documents">{resource.data.documents.map(document => <li key={document.documentId}>
             <Button variant="secondary" onClick={() => setDocument(document)}>Xem {APPLICATION_DOCUMENT_LABELS[document.documentType] ?? 'tài liệu bổ sung'}</Button>
           </li>)}</ul> : <p>Chưa có tài liệu.</p>}
         </section>

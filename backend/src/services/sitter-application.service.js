@@ -1,4 +1,5 @@
 import { createServiceAreaCatalog } from './service-area-catalog.service.js';
+import { resolveAreaLabels } from './service-area-labels.service.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Types } from 'mongoose';
 import { canonicalizeContact } from './contact-crypto.service.js';
@@ -99,12 +100,17 @@ function vietnamCalendarDate(timestamp) {
   return { year: Number(values.year), month: Number(values.month), day: Number(values.day) };
 }
 
-function isAdult(dateOfBirth, now) {
-  const birth = validDateOnly(dateOfBirth);
-  if (!birth) invalid('dateOfBirth must be a valid date');
+function ageInVietnam(birth, now) {
   const today = vietnamCalendarDate(now);
   let age = today.year - birth.year;
   if (today.month < birth.month || (today.month === birth.month && today.day < birth.day)) age -= 1;
+  return age;
+}
+
+function isAdult(dateOfBirth, now) {
+  const birth = validDateOnly(dateOfBirth);
+  if (!birth) invalid('dateOfBirth must be a valid date');
+  const age = ageInVietnam(birth, now);
   if (age < 0 || age > 120) invalid('dateOfBirth is invalid');
   return age >= 18;
 }
@@ -145,16 +151,20 @@ function normalizeDocuments(value, requireComplete = false) {
       || Object.keys(document).some(key => !['documentId', 'documentType', 'storageRef'].includes(key))) invalid('documents are invalid');
     const documentId = safeText(document.documentId, { max: 128, field: 'documentId' });
     const documentType = document.documentType;
-    if (!['IDENTITY', 'IDENTITY_FRONT', 'IDENTITY_BACK', 'PORTRAIT', 'CERTIFICATE', 'OTHER'].includes(documentType)) invalid('documentType is invalid');
+    if (!['IDENTITY', 'IDENTITY_FRONT', 'IDENTITY_BACK', 'PASSPORT', 'PORTRAIT', 'CERTIFICATE', 'OTHER'].includes(documentType)) invalid('documentType is invalid');
     const storageRef = document.storageRef;
     if (typeof storageRef !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(storageRef)) invalid('storageRef is invalid');
     return { documentId, documentType, storageRef };
   });
   if (requireComplete) {
-    if (['IDENTITY_FRONT', 'IDENTITY_BACK', 'PORTRAIT'].some(type => documents.filter(d => d.documentType === type).length !== 1)
-      || documents.some(d => d.documentType === 'IDENTITY')
-      || documents.filter(d => ['CERTIFICATE', 'OTHER'].includes(d.documentType)).length > 5) invalid('documents must include both identity sides and a portrait');
-  } else if (!documents.some(d => ['IDENTITY', 'IDENTITY_FRONT'].includes(d.documentType))) invalid('documents require an identity image');
+    const count = type => documents.filter(d => d.documentType === type).length;
+    const front = count('IDENTITY_FRONT'), back = count('IDENTITY_BACK'), passport = count('PASSPORT');
+    const hasIdentity = (front === 1 && back === 1 && passport === 0)
+      || (front === 0 && back === 0 && passport === 1);
+    if (!hasIdentity || count('IDENTITY') || count('PORTRAIT') !== 1 || count('CERTIFICATE') + count('OTHER') > 5) {
+      invalid('documents must include a portrait and either both identity sides or a passport');
+    }
+  } else if (!documents.some(d => ['IDENTITY', 'IDENTITY_FRONT', 'PASSPORT'].includes(d.documentType))) invalid('documents require an identity image');
   if (new Set(documents.map(document => document.documentId)).size !== documents.length
     || new Set(documents.map(document => document.storageRef)).size !== documents.length) invalid('documents contain duplicates');
   return documents;
@@ -212,6 +222,7 @@ function phoneSearchTerm(search) {
 }
 
 function phoneMatches(phone, term) {
+  if (!phone) return false;
   const local = phone.startsWith('+84') ? `0${phone.slice(3)}` : phone;
   return phone.includes(term) || local.includes(term);
 }
@@ -232,7 +243,7 @@ function applicationView(application, contactValue, { includePrivate = false } =
     ageEligible: application.ageEligible, experience: application.experience,
     requestedServices: [...application.requestedServices], workAreas: [...application.workAreas],
     employmentType: application.employmentType ?? null,
-    documents: application.privateDocuments.map(document => ({ documentId: document.documentId, documentType: document.documentType })),
+    documents: (application.privateDocuments ?? []).map(document => ({ documentId: document.documentId, documentType: document.documentType })),
     state: application.state, interviewNote: application.interviewNote,
     decisionReason: application.decisionReason,
     rejectedAt: application.rejectedAt?.toISOString() ?? null,
@@ -496,6 +507,16 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
   }
 
+  // Isolate unreadable legacy contacts on admin reads only. Identity checks
+  // and decisions still require authenticated decryption.
+  function adminReadContact(ciphertext) {
+    try {
+      return contactCrypto.decrypt(ciphertext);
+    } catch {
+      return null;
+    }
+  }
+
   async function list({ query, actor }) {
     assertAdmin(actor);
     const allowed = new Set(['state', 'limit', 'cursor', 'search', 'employmentType', 'sortOrder', 'serviceArea']);
@@ -549,8 +570,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         const code = row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null;
         const matches = row.displayName.normalize('NFC').toLocaleLowerCase('vi').includes(term)
           || code?.toLowerCase().includes(term)
-          || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(contactCrypto.decrypt(row.contactCiphertext), phoneTerm))
-          || (phoneTerm && row.phoneCiphertext && phoneMatches(contactCrypto.decrypt(row.phoneCiphertext), phoneTerm));
+          || (phoneTerm && row.contactChannel === 'PHONE' && phoneMatches(adminReadContact(row.contactCiphertext), phoneTerm))
+          || (phoneTerm && row.phoneCiphertext && phoneMatches(adminReadContact(row.phoneCiphertext), phoneTerm));
         if (matches) rows.push(row);
         if (rows.length > limit) break;
       }
@@ -566,15 +587,26 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     }
 
     const page = rows.slice(0, limit);
+    const allWorkAreaCodes = [...new Set(
+      page.flatMap(row => row.workAreas ?? [])
+        .filter(value => typeof value === 'string' && value.trim())
+        .map(value => value.trim())
+    )];
+    const resolvedWorkAreaLabels = await resolveAreaLabels(connection, allWorkAreaCodes);
+    const workAreaLabelByCode = new Map(allWorkAreaCodes.map((code, index) => [code, resolvedWorkAreaLabels[index] ?? code]));
     const items = page.map(row => {
-      const contactValue = contactCrypto.decrypt(row.contactCiphertext);
+      const contactValue = adminReadContact(row.contactCiphertext);
       return {
         id: row._id.toString(), displayName: row.displayName,
         applicationCode: row.submissionKeyDigest ? receiptCode(lookupSecret, row.submissionKeyDigest) : null,
-        phoneNumber: row.phoneCiphertext ? contactCrypto.decrypt(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
-        contact: { channel: row.contactChannel, maskedValue: maskContact(row.contactChannel, contactValue) },
+        phoneNumber: row.phoneCiphertext ? adminReadContact(row.phoneCiphertext) : row.contactChannel === 'PHONE' ? contactValue : null,
+        contact: { channel: row.contactChannel, maskedValue: contactValue ? maskContact(row.contactChannel, contactValue) : '••••' },
         ageEligible: row.ageEligible, employmentType: row.employmentType ?? null,
         requestedServices: [...row.requestedServices], workAreas: [...row.workAreas],
+        workAreaLabels: row.workAreas.map(code => {
+          const trimmed = typeof code === 'string' ? code.trim() : code;
+          return workAreaLabelByCode.get(trimmed) ?? code;
+        }),
         state: row.state, reapplyAt: row.reapplyAt?.toISOString() ?? null, version: row.version,
         createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString()
       };
@@ -591,15 +623,44 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
     assertAdmin(actor);
     if (!Types.ObjectId.isValid(applicationId)) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const id = new Types.ObjectId(applicationId);
-    const application = await Applicant.findById(id).select('+contactCiphertext +phoneCiphertext').lean();
+    const application = await Applicant.findById(id)
+      .select('+contactCiphertext +phoneCiphertext +applicantParticularsCiphertext +submissionKeyDigest').lean();
     if (!application) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Application not found');
     const now = clock();
     await Audit.create({ actorId: new Types.ObjectId(actor.userId), actorRoles: [...actor.roles],
       action: 'APPLICATION_VIEWED', resourceId: id, occurredAt: new Date(now), state: application.state,
       correlationId: correlationId ?? null });
-    const result = applicationView(application, contactCrypto.decrypt(application.contactCiphertext), { includePrivate: true });
+    const result = applicationView(application, adminReadContact(application.contactCiphertext), { includePrivate: true });
+    const uniqueWorkAreas = [...new Set(
+      (application.workAreas ?? [])
+        .filter(value => typeof value === 'string' && value.trim())
+        .map(value => value.trim())
+    )];
+    const resolvedWorkAreaLabels = await resolveAreaLabels(connection, uniqueWorkAreas);
+    const workAreaLabelByCode = new Map(uniqueWorkAreas.map((code, index) => [code, resolvedWorkAreaLabels[index] ?? code]));
+    result.workAreaLabels = application.workAreas.map(code => {
+      const trimmed = typeof code === 'string' ? code.trim() : code;
+      return workAreaLabelByCode.get(trimmed) ?? code;
+    });
     result.assessment = application.assessment ?? null;
-    if (application.phoneCiphertext) result.phoneNumber = contactCrypto.decrypt(application.phoneCiphertext);
+    result.phoneNumber = application.phoneCiphertext ? adminReadContact(application.phoneCiphertext)
+      : application.contactChannel === 'PHONE' ? result.contact.value : null;
+    result.applicationCode = application.submissionKeyDigest ? receiptCode(lookupSecret, application.submissionKeyDigest) : null;
+    // Only project UC-18 fields from the encrypted snapshot after the view audit.
+    let particulars;
+    if (application.applicantParticularsCiphertext) {
+      try {
+        particulars = JSON.parse(contactCrypto.decrypt(application.applicantParticularsCiphertext));
+      } catch {
+        // Older demo records may lack a readable snapshot.
+      }
+    }
+    const birth = validDateOnly(particulars?.dateOfBirth);
+    const age = birth ? ageInVietnam(birth, now) : null;
+    result.age = age !== null && age >= 0 && age <= 120 ? age : null;
+    result.dateOfBirth = result.age === null ? null : particulars.dateOfBirth;
+    result.identityNumber = typeof particulars?.identityNumber === 'string' && /^[A-Z0-9]{8,20}$/.test(particulars.identityNumber)
+      ? particulars.identityNumber : null;
     const transitions = await Audit.find({ resourceId: id, action: { $in: ['APPLICATION_REVIEW_STARTED', 'APPLICATION_DECIDED'] } })
       .sort({ occurredAt: 1, _id: 1 }).select('state occurredAt').lean();
     result.timeline = [{ state: 'PENDING', occurredAt: application.createdAt.toISOString() },

@@ -39,10 +39,10 @@ describe('PRICE-ADMIN-01 parsePriceVersionInput', () => {
   it('PRICE-ADMIN-01-UTCID03 accepts base price of 1 VND', async () => {
     await expect(setPrice(1)).resolves.toMatchObject({ amountVnd: 1 });
   });
-  it('PRICE-ADMIN-01-UTCID03 rejects 0 VND since price must be > 0', knownDefect({
-    report3: async () => { await expect(setPrice(0)).rejects.toMatchObject({ status: 422 }); },
-    current: async () => { await expect(setPrice(0)).resolves.toMatchObject({ amountVnd: 0, version: 1 }); }
-  }));
+  it('PRICE-ADMIN-01-UTCID03 rejects 0 VND without creating a price version', async () => {
+    await expect(setPrice(0)).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
+    expect(await PriceVersion.countDocuments({ serviceId })).toBe(0);
+  });
 });
 
 describe('PRICE-MGMT-01 readPolicy', () => {

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button, Input, Select } from '../../components/ui/index.js';
-import { dispatchReason, isDispatchCandidateConflict } from '../../utils/dispatch-format.js';
+import { dispatchReason, formatStaffDispatchError, isDispatchCandidateConflict } from '../../utils/dispatch-format.js';
 
 export function DispatchDiagnostics({ value }) {
   if (!value) return null;
@@ -63,6 +63,7 @@ export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selec
         <p>Đủ điều kiện tại thời điểm kiểm tra; hệ thống kiểm tra lại khi khách xác nhận và người chăm sóc nhận ca.</p>
         <Button disabled={disabled || !sitterId} onClick={() => {
           const body = { expectedVersion: row.version, startAt: result.startAt, areaCode: result.areaCode, sitterId };
+          const chosenName = result?.items.find(item => item.sitterId === sitterId)?.displayName ?? null;
           setActionError('');
           command.execute(async key => {
             try {
@@ -71,12 +72,12 @@ export function DispatchRecoveryPanel({ row, workAreas = [], api, command, selec
               return response;
             } catch (failure) {
               if (isDispatchCandidateConflict(failure)) {
-                setActionError(dispatchReason(failure.code));
+                setActionError(formatStaffDispatchError(failure.code, failure.sitterName ?? chosenName) ?? dispatchReason(failure.code));
                 await find();
               }
               throw failure;
             }
-          });
+          }, chosenName ? { sitterName: chosenName } : undefined);
         }}>Gửi đề xuất cho khách</Button>
       </>}
     </>}

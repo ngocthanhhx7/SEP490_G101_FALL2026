@@ -15,9 +15,9 @@
   --cm-status-escalated-ink: #582986;
   --cm-status-resolved-bg: #dff5e8;
   --cm-status-resolved-ink: #16653d;
-  max-width: 74rem;
-  margin-inline: auto;
-  color: var(--cm-ink-strong);
+  max-width: none;
+  margin-inline: 0;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
 }
 
@@ -27,18 +27,18 @@
 }
 
 .complaint-management .complaint-management__header h1 {
-  margin: 0 0 0.55rem;
-  color: var(--cm-ink-strong);
-  font: 800 var(--pwc-text-heading)/1.2 var(--pwc-font-body);
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
+  font: 700 var(--pwc-ws-h1-size)/var(--pwc-ws-h1-line) var(--pwc-font-body);
 }
 
 .complaint-management__header {
-  margin-block-end: 1.25rem;
+  margin-block-end: 1rem;
 }
 
 .complaint-management__header p {
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .complaint-management > .pwc-notice {
@@ -61,20 +61,21 @@
 }
 
 .complaint-management__tabs button {
-  padding: 0.55rem 1.05rem;
-  border: 1px solid var(--cm-border);
-  border-radius: 999px;
-  min-height: var(--pwc-target);
-  color: var(--pwc-ink);
+  padding: 7px 14px;
+  border: 1px solid var(--pwc-border-subtle);
+  border-radius: var(--pwc-ws-radius-control, 8px);
+  min-height: 40px;
+  color: var(--pwc-text-primary);
   background: var(--pwc-surface);
-  font: 700 0.9rem/1.3 var(--pwc-font-body);
+  font: 600 13.5px/1.3 var(--pwc-font-body);
   cursor: pointer;
 }
 
 .complaint-management__tabs button[aria-selected="true"] {
-  border-color: var(--pwc-lavender);
-  background: var(--cm-tab-active-bg);
-  font-weight: 800;
+  border-color: var(--pwc-primary);
+  background: var(--pwc-primary-soft);
+  color: var(--pwc-text-primary);
+  font-weight: 700;
 }
 
 .complaint-management__filters {
@@ -86,13 +87,13 @@
 }
 
 .complaint-management__filters .pwc-button {
-  min-height: var(--pwc-target);
-  border-radius: 999px;
-  border: 1px solid var(--cm-input-border);
+  min-height: 44px;
+  border-radius: var(--pwc-ws-radius-control, 8px);
+  border: 1px solid var(--pwc-border-subtle);
   background: var(--pwc-surface);
-  color: var(--pwc-ink);
-  padding-inline: 1.1rem;
-  font-weight: 800;
+  color: var(--pwc-text-primary);
+  padding-inline: 1rem;
+  font-weight: 700;
 }
 
 .complaint-management__filters :is(input, select),

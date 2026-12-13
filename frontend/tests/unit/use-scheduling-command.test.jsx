@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSchedulingCommand } from '../../src/hooks/useSchedulingCommand.js';
+import { formatStaffDispatchError } from '../../src/utils/dispatch-format.js';
 
 describe('FE-SCHED-CMD-01 useSchedulingCommand', () => {
   test('UTCID01 calls the command once, clears the key, and refreshes after success', async () => {
@@ -80,5 +81,35 @@ describe('FE-SCHED-CMD-01 useSchedulingCommand', () => {
     expect(result.current).toMatchObject({ pending: true, messageTone: 'pending', message: 'Đang chờ xác nhận.' });
     await act(async () => result.current.retry());
     expect(result.current).toMatchObject({ pending: false, messageTone: 'success', message: 'Đã xác nhận.' });
+  });
+
+  test('formats MSG46 and MSG45 with sitter name when formatError is configured for staff dispatch', async () => {
+    const options = {
+      formatError: (error, context) => formatStaffDispatchError(error?.code, error?.sitterName ?? context?.sitterName)
+    };
+    const { result } = renderHook(() => useSchedulingCommand(undefined, options));
+    await act(async () => result.current.execute(() => Promise.reject({ code: 'SLOT_UNAVAILABLE', status: 409 }), { sitterName: 'Nguyễn Minh Anh' }));
+    expect(result.current).toMatchObject({
+      pending: false,
+      messageTone: 'error',
+      message: 'Nguyễn Minh Anh đã có buổi khác vào giờ này nên không thể chọn.'
+    });
+
+    await act(async () => result.current.execute(() => Promise.reject({ code: 'WORK_AREA_MISMATCH', status: 409 }), { sitterName: 'Nguyễn Minh Anh' }));
+    expect(result.current).toMatchObject({
+      pending: false,
+      messageTone: 'error',
+      message: 'Nguyễn Minh Anh không thể nhận buổi này (Ngoài khu vực đã đăng ký). Vui lòng chọn người chăm sóc khác.'
+    });
+  });
+
+  test('keeps default SLOT_UNAVAILABLE wording on screens without staff dispatch formatter', async () => {
+    const { result } = renderHook(() => useSchedulingCommand());
+    await act(async () => result.current.execute(() => Promise.reject({ code: 'SLOT_UNAVAILABLE', status: 409 })));
+    expect(result.current).toMatchObject({
+      pending: false,
+      messageTone: 'error',
+      message: 'Lịch này đã có công việc khác.'
+    });
   });
 });

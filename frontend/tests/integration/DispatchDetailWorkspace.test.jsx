@@ -115,6 +115,17 @@ function makeProps(overrides = {}) {
   };
 }
 
+test('the visit summary shows the booking code and street address when details arrive', async () => {
+  const props = makeProps();
+  const view = active => <MemoryRouter><DispatchDetailWorkspace {...props} active={active} /></MemoryRouter>;
+  const { rerender } = render(view(props.active));
+  await screen.findByRole('radio', { name: /Nguyễn Minh An/ });
+  rerender(view({ ...props.active, bookingCode: 'BK-0042', serviceAddress: '45 Thái Hà' }));
+  const summary = within(screen.getByRole('region', { name: 'Thông tin tóm tắt ca chăm sóc' }));
+  expect(summary.getByText('BK-0042')).toBeVisible();
+  expect(summary.getByText(/45 Thái Hà/)).toBeVisible();
+});
+
 test('837: ten tab round trips preserve candidates, selection, filter and scroll with one read', async () => {
   const props = makeProps();
   const { container } = render(<MemoryRouter><DispatchDetailWorkspace {...props} /></MemoryRouter>);

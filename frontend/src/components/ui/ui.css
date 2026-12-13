@@ -7,6 +7,8 @@
   line-height: var(--pwc-leading); white-space: normal; overflow-wrap: anywhere; cursor: pointer;
 }
 .pwc-button--primary:hover:not(:disabled) { background: var(--pwc-sun-hover); }
+.pwc-button--accent { background: var(--pwc-sun); border-color: var(--pwc-ink); color: var(--pwc-ink); }
+.pwc-button--accent:hover:not(:disabled) { background: var(--pwc-sun-hover); }
 .pwc-button--secondary { background: var(--pwc-surface); }
 .pwc-button--ghost { background: transparent; border-color: transparent; }
 .pwc-button--secondary:hover:not(:disabled), .pwc-button--ghost:hover:not(:disabled) { background: var(--pwc-lavender-soft); border-color: var(--pwc-ink); }

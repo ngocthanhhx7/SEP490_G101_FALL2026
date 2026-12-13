@@ -451,4 +451,27 @@ const STALE_CANDIDATE_CODES = new Set([
   'SHIFT_REVIEW_REQUIRED', 'DAY_ORIGIN_MISSING', 'TRAVEL_REVIEW_REQUIRED',
   'TRAVEL_TIME_CONFLICT', 'CONTRACT_HOURS_EXCEEDED', 'STAY_CHANGE_REQUIRES_REVIEW'
 ]);
+const STAFF_SITTER_BUSY_CODES = new Set(['SLOT_UNAVAILABLE', 'CONFIRMED_VISIT_CONFLICT']);
+
+const STAFF_SITTER_UNAVAILABLE_CODES = new Set([
+  'SITTER_NOT_ELIGIBLE', 'CONTRACT_REQUIRED', 'CONTRACT_HOURS_EXCEEDED',
+  'WORK_AREA_MISMATCH', 'OUTSIDE_WORKING_HOURS', 'SERVICE_CAPABILITY_REQUIRED',
+  'PET_CAPABILITY_MISMATCH', 'TRAVEL_REVIEW_REQUIRED', 'TRAVEL_TIME_CONFLICT',
+  'DAY_OFF', 'DAY_ORIGIN_MISSING', 'SITTER_WITHDREW', 'SITTER_ALREADY_INVITED',
+  'SHIFT_REVIEW_REQUIRED'
+]);
+
+export function formatStaffDispatchError(code, sitterName) {
+  const name = typeof sitterName === 'string' ? sitterName.trim() : '';
+  if (!name || !code) return null;
+  if (STAFF_SITTER_BUSY_CODES.has(code)) {
+    return `${name} đã có buổi khác vào giờ này nên không thể chọn.`;
+  }
+  if (STAFF_SITTER_UNAVAILABLE_CODES.has(code)) {
+    const reason = dispatchReason(code).replace(/\.$/, '');
+    return `${name} không thể nhận buổi này (${reason}). Vui lòng chọn người chăm sóc khác.`;
+  }
+  return null;
+}
+
 export const isDispatchCandidateConflict = failure => STALE_CANDIDATE_CODES.has(failure?.code);

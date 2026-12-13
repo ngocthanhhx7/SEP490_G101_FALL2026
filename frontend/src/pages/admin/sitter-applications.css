@@ -24,10 +24,11 @@
   --sa-app-notice-warn-ink: #705100;
   display: grid;
   gap: var(--pwc-space-6);
-  width: min(100%, var(--pwc-content-width));
-  margin: 0 auto;
-  padding: clamp(0.75rem, 2.2vw, 1.5rem) 0 var(--pwc-space-8);
-  color: var(--sa-app-ink-strong);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
 }
 
@@ -35,32 +36,23 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--pwc-space-4);
 }
 
 .sitter-app-admin > .sitter-app-admin__header h1 {
-  margin: 0;
-  color: var(--sa-app-ink-strong);
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .sitter-app-admin__header p {
-  margin: var(--pwc-space-2) 0 0;
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
-}
-
-.sitter-app-admin__header .pwc-button--secondary {
-  min-height: var(--pwc-target);
-  border-radius: 999px;
-  border: 1px solid var(--sa-app-card-border);
-  background: var(--pwc-surface);
-  color: var(--pwc-ink);
-  font-weight: 800;
+  margin: 0;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .sitter-app-admin__eyebrow {
@@ -322,6 +314,7 @@
 
 .sitter-app-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pwc-space-6);
   padding: clamp(1.25rem, 2.8vw, 2rem);
   border: 1px solid var(--sa-app-card-border);
@@ -342,6 +335,7 @@
 
 .sitter-app-detail__title h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--sa-app-ink-strong);
   font-size: 1.35rem;
   font-weight: 800;
@@ -352,6 +346,10 @@
   color: var(--pwc-ink-muted);
   font-size: var(--pwc-text-small);
   overflow-wrap: anywhere;
+}
+
+.sitter-app-detail__title strong {
+  color: var(--sa-app-ink-strong);
 }
 
 .sitter-app-detail dl {
@@ -367,6 +365,22 @@
   border: 1px solid var(--sa-app-divider);
   border-radius: var(--pwc-radius-control);
   background: var(--pwc-lavender-soft);
+}
+
+.sitter-app-detail .sitter-app-detail__facts {
+  column-gap: var(--pwc-space-6);
+  row-gap: var(--pwc-space-4);
+}
+
+.sitter-app-detail .sitter-app-detail__facts > div {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.sitter-app-detail__experience {
+  grid-column: 1 / -1;
+  white-space: pre-line;
 }
 
 .sitter-app-detail dt {
@@ -416,6 +430,17 @@
   color: var(--sa-app-ink-strong);
   font-size: 0.9rem;
   font-weight: 700;
+}
+
+.sitter-app-detail .sitter-app-detail__documents {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.sitter-app-detail__documents > li {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .sitter-app-detail a {
@@ -511,6 +536,16 @@
   margin-top: var(--pwc-space-4);
 }
 
+.sitter-app-assessment__interview select {
+  min-height: 44px;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}
+
+.sitter-app-assessment__interview select::-ms-expand { display: none; }
+
 .sitter-app-admin :focus-visible {
   outline: var(--pwc-focus-width) solid var(--pwc-focus);
   outline-offset: var(--pwc-focus-offset);
@@ -590,6 +625,8 @@
 @media (max-width: 640px) {
   .sitter-app-admin { padding: var(--pwc-space-4) 0; }
   .sitter-app-detail dl { grid-template-columns: 1fr; }
+  .sitter-app-detail .sitter-app-detail__facts { row-gap: var(--pwc-space-3); }
+  .sitter-app-detail .sitter-app-detail__documents > li { width: 100%; }
   .sitter-app-row { align-items: flex-start; }
   .sitter-app-row__meta { width: 100%; justify-content: space-between; }
   .sitter-app-detail li, .sitter-app-review-form__actions { align-items: stretch; flex-direction: column; }

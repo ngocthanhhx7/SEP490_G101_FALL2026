@@ -1,36 +1,39 @@
 .refund-processing {
-  --refund-border: #e5d7ee;
-  max-width: 74rem;
-  margin-inline: auto;
-  color: var(--pwc-ink);
+  --refund-border: var(--pwc-border-subtle);
+  max-width: none;
+  margin-inline: 0;
+  color: var(--pwc-text-primary);
 }
 .refund-processing p { margin: 0; overflow-wrap: anywhere; }
-.refund-processing__header { margin-block-end: 1.25rem; }
+.refund-processing__header { margin-block-end: 1rem; }
 .refund-processing__header h1 {
-  margin: 0 0 .55rem;
-  font: 800 var(--pwc-text-heading)/1.2 var(--pwc-font-body);
+  margin: 0 0 4px;
+  font: 700 var(--pwc-ws-h1-size)/var(--pwc-ws-h1-line) var(--pwc-font-body);
+  color: var(--pwc-text-primary);
 }
 .refund-processing > .pwc-notice { margin-block-end: 1rem; }
 .refund-processing__tabs, .refund-processing__links, .refund-processing__paging, .refund-processing__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .55rem;
+  gap: 8px;
 }
 .refund-processing__tabs { margin-block-end: 1rem; }
 .refund-processing__tabs button {
-  padding: .55rem .95rem;
-  border: 1px solid var(--refund-border);
-  border-radius: 2rem;
-  min-height: var(--pwc-target);
-  color: inherit;
+  padding: 7px 14px;
+  border: 1px solid var(--pwc-border-subtle);
+  border-radius: var(--pwc-ws-radius-control, 8px);
+  min-height: 40px;
+  color: var(--pwc-text-primary);
   background: var(--pwc-surface);
-  font: 800 var(--pwc-text-small)/1.3 var(--pwc-font-body);
+  font: 600 13.5px/1.3 var(--pwc-font-body);
   cursor: pointer;
 }
 .refund-processing__tabs button[aria-selected="true"] {
-  border-color: var(--pwc-lavender);
-  background: var(--pwc-lavender-soft);
+  border-color: var(--pwc-primary);
+  background: var(--pwc-primary-soft);
+  color: var(--pwc-text-primary);
+  font-weight: 700;
 }
 .refund-processing__columns {
   display: grid;

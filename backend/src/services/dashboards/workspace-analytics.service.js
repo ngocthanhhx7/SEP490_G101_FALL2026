@@ -5,6 +5,16 @@ import { authorize } from './read-projection.js';
 const roles = { users: ['ADMIN'], services: ['ADMIN'], admin: ['ADMIN'], staff: ['STAFF'], sitter: ['PET_SITTER'], customer: ['CUSTOMER'] };
 const dayKey = value => new Date(new Date(value).getTime() + 7 * 3600000).toISOString().slice(0, 10);
 
+function buildUserStateConditions(suspendedIds) {
+  const active = suspendedIds.length
+    ? { state: 'ACTIVE', $nor: [{ roles: 'PET_SITTER', _id: { $in: suspendedIds } }] }
+    : { state: 'ACTIVE' };
+  const suspended = suspendedIds.length
+    ? { $or: [{ state: 'SUSPENDED' }, { state: 'ACTIVE', roles: 'PET_SITTER', _id: { $in: suspendedIds } }] }
+    : { state: 'SUSPENDED' };
+  return { active, suspended, locked: { state: 'LOCKED' } };
+}
+
 export function createWorkspaceAnalytics({ connection, clock = Date.now }) {
   return { async read({ actor, kind, query = {} }) {
     if (!roles[kind]) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Unknown workspace');
@@ -25,19 +35,42 @@ export function createWorkspaceAnalytics({ connection, clock = Date.now }) {
     const hasGrooming = kind === 'staff'
       ? (await connection.db.listCollections({ name: 'groomingappointments' }, { nameOnly: true }).toArray()).length > 0
       : false;
+    const hasSitterStatuses = kind === 'users'
+      ? (await connection.db.listCollections({ name: 'sitterstatuses' }, { nameOnly: true }).toArray()).length > 0
+      : false;
     return connection.transaction(async session => {
       const options = { session, maxTimeMS: 5000 };
       const aggregate = (name, pipeline) => connection.db.collection(name).aggregate(pipeline, options).toArray();
       let metrics, groups, points;
       const daily = field => [{ $group: { _id: { $dateToString: { date: `$${field}`, format: '%Y-%m-%d', timezone: 'Asia/Ho_Chi_Minh' } }, value: { $sum: 1 } } }, { $sort: { _id: 1 } }];
       if (kind === 'users') {
-        const states = await aggregate('users', [{ $group: { _id: '$state', value: { $sum: 1 } } }]);
-        const roleRows = await aggregate('users', [{ $unwind: '$roles' }, { $group: { _id: '$roles', value: { $sum: 1 } } }]);
-        const trend = await aggregate('users', [{ $match: { createdAt: { $gte: start, $lt: end } } }, ...daily('createdAt')]);
-        const count = state => states.find(row => row._id === state)?.value ?? 0;
-        metrics = [{ label: 'Tổng tài khoản', value: states.reduce((n, row) => n + row.value, 0) },
-          { label: 'Đang hoạt động', value: count('ACTIVE') }, { label: 'Đã khóa', value: count('LOCKED') },
-          { label: 'Đăng ký trong kỳ', value: trend.reduce((n, row) => n + row.value, 0) }];
+        const nonSynthetic = { synthetic: { $ne: true } };
+        const suspendedRows = hasSitterStatuses
+          ? await connection.db.collection('sitterstatuses').find({ status: 'SUSPENDED' }, { ...options, projection: { userId: 1 } }).toArray()
+          : [];
+        const suspendedIds = suspendedRows.map(row => row.userId).filter(Boolean);
+        const { active, suspended, locked } = buildUserStateConditions(suspendedIds);
+        const [counts] = await aggregate('users', [
+          { $match: nonSynthetic },
+          {
+            $facet: {
+              total: [{ $count: 'value' }],
+              active: [{ $match: active }, { $count: 'value' }],
+              suspended: [{ $match: suspended }, { $count: 'value' }],
+              locked: [{ $match: locked }, { $count: 'value' }]
+            }
+          }
+        ]);
+        const roleRows = await aggregate('users', [{ $match: nonSynthetic }, { $unwind: '$roles' }, { $group: { _id: '$roles', value: { $sum: 1 } } }]);
+        const trend = await aggregate('users', [{ $match: { ...nonSynthetic, createdAt: { $gte: start, $lt: end } } }, ...daily('createdAt')]);
+        const facetCount = key => counts?.[key]?.[0]?.value ?? 0;
+        metrics = [
+          { label: 'Tổng tài khoản', value: facetCount('total') },
+          { label: 'Đang hoạt động', value: facetCount('active') },
+          { label: 'Tạm ngưng', value: facetCount('suspended') },
+          { label: 'Đã khóa', value: facetCount('locked') },
+          { label: 'Đăng ký trong kỳ', value: trend.reduce((n, row) => n + row.value, 0) }
+        ];
         groups = roleRows; points = trend;
       } else {
         const owner = kind === 'sitter' ? { sitterId: actor.userId } : {};
