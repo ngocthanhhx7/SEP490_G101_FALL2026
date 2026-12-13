@@ -863,4 +863,48 @@ describe('UC-60 atomic single-pet close with handedBackPetIds', () => {
     });
     expect((await read(doc)).pets[0].handedBackAt).toEqual(originalAt);
   });
+
+  test('ST-GRM-21: creates and settles a second VietQR code for the remaining balance without duplicating webhook payments', async () => {
+    const doc = await seed();
+    await col('groomingappointments').updateOne({ _id: doc._id }, {
+      $set: { 'pricing.totalVnd': 110000, 'pets.0.finalPriceVnd': 110000 }
+    });
+
+    const firstQr = await qr(doc, { expectedVersion: 0, amountVnd: 50000, tipVnd: 0 });
+    expect(firstQr).toMatchObject({ state: 'PENDING', amountVnd: 50000, billAmountVnd: 50000, tipVnd: 0 });
+    const firstHook = await webhook(firstQr);
+    expect(firstHook.result).toMatchObject({ status: 'APPLIED', messageCode: 'MSG139' });
+    expect(await service.recordVietQrWebhook(firstHook.input)).toMatchObject({ status: 'DUPLICATE' });
+    expect(await service.recordVietQrWebhook({ ...firstHook.input, eventId: `${firstHook.input.eventId}-replay` }))
+      .toMatchObject({ status: 'DUPLICATE' });
+
+    const afterFirst = await service.getSummary(actor, doc.id);
+    expect(afterFirst).toMatchObject({
+      canTakePayment: true,
+      hasPendingVietQr: false,
+      payable: { paidVnd: 50000, remainingDueVnd: 60000 },
+      activeVietQr: { intentId: firstQr.intentId, state: 'PAID', amountVnd: 50000 }
+    });
+    expect(afterFirst.shopPayments).toHaveLength(1);
+
+    const secondQr = await qr(doc, { expectedVersion: afterFirst.version, amountVnd: 60000, tipVnd: 0 });
+    expect(secondQr).toMatchObject({ state: 'PENDING', amountVnd: 60000, billAmountVnd: 60000, tipVnd: 0 });
+    expect(secondQr.intentId).not.toBe(firstQr.intentId);
+    const secondHook = await webhook(secondQr);
+    expect(secondHook.result).toMatchObject({ status: 'APPLIED', messageCode: 'MSG139' });
+    expect(await service.recordVietQrWebhook(secondHook.input)).toMatchObject({ status: 'DUPLICATE' });
+
+    const afterSecond = await service.getSummary(actor, doc.id);
+    expect(afterSecond).toMatchObject({
+      canTakePayment: false,
+      hasPendingVietQr: false,
+      payable: { paidVnd: 110000, remainingDueVnd: 0 },
+      activeVietQr: { intentId: secondQr.intentId, state: 'PAID', amountVnd: 60000 }
+    });
+    expect(afterSecond.shopPayments.map(item => item.amountVnd)).toEqual([50000, 60000]);
+
+    const closed = await service.completeHandBack(actor, doc.id, { expectedVersion: afterSecond.version });
+    expect(closed).toMatchObject({ status: 'HANDED_BACK_PAID', messageCode: 'MSG140' });
+    expect(await col('refunds').countDocuments()).toBe(0);
+  });
 });
