@@ -1,6 +1,6 @@
 .sitter-self-profile {
-  max-width: 56rem;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   display: grid;
   gap: var(--pwc-space-4, 1rem);
 }
@@ -14,7 +14,11 @@
 }
 
 .sitter-self-profile__header h1 {
-  margin: 0 0 0.25rem;
+  margin: 0 0 4px;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .sitter-self-profile__header p {

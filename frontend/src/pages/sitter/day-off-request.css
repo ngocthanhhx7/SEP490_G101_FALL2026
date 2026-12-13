@@ -2,11 +2,11 @@
 .day-off-request {
   display: grid;
   gap: var(--pwc-space-6);
-  width: min(100%, var(--pwc-content-width));
+  width: 100%;
   min-width: 0;
-  margin-inline: auto;
-  padding: clamp(var(--pwc-space-4), 4vw, var(--pwc-space-8));
-  color: var(--pwc-ink);
+  margin-inline: 0;
+  padding: 0;
+  color: var(--pwc-text-primary);
 }
 
 .day-off-request__header {
@@ -25,9 +25,10 @@
 
 .day-off-request__header h1 {
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 4vw, 2.2rem);
-  font-weight: 800;
-  line-height: 1.15;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .day-off-request__header p,

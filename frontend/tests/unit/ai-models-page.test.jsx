@@ -13,7 +13,7 @@ test('renders the active fixed policy and refreshes the approved version', async
   expect(await screen.findByRole('heading', { name: 'Chính sách xếp hạng phiên bản 1' })).toBeInTheDocument();
   expect(screen.getByText('25%')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /model/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Tải lại trạng thái' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
   expect(await screen.findByRole('heading', { name: 'Chính sách xếp hạng phiên bản 2' })).toBeInTheDocument();
   expect(request.mock.calls.every(([path]) => path === '/ai/admin/status')).toBe(true);
 });

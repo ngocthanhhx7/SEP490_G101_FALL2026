@@ -1,38 +1,46 @@
 .faulty-claims {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.25rem;
 }
 
 .faulty-claims__header {
-  margin-bottom: 1rem;
+  margin-bottom: 0;
 }
 
 .faulty-claims__header h1 {
-  margin: 0 0 0.35rem;
+  margin: 0 0 4px;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
 }
 
 .faulty-claims__tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  gap: 8px;
+  margin-bottom: 0;
 }
 
 .faulty-claims__tab {
-  border: 1px solid var(--pwc-border, #d1d5db);
-  background: var(--pwc-surface, #fff);
-  border-radius: 999px;
-  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--pwc-border-subtle);
+  background: var(--pwc-surface);
+  color: var(--pwc-text-primary);
+  border-radius: var(--pwc-ws-radius-control, 8px);
+  min-height: 40px;
+  padding: 7px 14px;
   cursor: pointer;
-  font: inherit;
-  font-weight: 500;
+  font: 600 13.5px/1.3 var(--pwc-font-body);
 }
 
 .faulty-claims__tab.is-active {
-  background: var(--pwc-primary, #1f6f54);
-  border-color: var(--pwc-primary, #1f6f54);
-  color: #fff;
+  background: var(--pwc-primary-soft);
+  border-color: var(--pwc-primary);
+  color: var(--pwc-text-primary);
+  font-weight: 700;
 }
 
 .faulty-claims__grid {
@@ -49,9 +57,9 @@
 }
 
 .faulty-claims__panel {
-  background: var(--pwc-surface, #fff);
-  border: 1px solid var(--pwc-border, #e5e7eb);
-  border-radius: 12px;
+  background: var(--pwc-surface);
+  border: 1px solid var(--pwc-border-subtle);
+  border-radius: var(--pwc-ws-radius-card, 12px);
   padding: 1rem 1.1rem;
 }
 
@@ -64,12 +72,12 @@
 .faulty-claims__table td {
   text-align: left;
   padding: 0.6rem 0.5rem;
-  border-bottom: 1px solid var(--pwc-border, #e5e7eb);
+  border-bottom: 1px solid var(--pwc-border-subtle);
   font-size: 0.92rem;
 }
 
 .faulty-claims__table tr.is-selected {
-  background: var(--pwc-primary-soft, #eef7f3);
+  background: var(--pwc-primary-soft);
 }
 
 .faulty-claims__facts {

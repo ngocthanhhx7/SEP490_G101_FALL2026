@@ -9,7 +9,7 @@ import './faulty-product-claims.css';
 
 const TABS = [
   ['WAITING_CHECK', 'Chờ kiểm tra'],
-  ['WAITING_ADMIN', 'Chờ Admin duyệt'],
+  ['WAITING_ADMIN', 'Chờ quản trị duyệt'],
   ['DONE', 'Đã xử lý']
 ];
 
@@ -20,7 +20,7 @@ const PROBLEM_LABELS = {
 
 const STATUS_META = {
   WAITING_CHECK: { label: 'Chờ kiểm tra', className: 'faulty-claims__badge--warn' },
-  WAITING_ADMIN: { label: 'Chờ Admin duyệt', className: 'faulty-claims__badge--warn' },
+  WAITING_ADMIN: { label: 'Chờ quản trị duyệt', className: 'faulty-claims__badge--warn' },
   EXCHANGE_APPROVED: { label: 'Chờ gửi hàng đổi', className: 'faulty-claims__badge--warn' },
   EXCHANGE_SENT: { label: 'Đã gửi hàng đổi', className: 'faulty-claims__badge--done' },
   REFUND_APPROVED: { label: 'Đã duyệt hoàn tiền', className: 'faulty-claims__badge--done' },
@@ -167,7 +167,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
       if (error?.code === 'INSPECTION_RESULT_REQUIRED') {
         setInspectionError(productMessage('MSG107'));
       } else {
-        setActionError('Chưa gửi được khiếu nại cho Admin. Vui lòng tải lại và thử lại.');
+        setActionError('Chưa gửi được khiếu nại cho quản trị viên. Vui lòng tải lại và thử lại.');
       }
     } finally {
       setBusy(false);
@@ -221,21 +221,23 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   const statusMeta = selected ? (STATUS_META[selected.status] ?? { label: selected.status, className: '' }) : null;
 
   return (
-    <main className="faulty-claims" aria-labelledby="faulty-claims-title">
-      <header className="faulty-claims__header">
-        <h1 id="faulty-claims-title">Khiếu nại sản phẩm</h1>
-        <p>Tiếp nhận báo sản phẩm lỗi hoặc giao sai từ khách hàng, kiểm tra và quyết định đổi hàng, hoàn tiền hoặc từ chối.</p>
+    <main className="workspace-page faulty-claims" aria-labelledby="faulty-claims-title">
+      <header className="workspace-page-heading faulty-claims__header">
+        <div>
+          <h1 id="faulty-claims-title">Khiếu nại sản phẩm</h1>
+          <p>Tiếp nhận báo sản phẩm lỗi hoặc giao sai từ khách hàng, kiểm tra và quyết định đổi hàng, hoàn tiền hoặc từ chối.</p>
+        </div>
       </header>
       <Toast message={toastMessage} onClose={() => setToastMessage('')} />
 
-      <div className="faulty-claims__tabs" role="tablist" aria-label="Trạng thái khiếu nại sản phẩm">
+      <div className="pwc-status-filters faulty-claims__tabs" role="tablist" aria-label="Trạng thái khiếu nại sản phẩm">
         {TABS.map(([key, label]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={tab === key}
-            className={`faulty-claims__tab${tab === key ? ' is-active' : ''}`}
+            className={`pwc-status-filter faulty-claims__tab${tab === key ? ' is-active' : ''}`}
             onClick={() => changeTab(key)}
           >
             {label} ({counts[key] ?? 0})

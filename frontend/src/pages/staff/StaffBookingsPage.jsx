@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Eye, ReceiptText } from 'lucide-react';
+import { Eye, Plus, ReceiptText, RefreshCw } from 'lucide-react';
 import { PaymentReceiptModal } from '../../components/common/PaymentReceiptModal.jsx';
 import { RowActionMenu } from '../../components/common/RowActionMenu.jsx';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -193,21 +193,25 @@ export function StaffBookingsPage({ request: suppliedRequest } = {}) {
   const sortLabel = sortBy === 'createdAt' ? 'ngày tạo đơn' : 'giờ hẹn';
 
   return (
-    <section className="staff-bookings" aria-labelledby="staff-bookings-title">
-      <header className="staff-bookings__header">
+    <section className="workspace-page staff-bookings" aria-labelledby="staff-bookings-title">
+      <header className="workspace-page-heading staff-bookings__header">
         <div>
           <h1 id="staff-bookings-title">Tất cả lịch đặt</h1>
           <p>
-            Tra cứu thống nhất lịch chăm sóc theo buổi và lịch grooming tại cửa hàng (đang sắp theo <strong>{sortLabel}</strong>).
+            Tra cứu thống nhất lịch chăm sóc theo buổi và lịch dịch vụ tại cửa hàng (đang sắp theo <strong>{sortLabel}</strong>).
           </p>
         </div>
-        <div className="staff-bookings__header-actions">
+        <div className="workspace-heading-actions staff-bookings__header-actions">
+          <Button variant="secondary" onClick={resource.retry}>
+            <RefreshCw size={16} aria-hidden="true" />
+            Tải lại
+          </Button>
           {canCounterBooking && (
-            <Link className="staff-bookings__cta-link" to={counterBookingPath}>
-              + Đặt dịch vụ
+            <Link className="pwc-button pwc-button--primary staff-bookings__cta-link" to={counterBookingPath}>
+              <Plus size={16} aria-hidden="true" />
+              Đặt dịch vụ
             </Link>
           )}
-          <Button variant="secondary" onClick={resource.retry}>Tải lại</Button>
         </div>
       </header>
 

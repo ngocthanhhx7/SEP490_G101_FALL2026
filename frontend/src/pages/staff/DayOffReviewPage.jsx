@@ -110,13 +110,17 @@ export function DayOffReviewPage({ api }) {
     } finally { setBusy(false); }
   }
 
-  return <main className="day-off-review">
-    <header>
-      <h1>Xét duyệt đơn nghỉ phép</h1>
-      <p>Duyệt đơn cập nhật ngày nghỉ và đưa buổi chăm sóc về JOB-02. Lịch spa giữ nguyên để Staff phân công từng thú lúc check-in hoặc trực tiếp hủy miễn phí sau khi gọi khách.</p>
+  return <main className="workspace-page day-off-review">
+    <header className="workspace-page-heading">
+      <div>
+        <h1>Duyệt đơn nghỉ phép</h1>
+        <p>Xem xét đơn nghỉ phép và xử lý các lịch chăm sóc bị ảnh hưởng.</p>
+      </div>
     </header>
-    <nav className="day-off-review__tabs" aria-label="Trạng thái đơn nghỉ">
-      {TABS.map(([value, label]) => <button key={value} type="button" aria-current={tab === value ? 'page' : undefined}
+    <nav className="pwc-status-filters day-off-review__tabs" aria-label="Trạng thái đơn nghỉ">
+      {TABS.map(([value, label]) => <button key={value} type="button"
+        className={`pwc-status-filter${tab === value ? ' is-active' : ''}`}
+        aria-current={tab === value ? 'page' : undefined}
         disabled={busy || uncertain} onClick={() => { closeDetail(); setTab(value); }}>{label} ({list.counts?.[value] ?? 0})</button>)}
     </nav>
     {list.status === 'loading' && <p role="status">Đang tải danh sách đơn nghỉ…</p>}
@@ -177,7 +181,7 @@ export function DayOffReviewPage({ api }) {
         <p>Staff cần theo dõi những thú này khi check-in: bố trí Pet Sitter có kỹ năng grooming, hoặc gọi khách rồi tự hủy miễn phí từng thú chưa có người nhận. Phần việc này không diễn ra tự động khi duyệt đơn nghỉ.</p>}
       {detail.data.staffNote && <p><strong>Ghi chú Staff:</strong> {detail.data.staffNote}</p>}
       {detail.data.state === 'PENDING' && <div className="day-off-review__actions">
-        <p>Visit sẽ được gửi lại qua JOB-02; chỉ những trường hợp thỏa GBR-14 đi vào Needs action.</p>
+        <p>Các buổi chăm sóc bị ảnh hưởng sẽ được đưa lại hàng đợi điều phối để tìm người thay thế theo quy định hiện hành.</p>
         {detail.data.withdrawalRequired && <p role="alert">MSG69: Một buổi chăm sóc hoặc lịch spa trong ngày nghỉ bắt đầu dưới 12 giờ hoặc đã check-in. Phải xử lý lịch đó trước khi duyệt.</p>}
         <label>Ghi chú Staff (bắt buộc khi từ chối)
           <textarea value={note} maxLength={1000} rows={3} disabled={busy || uncertain}

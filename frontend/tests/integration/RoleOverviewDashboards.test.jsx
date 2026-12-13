@@ -71,7 +71,7 @@ describe('StaffDashboardPage (UC-81, IT-N10, IT-N05)', () => {
 
     const expectedTiles = [
       ['Buổi hôm nay', '12', '/staff/dispatch?tab=today'],
-      ['Lịch spa hôm nay', '5', '/staff/grooming'],
+      ['Lịch tại cửa hàng hôm nay', '5', '/staff/grooming'],
       ['Cần xử lý', '3', '/staff/dispatch?tab=needs'],
       ['Buổi trễ', '2', '/staff/dispatch?tab=today'],
       ['Sự cố đang mở', '4', '/incidents'],
@@ -87,7 +87,7 @@ describe('StaffDashboardPage (UC-81, IT-N10, IT-N05)', () => {
       expect(link).toHaveClass('pwc-action-link', 'pwc-overview__link');
     }
 
-    const oldSection = screen.getByRole('region', { name: 'Mở hơn 3 ngày' });
+    const oldSection = screen.getByRole('region', { name: 'Sự cố và khiếu nại tồn đọng' });
     expect(within(oldSection).getByText('SC-2026-001')).toBeVisible();
     expect(within(oldSection).getByText('Nguyễn Văn A')).toBeVisible();
     expect(within(oldSection).getByText('PWC-001')).toBeVisible();
@@ -164,7 +164,7 @@ describe('AdminDashboardPage (UC-54, IT-N29, IT-N30, IT-N05)', () => {
 
     const expectedTiles = [
       ['Buổi chăm sóc hôm nay', '9', '/staff/dispatch?tab=today'],
-      ['Lịch spa hôm nay', '4', '/staff/grooming'],
+      ['Lịch tại cửa hàng hôm nay', '4', '/staff/grooming'],
       ['Buổi chưa có người chăm sóc', '2', '/staff/dispatch?tab=needs'],
       ['Sự cố đang mở', '3', '/incidents'],
       ['Khiếu nại đang mở', '2', '/admin/complaints']
@@ -189,7 +189,7 @@ describe('AdminDashboardPage (UC-54, IT-N29, IT-N30, IT-N05)', () => {
     expect(within(productCard).getByRole('link', { name: /Xem danh sách/i })).toHaveAttribute('href', '/admin/product-orders');
     expect(within(productCard).getByRole('link', { name: /Xem danh sách/i })).toHaveClass('pwc-action-link', 'pwc-overview__link');
 
-    const oldSection = screen.getByRole('region', { name: 'Mở hơn 3 ngày' });
+    const oldSection = screen.getByRole('region', { name: 'Sự cố và khiếu nại tồn đọng' });
     const viewLinks = within(oldSection).getAllByRole('link', { name: /Xem/i });
     expect(viewLinks[0]).toHaveAttribute('href', '/cases/507f1f77bcf86cd799439011');
     expect(viewLinks[0]).toHaveClass('pwc-action-link', 'pwc-overview__action-link');
@@ -201,6 +201,6 @@ describe('AdminDashboardPage (UC-54, IT-N29, IT-N30, IT-N05)', () => {
 
     // Reload refreshes counts and clears resolved old cases
     fireEvent.click(screen.getByRole('button', { name: /Tải lại/i }));
-    await waitFor(() => expect(screen.getByText('Không có trường hợp nào mở hơn 3 ngày.')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Không có sự cố hoặc khiếu nại tồn đọng quá 3 ngày.')).toBeVisible());
   });
 });

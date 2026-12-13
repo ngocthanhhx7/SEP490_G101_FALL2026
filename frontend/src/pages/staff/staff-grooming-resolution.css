@@ -1,22 +1,23 @@
 .staff-grooming-resolution {
-  --sg-accent: #4c2a85;
-  --sg-accent-soft: #f3ecfc;
-  --sg-border: #e4def0;
+  --sg-accent: var(--pwc-primary, #49267d);
+  --sg-accent-soft: var(--pwc-primary-soft, #eae0f5);
+  --sg-border: var(--pwc-border-subtle, #dce0e6);
   --sg-border-strong: #cfc6e2;
-  max-width: 84rem;
+  max-width: none;
   gap: 1.1rem;
-  padding: 1.35rem 1.5rem 2rem;
+  padding: 0;
 }
 
-.staff-grooming-resolution button {
+.staff-grooming-resolution button:not(.pwc-button):not(.staff-grooming__view-btn) {
   min-height: 44px;
   border-color: var(--sg-border-strong);
+  border-radius: var(--pwc-ws-radius-control, 8px);
 }
 
 .staff-grooming__topbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: .85rem 1.5rem;
 }
@@ -27,22 +28,36 @@
 }
 
 .staff-grooming__heading h1 {
-  margin: 0 0 .3rem;
-  color: var(--pwc-ink);
-  font-size: 1.65rem;
-  line-height: 1.2;
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .staff-grooming__subtitle {
   margin: 0;
-  color: var(--pwc-ink-muted);
-  font-size: .92rem;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
+}
+
+.staff-grooming__calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--sg-border);
+  border-radius: var(--pwc-ws-radius-card, 12px);
+  background: var(--pwc-surface);
 }
 
 .staff-grooming__date-toolbar {
   flex: 0 0 auto;
-  display: grid;
-  gap: .25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .staff-grooming__date-caption {
@@ -128,20 +143,20 @@
   display: inline-flex;
   align-items: center;
   gap: .5rem;
-  padding: .5rem .95rem;
-  border-radius: 999px;
-  border: 1px solid var(--sg-border-strong);
+  padding: .45rem .9rem;
+  border-radius: var(--pwc-ws-radius-control, 8px);
+  border: 1px solid var(--pwc-border-subtle, #dce0e6);
   background: var(--pwc-surface);
-  color: var(--pwc-ink);
+  color: var(--pwc-text-primary);
   font-weight: 600;
-  font-size: .9rem;
+  font-size: .875rem;
 }
 
 .staff-grooming-resolution .staff-grooming__tabs button.staff-grooming-resolution__tab--active {
-  border-color: var(--sg-accent);
-  background: var(--sg-accent-soft);
-  color: var(--sg-accent);
-  font-weight: 750;
+  border-color: var(--pwc-primary, #49267d);
+  background: var(--pwc-primary-soft, #eae0f5);
+  color: var(--pwc-text-primary);
+  font-weight: 700;
 }
 
 .staff-grooming-resolution__tab-count {
@@ -1333,33 +1348,21 @@
   gap: 0.65rem 1rem;
 }
 
-.staff-grooming__cta-link,
+.staff-grooming__cta-link {
+  text-decoration: none;
+}
+
 .staff-grooming__link-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
   padding: 0.5rem 0.95rem;
-  border-radius: 0.65rem;
+  border-radius: var(--pwc-ws-radius-control, 8px);
   font-weight: 700;
   font-size: 0.9rem;
   text-decoration: none;
   transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.staff-grooming__cta-link {
-  background: var(--sg-accent);
-  color: #ffffff;
-  border: 1px solid var(--sg-accent);
-}
-
-.staff-grooming__cta-link:hover,
-.staff-grooming__cta-link:focus-visible {
-  background: #3d1f6d;
-  color: #ffffff;
-}
-
-.staff-grooming__link-btn {
   background: var(--pwc-surface, #ffffff);
   color: var(--sg-accent);
   border: 1px solid var(--sg-border-strong);
@@ -1371,29 +1374,13 @@
 }
 
 .staff-grooming__view-toggle {
-  display: inline-flex;
-  gap: 0.35rem;
-  padding: 0.2rem;
-  border-radius: 0.7rem;
-  border: 1px solid var(--sg-border-strong);
-  background: var(--pwc-surface, #ffffff);
-}
-
-.staff-grooming__view-btn {
-  min-height: 38px;
-  padding: 0.35rem 0.85rem;
-  border-radius: 0.5rem;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--pwc-ink);
-  font-weight: 600;
-  cursor: pointer;
+  flex: 0 0 auto;
 }
 
 .staff-grooming__view-btn--active {
-  background: var(--sg-accent-soft);
-  color: var(--sg-accent);
-  border-color: var(--sg-border-strong);
+  background: var(--pwc-primary, #49267d);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .staff-grooming__kpi-grid {

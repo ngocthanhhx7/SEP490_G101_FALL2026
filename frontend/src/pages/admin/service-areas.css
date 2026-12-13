@@ -11,38 +11,38 @@
   --sa-open-ink: #16653d;
   --sa-closed-bg: #efeaf4;
   --sa-closed-ink: #6b5e7a;
-  padding: clamp(0.75rem, 2.2vw, 1.5rem) 0 var(--pwc-space-8);
-  max-width: 75rem;
-  margin: auto;
-  color: var(--sa-ink-strong);
+  padding: 0;
+  max-width: none;
+  margin: 0;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
 }
 
 .service-area-admin > header h1 {
-  margin: 0 0 var(--pwc-space-2);
-  color: var(--sa-ink-strong);
+  margin: 0 0 4px;
+  color: var(--pwc-text-primary);
   font-family: var(--pwc-font-body);
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
-  font-weight: 800;
-  line-height: 1.2;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
 }
 
 .service-area-admin header p {
   margin: 0 0 var(--pwc-space-4);
   line-height: var(--pwc-leading);
-  color: var(--pwc-ink-muted);
-  font-size: 0.95rem;
+  color: var(--pwc-text-secondary);
+  font-size: var(--pwc-ws-body-size);
 }
 
 .service-area-source {
-  margin: 0 0 var(--pwc-space-6);
+  margin: 0 0 var(--pwc-space-4);
   line-height: var(--pwc-leading);
-  color: var(--pwc-ink-muted);
+  color: var(--pwc-text-secondary);
   font-size: var(--pwc-text-small);
-  padding: 0.85rem 1.05rem;
+  padding: 0.65rem 0.9rem;
   background: var(--pwc-lavender-soft);
   border: 1px solid var(--sa-card-border);
-  border-radius: var(--pwc-radius-control);
+  border-radius: var(--pwc-ws-radius-control);
 }
 
 .service-area-filters {
@@ -106,25 +106,8 @@
 
 section.service-area-admin .pwc-button {
   min-height: var(--pwc-target);
-  border-radius: 999px;
-  font-weight: 800;
-}
-
-section.service-area-admin .pwc-button--primary:enabled {
-  border-color: var(--pwc-sun);
-  background: var(--pwc-sun);
-  color: var(--sa-ink-strong);
-}
-
-section.service-area-admin .pwc-button--primary:enabled:hover {
-  border-color: var(--pwc-sun-hover);
-  background: var(--pwc-sun-hover);
-}
-
-section.service-area-admin .pwc-button--secondary {
-  border: 1.5px solid var(--pwc-ink);
-  background: var(--pwc-surface);
-  color: var(--pwc-ink);
+  border-radius: var(--pwc-ws-radius-control);
+  font-weight: 700;
 }
 
 /* 2-column CSS grid only; DOM and Tab order remain unchanged. */

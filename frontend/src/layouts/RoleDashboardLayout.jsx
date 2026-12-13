@@ -544,6 +544,7 @@ export function RoleDashboardLayout({
 
   return <div
     className="pwc-role-shell pwc-workspace-shell"
+    data-role={role}
     data-sidebar-collapsed={isCollapsedRail ? 'true' : undefined}
   >
     <a className="pwc-role-shell__skip" href="#pwc-role-main">Đến nội dung chính</a>

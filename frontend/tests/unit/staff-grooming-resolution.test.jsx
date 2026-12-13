@@ -80,7 +80,7 @@ test('PR581: refunds remain scoped to the selected appointment across slow repli
   render(<MemoryRouter initialEntries={['/staff/grooming?code=GR-1234']}><StaffGroomingResolutionPage api={api} /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: /GR-1234/ })).toBeVisible();
   expect(screen.getByText(/Đang tải khoản hoàn của GR-1234/)).toBeVisible();
-  fireEvent.change(screen.getByLabelText(/Mã lịch grooming/), { target: { value: 'GR-5678' } });
+  fireEvent.change(screen.getByLabelText(/Mã lịch tại cửa hàng/), { target: { value: 'GR-5678' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tìm lịch' }));
   expect(await screen.findByRole('heading', { name: /GR-5678/ })).toBeVisible();
   await act(async () => pendingA.resolve({ items: [{ id: 'a', kind: 'PET', amountVnd: 125000, state: 'RECORDED' }] }));
@@ -89,7 +89,7 @@ test('PR581: refunds remain scoped to the selected appointment across slow repli
   expect(screen.getByRole('button', { name: 'Cửa hàng huỷ lịch' })).toBeDisabled();
   await act(async () => pendingB.resolve({ items: [{ id: 'b', kind: 'PET', amountVnd: 220000, state: 'RECORDED' }] }));
   expect(await screen.findByText('220.000')).toBeVisible();
-  fireEvent.change(screen.getByLabelText(/Mã lịch grooming/), { target: { value: 'GR-1234' } });
+  fireEvent.change(screen.getByLabelText(/Mã lịch tại cửa hàng/), { target: { value: 'GR-1234' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tìm lịch' }));
   expect(await screen.findByRole('heading', { name: /GR-1234/ })).toBeVisible();
   expect(screen.queryByText('220.000')).toBeNull();

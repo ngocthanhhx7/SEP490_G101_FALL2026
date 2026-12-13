@@ -33,11 +33,11 @@
 
 .pwc-shop.pwc-inventory h1,
 .pwc-inventory h1 {
-  font-size: clamp(1.5rem, 2.5vw, 1.85rem);
-  font-weight: 800;
-  line-height: 1.25;
-  margin: 0;
-  letter-spacing: -0.01em;
+  font-size: var(--pwc-ws-h1-size);
+  font-weight: 700;
+  line-height: var(--pwc-ws-h1-line);
+  color: var(--pwc-text-primary);
+  margin: 0 0 4px;
 }
 
 .pwc-inv-breadcrumb {
@@ -364,7 +364,7 @@
 .pwc-inv-select,
 .pwc-inv-textarea {
   width: 100%;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.45rem 0.75rem;
   border: 1px solid #cfd5df;
   border-radius: 0.5rem;
@@ -391,7 +391,7 @@
 
 .pwc-inv-select--compact {
   min-width: 6.5rem;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.35rem 0.65rem;
   font-size: 0.8125rem;
 }
@@ -1488,6 +1488,11 @@
 }
 
 @media (max-width: 47.9375rem) {
+  .pwc-shop.pwc-inventory h1,
+  .pwc-inventory h1 {
+    font-size: var(--pwc-ws-h1-size-mobile);
+  }
+
   .pwc-inv-header__actions {
     width: 100%;
   }

@@ -42,7 +42,7 @@ function mount(api, detail = false) {
 test('operational table, truthful source counts, filters, cursor reset and detail navigation', async () => {
   const api = fixture(); mount(api);
   await screen.findByText('Nguyễn Hà (Demo)');
-  expect(screen.getByRole('table')).toBeInTheDocument(); expect(screen.getByText('0 hồ sơ thực · 42 hồ sơ Demo')).toBeInTheDocument();
+  expect(screen.getByRole('table')).toBeInTheDocument(); expect(screen.getByText('0 hồ sơ nhân sự thực · 42 hồ sơ mẫu (Demo)')).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Trang sau'));
   await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'next' }), expect.anything()));
   fireEvent.change(screen.getByLabelText('Nguồn dữ liệu'), { target: { value: 'REAL' } });

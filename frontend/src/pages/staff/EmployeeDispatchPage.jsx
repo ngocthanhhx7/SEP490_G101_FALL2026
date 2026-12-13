@@ -124,7 +124,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
   return (
     <section className="ops-workspace employee-scheduling">
       {inRouter && <DispatchUrlSync tab={tab} filterState={syncedFilters} />}
-      <header>
+      <header className="workspace-page-heading">
         <div>
           <h1>Điều phối ca chăm sóc</h1>
           <p className="ops-muted">Theo dõi buổi chăm sóc và xử lý các ca cần hỗ trợ.</p>
@@ -133,7 +133,7 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
           queue.retry();
           setRefreshTick(tick => tick + 1);
         }}>
-          <RefreshCw size={18} />
+          <RefreshCw size={16} aria-hidden="true" />
           Tải lại
         </Button>
       </header>
