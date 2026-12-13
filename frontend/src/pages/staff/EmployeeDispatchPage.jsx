@@ -4,7 +4,7 @@ import {
   OperationsBadge,
 } from '../../components/common/OperationsWorkspace.jsx';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
+import { Link, useInRouterContext, useLocation, useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
@@ -33,6 +33,7 @@ const reviewLabel = (code) =>
   })[code] ?? 'Cần kiểm tra và sắp xếp người nhận ca.';
 
 function DispatchUrlSync({ tab, filterState }) {
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   useEffect(() => {
     if (!filterState) return;
@@ -52,9 +53,9 @@ function DispatchUrlSync({ tab, filterState }) {
     if (filterState.limit && Number(filterState.limit) !== 20) next.set('limit', String(filterState.limit));
     else next.delete('limit');
     if (next.toString() !== params.toString()) {
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, state: location.state });
     }
-  }, [tab, filterState, params, setParams]);
+  }, [tab, filterState, location.state, params, setParams]);
   return null;
 }
 
