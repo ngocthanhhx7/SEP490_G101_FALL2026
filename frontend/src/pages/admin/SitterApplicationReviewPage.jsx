@@ -228,7 +228,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
       </ol>
       <section className="sitter-app-detail" aria-label="Thông tin hồ sơ">
         <div className="sitter-app-detail__title"><div><h2>{resource.data.displayName}</h2>
-          <p>{resource.data.contact.value}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
+          <p>{resource.data.contact.value ?? 'Không đọc được thông tin liên hệ'}{CONTACT_CHANNEL_LABELS[resource.data.contact.channel] ? ` · ${CONTACT_CHANNEL_LABELS[resource.data.contact.channel]}` : ''}</p></div>
           <StateLabel state={resource.data.state} /></div>
         <dl>
           <div><dt>Ngày nộp</dt><dd>{dateText(resource.data.createdAt)}</dd></div>
