@@ -259,7 +259,7 @@ test('requires fresh availability when the chosen services change', async () => 
 });
 
 
-const pickupUnavailable = 'Hiện chưa đón tận nhà được. Vui lòng mang bé đến cửa hàng hoặc thử lại sau.';
+const pickupUnavailable = 'Hiện chưa thể đưa đón. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.';
 
 test('explains the first missing confirmation requirement and lets the customer continue without pickup', async () => {
   const addressId = 'f'.repeat(24);

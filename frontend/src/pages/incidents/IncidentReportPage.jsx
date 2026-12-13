@@ -13,7 +13,7 @@ import './incidents.css';
 const MAX_PHOTOS = 5;
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png']);
 const MSG01 = 'Trường này là bắt buộc.';
-const MSG93 = 'Đã gửi báo cáo. Nhân viên đã được thông báo.';
+const MSG93 = 'Đã gửi báo cáo. Nhân viên sẽ liên hệ với bạn.';
 
 function msg43Text(hotline) {
   return hotline

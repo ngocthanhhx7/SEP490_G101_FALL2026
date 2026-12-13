@@ -57,7 +57,7 @@ const errors = {
   SCHEDULING_STORAGE_NOT_READY: 'Chức năng lịch làm việc chưa được kích hoạt đầy đủ.',
   ACTION_CHANGED: 'Điều kiện giao ca đã thay đổi. Hãy kiểm tra lại danh sách rồi xác nhận.'
 };
-export function useSchedulingCommand(onSuccess) {
+export function useSchedulingCommand(onSuccess, options) {
   const operation = useRef(null), locked = useRef(false);
   const [busy, setBusy] = useState(false), [pending, setPending] = useState(false),
     [message, setMessage] = useState(null), [messageTone, setMessageTone] = useState(null);
@@ -82,7 +82,7 @@ export function useSchedulingCommand(onSuccess) {
       const uncertain = !error.status || error.status >= 500 || ['NETWORK_ERROR', 'TIMEOUT', 'HTTP_ERROR', 'INVALID_RESPONSE'].includes(error.code);
       setPending(uncertain);
       if (!uncertain) operation.current = null;
-      setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : errors[error.code] || 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
+      setMessage(uncertain ? 'Chưa nhận được xác nhận. Kiểm tra lại cùng yêu cầu.' : options?.errorMessages?.[error.code] ?? errors[error.code] ?? 'Chưa thể thực hiện. Kiểm tra dữ liệu và tải lại.');
       setMessageTone(uncertain ? 'pending' : 'error');
     } finally { locked.current = false; setBusy(false); }
   };

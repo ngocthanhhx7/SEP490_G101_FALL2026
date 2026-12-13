@@ -186,7 +186,7 @@ test('new phone reveals customer creation form with exact message', async () => 
   }));
 });
 test.each([
-  ['distance is unavailable', 'Chưa tính được khoảng cách'],
+  ['distance is unavailable', 'Hiện chưa thể đưa đón. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.'],
   ['address is out of range', 'Địa chỉ này cách cửa hàng 12,2 km, quá 10 km. Không thể đón tận nhà; vui lòng mang thú cưng đến cửa hàng.']
 ])('counter pickup falls back to drop-off when %s', async (scenario, message) => {
   const api = base();
@@ -259,7 +259,7 @@ test.each(['preview', 'checkout'])('counter pickup can fall back after a distanc
     await waitFor(() => expect(checkout).toBeEnabled());
     fireEvent.click(checkout);
   }
-  expect(await screen.findByRole('status', { name: 'Chưa tính được khoảng cách' })).toBeVisible();
+  expect(await screen.findByRole('status', { name: 'Hiện chưa thể đưa đón. Vui lòng mang thú cưng đến cửa hàng hoặc thử lại sau.' })).toBeVisible();
   expect(screen.getByRole('radio', { name: 'Khách tự mang bé đến cửa hàng' })).toBeChecked();
   await waitFor(() => expect(checkout).toBeEnabled());
   expect(api.checkout).toHaveBeenCalledTimes(stage === 'checkout' ? 1 : 0);

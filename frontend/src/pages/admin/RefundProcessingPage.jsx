@@ -57,7 +57,7 @@ const transferOutcomeOptions = [
 ];
 const successMessages = {
   MSG134: 'Đã duyệt số tiền hoàn. Nhân viên và khách hàng đã được thông báo.',
-  MSG135: 'Đã từ chối đề xuất hoàn tiền. Nhân viên đã được thông báo.',
+  MSG135: 'Đã từ chối đề xuất. Nhân viên và khách hàng đã được thông báo.',
   TRANSFER_PAID: 'Đã ghi nhận chứng từ chi trả hoàn tiền.',
   TRANSFER_PENDING: 'Đã ghi nhận trạng thái chờ đối soát chuyển khoản.',
   TRANSFER_FAILED: 'Đã ghi nhận chuyển khoản hoàn tiền thất bại.'
