@@ -60,7 +60,7 @@ test.each(['EARLY', 'LATE'])('UC-82 submits one request and leaves it pending fo
   const submit = modal.getByRole('button', { name: 'Gửi cho nhân viên' });
   fireEvent.click(submit);
   fireEvent.click(submit);
-  expect(await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.')).toBeInTheDocument();
+  expect(await screen.findByText('Đã gửi yêu cầu rút khỏi buổi ngày 03/11/2026 lúc 09:00. Bạn vẫn phụ trách buổi cho đến khi nhân viên quyết định.')).toBeInTheDocument();
   expect(api.withdraw).toHaveBeenCalledTimes(1);
   expect(api.withdraw).toHaveBeenCalledWith('visit', { expectedVersion: 2, expectedMode: mode, reasonCode: 'ILLNESS' }, expect.any(String));
 });
@@ -107,6 +107,6 @@ test('UC-82 keeps the selected reason and requires confirmation again when the s
   expect(api.withdraw).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
-  expect(await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.')).toBeInTheDocument();
+  expect(await screen.findByText('Đã gửi yêu cầu rút khỏi buổi ngày 03/11/2026 lúc 09:00. Bạn vẫn phụ trách buổi cho đến khi nhân viên quyết định.')).toBeInTheDocument();
   expect(api.withdraw.mock.calls[0][2]).not.toBe(api.withdraw.mock.calls[1][2]);
 });

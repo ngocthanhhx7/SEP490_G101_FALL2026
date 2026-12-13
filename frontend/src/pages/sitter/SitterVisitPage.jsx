@@ -333,7 +333,7 @@ export function SitterVisitPage({ api, visitId }) {
         )}
       </header>
 
-      {row.withdrawalPending && <Notice state="success" title={VISIT_WITHDRAWAL_MESSAGES.MSG56} />}
+      {row.withdrawalPending && <Notice state="success" title={VISIT_WITHDRAWAL_MESSAGES.MSG56(row.startAt)} />}
       {row.handoverPending === true && (
         <Notice
           state="warning"

@@ -1,6 +1,6 @@
 import { beforeAll } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useSearchParams } from 'react-router-dom';
 import { EmployeeDispatchPage } from '../../src/pages/staff/EmployeeDispatchPage.jsx';
 
 beforeAll(() => {
@@ -136,4 +136,29 @@ test.each([
   fireEvent.click(within(nextRow).getByRole('button', { name: action }));
   expect(await screen.findByRole('dialog', { name: 'Chi tiết điều phối' })).toBeVisible();
   await waitFor(() => expect(api.dispatchDetails.mock.calls.map(([id]) => id)).toEqual(['A', 'B']));
+});
+
+test('keeps the reassignment notice when returning from Giao lại with tab=needs', async () => {
+  const notice = 'Trần Thử Hà đã nhận buổi ngày 14/12/2026 lúc 05:00. Khách và cả hai người chăm sóc đã được báo.';
+  const api = {
+    queue: jest.fn(async () => ({ data: { items: [], workAreas: [] } })),
+    visitBoard: jest.fn(async () => ({ data: { items: [], counts: { needsAction: 0 }, hasMore: false } }))
+  };
+  let currentSearch = '?tab=needs';
+  function DispatchRouteHarness() {
+    const location = useLocation();
+    const [params] = useSearchParams();
+    currentSearch = location.search;
+    return <EmployeeDispatchPage api={api}
+      initialTab={['needs', 'today', 'all'].includes(params.get('tab')) ? params.get('tab') : undefined}
+      reassignedNotice={location.state?.reassigned} />;
+  }
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/staff/dispatch', search: '?tab=needs', state: { reassigned: notice } }]}>
+      <DispatchRouteHarness />
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(currentSearch).toBe(''));
+  expect(screen.getByText('Đã đổi người chăm sóc')).toBeVisible();
+  expect(screen.getByText(notice)).toBeVisible();
 });

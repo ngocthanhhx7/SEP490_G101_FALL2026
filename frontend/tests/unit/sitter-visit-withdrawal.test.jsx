@@ -70,7 +70,7 @@ test('legacy early withdrawal replay shows the dated MSG57 toast on the sitter s
 
 test.each(['EARLY', 'LATE'])('%s withdrawal stays on the visit and shows its pending status', async mode => {
   await withdrawFromDetail(mode);
-  const message = await screen.findByText('Đã gửi yêu cầu rút buổi. Buổi vẫn thuộc lịch của bạn trong lúc chờ duyệt.');
+  const message = await screen.findByText('Đã gửi yêu cầu rút khỏi buổi ngày 12/12/2026 lúc 06:30. Bạn vẫn phụ trách buổi cho đến khi nhân viên quyết định.');
   expect(message.closest('[role="status"]')).toBeVisible();
   expect(message.closest('.pwc-toast')).toBeNull();
   expect(screen.getByRole('button', { name: 'Đã gửi yêu cầu' })).toBeDisabled();

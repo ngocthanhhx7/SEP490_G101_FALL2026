@@ -1,6 +1,7 @@
 import { beforeAll } from '@jest/globals';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { EmployeeInvitationsPage } from '../../src/pages/sitter/EmployeeInvitationsPage.jsx';
+import { SitterVisitCard } from '../../src/pages/sitter/SitterVisitCard.jsx';
 import { EmployeeDispatchPage } from '../../src/pages/staff/EmployeeDispatchPage.jsx';
 import { createEmployeeSchedulingApi } from '../../src/services/employee-scheduling-api.js';
 import { MemoryRouter } from 'react-router-dom';
@@ -359,4 +360,209 @@ test('customer sees the previous and replacement sitter before choosing to confi
   expect(screen.getByText(/Người đã chọn: Người ban đầu/)).toHaveTextContent('Người thay thế: Người thay thế');
   expect(api.confirmProposal).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
+});
+
+test('ST-BKG-51 MSG182: expired proposal shows MSG182 immediately and disables confirm button', async () => {
+  const proposal = {
+    id: 'expired-1',
+    version: 1,
+    state: 'EXPIRED',
+    sitterId: 'sitter-2',
+    expiresAt: '2026-12-10T02:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
+  expect(screen.getByRole('radio')).toBeDisabled();
+});
+
+test('ST-BKG-51 MSG182: pending proposal past expiresAt shows MSG182 immediately and disables confirm button', async () => {
+  const proposal = {
+    id: 'expired-2',
+    version: 0,
+    state: 'PENDING_CUSTOMER_CONFIRMATION',
+    sitterId: 'sitter-2',
+    expiresAt: '2020-01-01T00:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' })).toBeDisabled();
+});
+
+test('confirmed proposal with past expiresAt does not show MSG182', async () => {
+  const proposal = {
+    id: 'confirmed-1',
+    version: 1,
+    state: 'CONFIRMED',
+    sitterId: 'sitter-2',
+    expiresAt: '2020-01-01T00:00:00Z',
+    slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+  };
+  render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal: jest.fn() }} proposal={proposal} /></MemoryRouter>);
+  expect(await screen.findByText('Đã gửi lời mời nhận ca')).toBeVisible();
+  expect(screen.queryByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).not.toBeInTheDocument();
+});
+
+test('ST-BKG-51 MSG182: proposal expiring while open switches to expired and blocks confirmProposal', async () => {
+  jest.useFakeTimers();
+  try {
+    const base = new Date('2026-12-19T01:00:00Z');
+    jest.setSystemTime(base);
+    const confirmProposal = jest.fn();
+    const proposal = {
+      id: 'expiring-live-1',
+      version: 0,
+      state: 'PENDING_CUSTOMER_CONFIRMATION',
+      sitterId: 'sitter-2',
+      expiresAt: new Date(base.getTime() + 5000).toISOString(),
+      slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+    };
+    render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal }} proposal={proposal} /></MemoryRouter>);
+    await act(async () => { await Promise.resolve(); });
+    const radio = screen.getByRole('radio');
+    fireEvent.click(radio);
+    const button = screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' });
+    expect(button).toBeEnabled();
+    expect(screen.queryByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).not.toBeInTheDocument();
+
+    act(() => {
+      jest.advanceTimersByTime(6000);
+    });
+
+    expect(screen.getByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+    expect(button).toBeDisabled();
+    expect(radio).toBeDisabled();
+    fireEvent.click(button);
+    expect(confirmProposal).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('ST-BKG-51 MSG182: clicking confirm after expiresAt before timer fires skips confirmProposal and shows MSG182', async () => {
+  jest.useFakeTimers();
+  try {
+    const base = new Date('2026-12-19T01:00:00Z');
+    jest.setSystemTime(base);
+    const confirmProposal = jest.fn();
+    const proposal = {
+      id: 'expiring-guard-1',
+      version: 0,
+      state: 'PENDING_CUSTOMER_CONFIRMATION',
+      sitterId: 'sitter-2',
+      expiresAt: new Date(base.getTime() + 5000).toISOString(),
+      slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+    };
+    render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal }} proposal={proposal} /></MemoryRouter>);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole('radio'));
+    const button = screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' });
+    expect(button).toBeEnabled();
+
+    jest.setSystemTime(new Date(base.getTime() + 6000));
+    fireEvent.click(button);
+
+    expect(confirmProposal).not.toHaveBeenCalled();
+    expect(screen.getByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+    expect(button).toBeDisabled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('ST-BKG-51 MSG182: server 409 PROPOSAL_EXPIRED locks proposal even when client clock is 1 minute behind', async () => {
+  jest.useFakeTimers();
+  try {
+    const clientNow = new Date('2026-12-19T01:00:00Z');
+    jest.setSystemTime(clientNow);
+    const confirmProposal = jest.fn().mockRejectedValue({ status: 409, code: 'PROPOSAL_EXPIRED' });
+    const proposal = {
+      id: 'server-expired-skew-1',
+      version: 0,
+      state: 'PENDING_CUSTOMER_CONFIRMATION',
+      sitterId: 'sitter-2',
+      expiresAt: new Date(clientNow.getTime() + 60_000).toISOString(),
+      slots: [{ startAt: '2026-12-19T02:00:00Z', endAt: '2026-12-19T03:00:00Z' }]
+    };
+    render(<MemoryRouter><DirectedBookingProposalPage api={{ confirmProposal }} proposal={proposal} /></MemoryRouter>);
+    await act(async () => { await Promise.resolve(); });
+    const radio = screen.getByRole('radio');
+    fireEvent.click(radio);
+    const button = screen.getByRole('button', { name: 'Xác nhận lịch và gửi lời mời' });
+    expect(button).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    expect(confirmProposal).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Đề xuất này đã hết hạn. Vui lòng yêu cầu đề xuất lịch mới.')).toBeVisible();
+    expect(button).toBeDisabled();
+    expect(radio).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Tải lại đề xuất' })).not.toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(confirmProposal).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each(['OFFER_EXPIRED', 'OFFER_NOT_PENDING', 'OFFER_REVOKED', 'SLOT_UNAVAILABLE', 'TRAVEL_TIME_CONFLICT'])
+('IT-MAS-04 MSG24: accepting an unavailable offer (%s) shows MSG24 and refreshes offers', async code => {
+  const api = fixture();
+  api.respond.mockRejectedValueOnce({ status: 409, code });
+  render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Nhận việc' }));
+  expect(await screen.findByText('Buổi này không còn dành cho bạn: đã có người nhận, lời mời đã hết hạn hoặc bạn đã có buổi khác vào giờ này.')).toBeInTheDocument();
+  await waitFor(() => expect(api.offers.mock.calls.length).toBeGreaterThan(1));
+});
+
+test('IT-MAS-04: declining an expired offer keeps OFFER_EXPIRED wording instead of accept MSG24', async () => {
+  const api = fixture();
+  api.respond.mockRejectedValueOnce({ status: 409, code: 'OFFER_EXPIRED' });
+  render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }));
+  fireEvent.change(screen.getByLabelText(/Lý do/), { target: { value: 'SCHEDULE_CONFLICT' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi từ chối' }));
+  expect(await screen.findByText('Lời mời đã hết hạn.')).toBeInTheDocument();
+});
+
+test('IT-FE14-UC43-01: completed visits show Đã xong in SitterVisitCard and EmployeeInvitationsPage', async () => {
+  const api = fixture();
+  api.assignments.mockResolvedValue({
+    data: {
+      items: [{
+        id: 'completed-visit',
+        state: 'COMPLETED',
+        version: 4,
+        serviceName: 'Chăm sóc tại nhà',
+        startAt: '2026-12-13T02:00:00Z',
+        endAt: '2026-12-13T03:00:00Z',
+        areaCode: 'DISTRICT_HAI_BA_TRUNG',
+        areaLabel: 'Khu vực Hai Bà Trưng',
+        pets: [{ name: 'Milo' }]
+      }]
+    }
+  });
+  const { unmount } = render(<MemoryRouter><EmployeeInvitationsPage api={api} /></MemoryRouter>);
+  expect(await screen.findByText('Chăm sóc tại nhà cho Milo')).toBeVisible();
+  expect(screen.getAllByText('Đã xong').length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText('Đã hoàn thành')).not.toBeInTheDocument();
+  unmount();
+
+  render(<MemoryRouter><SitterVisitCard visit={{
+    id: 'completed-visit',
+    state: 'COMPLETED',
+    serviceName: 'Chăm sóc tại nhà',
+    startsAt: '2026-12-13T02:00:00Z',
+    endsAt: '2026-12-13T03:00:00Z',
+    location: 'HOME',
+    petNames: ['Milo']
+  }} back="/sitter/schedule" /></MemoryRouter>);
+  expect(screen.getByText('Đã xong')).toBeVisible();
+  expect(screen.queryByText('Đã hoàn thành')).not.toBeInTheDocument();
 });
