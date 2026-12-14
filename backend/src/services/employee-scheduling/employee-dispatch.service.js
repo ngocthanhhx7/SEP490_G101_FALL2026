@@ -45,6 +45,28 @@ function roundKey(visit) {
     visit.bookingChangeRequestId ?? '', visit.handoverNote?.flaggedAt?.getTime() ?? ''].join(':');
 }
 
+function nextOfferVersionChain(visit) {
+  const current = visit.version ?? 0;
+  const chain = visit.offerVersionChain;
+  const baseVersion = chain && chain.headVersion === current && Number.isSafeInteger(chain.baseVersion)
+    ? chain.baseVersion
+    : current;
+  return { baseVersion, headVersion: current + 1 };
+}
+
+function matchesExpectedVisitVersion(visit, expectedVersion, allowOfferOnlyAdvance) {
+  if (visit.version === expectedVersion) return true;
+  if (!allowOfferOnlyAdvance) return false;
+  const chain = visit.offerVersionChain;
+  return Boolean(
+    chain
+    && chain.headVersion === visit.version
+    && Number.isSafeInteger(chain.baseVersion)
+    && expectedVersion >= chain.baseVersion
+    && expectedVersion < visit.version
+  );
+}
+
 const RANKER_KNOWN_ERRORS = ['RANKING_POLICY_UNAVAILABLE', 'ROUTING_UNAVAILABLE', 'ROUTING_LIMIT', 'STATISTICS_LIMIT', 'STATISTICS_INVALID'];
 
 function emptyEvaluation({ status = 'UNAVAILABLE', unavailableReason = null, policyVersion = null, evaluatedAt }) {
@@ -320,7 +342,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
               ...(Number.isInteger(visit.currentInstructionVersion) ? { acknowledgedInstructionVersion: visit.currentInstructionVersion } : {}),
               ...(needsHandover && { handoverLateCheckInExempt: urgentReplacement(visit, assignedAt) }),
               ...(accepted.featureSnapshot ? { assignedFeatureSnapshot: accepted.featureSnapshot } : {}) },
-              $unset: { withdrawalDispatch: 1, withdrawalRequest: 1, dispatchPreferredFallback: 1 }, $inc: { version: 1, assignmentVersion: 1 } }, { session });
+              $unset: { withdrawalDispatch: 1, withdrawalRequest: 1, dispatchPreferredFallback: 1, offerVersionChain: 1 }, $inc: { version: 1, assignmentVersion: 1 } }, { session });
           if (!assigned.matchedCount) fail('SLOT_UNAVAILABLE', 'Visit changed', 409);
           await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
           const pending = await col('visits').countDocuments({ bookingId: visit.bookingId, state: 'SCHEDULED' }, { session });
@@ -335,7 +357,17 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           const saved = await models.EmployeeVisitOffer.findOneAndUpdate({ _id: offerId, sitterId, state: 'PENDING', version: expectedVersion, deadline: { $gt: new Date(clock()) } },
             { $set: { state: 'DECLINED', decidedAt: new Date(clock()), declineReasonCode: reasonCode, ...(note ? { declineNote: note } : {}) }, $inc: { version: 1 } }, { session, returnDocument: 'after' }).lean();
           if (!saved) fail('VERSION_CONFLICT', 'Offer changed', 409);
-          await col('visits').updateOne({ _id: saved.visitId, state: 'SCHEDULED', sitterId: null }, { $inc: { version: 1 } }, { session });
+          const currentVisit = await col('visits').findOne(
+            { _id: saved.visitId, state: 'SCHEDULED', sitterId: null },
+            { session, projection: { version: 1, offerVersionChain: 1 } }
+          );
+          if (currentVisit) {
+            await col('visits').updateOne(
+              { _id: saved.visitId, state: 'SCHEDULED', sitterId: null, version: currentVisit.version },
+              { $inc: { version: 1 }, $set: { offerVersionChain: nextOfferVersionChain(currentVisit) } },
+              { session }
+            );
+          }
           return saved;
         },
         appendAuditAndOutbox: value => event({ ...value, sitterId }, session)
@@ -847,7 +879,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       if (actor !== agentActor && (actor?.state !== 'ACTIVE' || !actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role)))) fail('FORBIDDEN', 'Staff required', 403);
       return command(actor, 'invite', { visitId, ...input }, key, async session => {
         const visit = await readyVisit(visitId, session);
-        if (visit.version !== input.expectedVersion) fail('VERSION_CONFLICT', 'Visit changed', 409);
+        const staffInvitation = actor !== agentActor && Boolean(input.sitterId);
+        if (!matchesExpectedVisitVersion(visit, input.expectedVersion, staffInvitation)) fail('VERSION_CONFLICT', 'Visit changed', 409);
         if (visit.startAt <= new Date(clock())) fail('SHIFT_START_REACHED', 'Customer must confirm a future schedule before invitations', 409);
         const asOf = new Date(clock());
         const pending = await models.EmployeeVisitOffer.find({ visitId: visit._id, state: 'PENDING', deadline: { $gt: asOf } }).session(session).lean();
@@ -861,7 +894,6 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const resultView = (rows, minimumRequested = rows.length) => ({ offerId: String(rows[0]._id), state: 'PENDING', visitId, sitterId: rows[0].sitterId,
           invitationCount: rows.length, minimumRequested, shortfall: 0,
           invitations: rows.map(row => ({ offerId: String(row._id), sitterId: row.sitterId, deadline: row.deadline })) });
-        const staffInvitation = actor !== agentActor && Boolean(input.sitterId);
         const additional = pending.length > 0 && staffInvitation && !preferred;
         if (pending.length && !additional && !input.sitterId) return resultView(pending);
         if (staffInvitation && pending.some(offer => offer.sitterId === input.sitterId))
@@ -889,10 +921,10 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           if (directAssign) {
             const assignedAt = new Date(clock());
             const needsHandover = handoverPending(visit);
-            const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', sitterId: null, version: input.expectedVersion },
+            const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', sitterId: null, version: visit.version },
               { $set: { sitterId: oid(input.sitterId), state: 'ASSIGNED', assignedAt,
                 ...(needsHandover && { handoverLateCheckInExempt: urgentReplacement(visit, assignedAt) }) },
-                $unset: { withdrawalDispatch: 1, withdrawalRequest: 1, dispatchPreferredFallback: 1, dispatchReview: 1 },
+                $unset: { withdrawalDispatch: 1, withdrawalRequest: 1, dispatchPreferredFallback: 1, dispatchReview: 1, offerVersionChain: 1 },
                 $inc: { version: 1, assignmentVersion: 1 } }, { session });
             if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Visit changed', 409);
             await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
@@ -936,9 +968,12 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         const offeredAt = new Date(clock());
         const deadline = responseDeadline(offeredAt, visit.startAt);
         await expireOffers(visit._id, asOf, session);
-        const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', version: input.expectedVersion },
+        const changed = await col('visits').updateOne({ _id: visit._id, state: 'SCHEDULED', version: visit.version },
           { $inc: { version: 1 }, ...(!staffInvitation ? { $unset: { dispatchReview: 1 } } : {}),
-            ...(automatic ? { $set: { dispatchRanking: rankingForVisit(visit, ranking, available, selected, offeredAt, minimumRequested) } } : {}) },
+            $set: {
+              offerVersionChain: nextOfferVersionChain(visit),
+              ...(automatic ? { dispatchRanking: rankingForVisit(visit, ranking, available, selected, offeredAt, minimumRequested) } : {})
+            } },
           { session });
         if (!changed.matchedCount) fail('VERSION_CONFLICT', 'Visit changed', 409);
         const saved = await models.EmployeeVisitOffer.create(selected.map(sitterId => ({ visitId: visit._id, sitterId, state: 'PENDING', version: 0,
