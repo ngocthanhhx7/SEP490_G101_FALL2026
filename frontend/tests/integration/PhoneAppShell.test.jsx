@@ -169,3 +169,19 @@ test('booking Back opens the selected service, with the catalog as fallback for 
   await act(async () => { show({ role: 'CUSTOMER', path: '/booking/invalid' }); });
   expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/services');
 });
+
+test.each([
+  ['CUSTOMER', '/account/reviews', 'Đánh giá của tôi'],
+  ['CUSTOMER', '/account/complaints/abc', 'Theo dõi khiếu nại'],
+  ['PET_SITTER', '/sitter/reviews', 'Đánh giá & hiệu suất'],
+])('%s sees the title and account fallback on %s', async (role, path, title) => {
+  show({ role, path });
+  expect(await screen.findByText(title)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', '/account');
+});
+
+test('complaint returns to the purchase with its filters', async () => {
+  const mobileBack = '/customer/product-orders?order=123456789012345678901234&page=2';
+  show({ role: 'CUSTOMER', path: '/account/complaints/abc', state: { mobileBack } });
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Quay lại' })).toHaveAttribute('href', mobileBack));
+});

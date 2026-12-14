@@ -85,3 +85,13 @@
   .sign-in-eyebrow { font-size: 9px; }
   .sign-in-tape--top { top: -70px; left: -78px; }
 }
+
+@media (max-width: 768px) {
+  .sign-in-register a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: .75rem;
+  }
+}

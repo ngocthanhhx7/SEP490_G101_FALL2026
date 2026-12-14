@@ -181,3 +181,26 @@
     width: 100%;
   }
 }
+
+@media (max-width: 768px) {
+  .day-off-request__history-table table { display: block; min-width: 0; }
+  .day-off-request__history-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .day-off-request__history-table tbody { display: grid; gap: 1rem; }
+  .day-off-request__history-table tr {
+    display: grid; gap: .6rem; padding: 1rem; min-width: 0;
+    border: 1px solid #ded6e9; border-radius: 1rem;
+  }
+  .day-off-request__history-table td {
+    display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem;
+    padding: 0; border: none; overflow-wrap: anywhere;
+  }
+  .day-off-request__history-table td:not(:last-child)::before {
+    content: attr(data-label); color: #625972; font-weight: 600;
+  }
+  .day-off-request__history-table td:last-child { display: block; }
+  .day-off-request__history-table td:last-child:empty { display: none; }
+  .day-off-request__eyebrow { display: none; }
+  .day-off-request__history-table td button.pwc-button { width: 100%; min-height: 44px; }
+}

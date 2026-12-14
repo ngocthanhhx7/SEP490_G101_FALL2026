@@ -253,7 +253,7 @@ function OrderDetail({ order, api, claimApi, complaintApi, imageApi, notice, onC
     </div>}
     {canReportMissing && !complaintId && <Button type="button" variant="secondary"
       onClick={() => { setComplaintFieldError(''); setComplaintError(''); setNotReceivedOpen(true); }}>Chưa nhận được hàng</Button>}
-    {complaintId && <p role="status"><Link to={'/account/complaints/' + complaintId}>Theo dõi khiếu nại đã gửi</Link></p>}
+    {complaintId && <p role="status"><Link to={'/account/complaints/' + complaintId} state={{ mobileBack: pathname + search }}>Theo dõi khiếu nại đã gửi</Link></p>}
     {notReceivedOpen && <Dialog open onClose={() => !complaintBusy && setNotReceivedOpen(false)} title="Chưa nhận được hàng" dismissible={!complaintBusy}>
       <form className="pwc-faulty-form" onSubmit={reportMissing} noValidate aria-busy={complaintBusy || undefined}>
         <p className="pwc-shop-hint">Đơn <strong>{order.code}</strong>{order.trackingCode ? ' · Mã vận đơn ' + order.trackingCode : ''}</p>

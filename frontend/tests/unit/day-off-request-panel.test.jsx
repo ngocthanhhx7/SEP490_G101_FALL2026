@@ -199,7 +199,7 @@ test('UC-79 shows both visit and spa pets in the affected-work box', async () =>
   expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeEnabled();
 });
 
-test('UC-79 disables sending and renders MSG69 when spa is checked in / starts inside 12h', async () => {
+test('UC-79 disables sending and explains the restriction when spa is checked in / starts inside 12h', async () => {
   const previewAffectedVisits = jest.fn().mockResolvedValue({
     visits: [], grooming: [{ id: 'cccccccccccccccccccccccc', code: 'GR-1234',
       startAt: '2026-10-20T03:00:00.000Z', checkedIn: true,
@@ -208,7 +208,7 @@ test('UC-79 disables sending and renders MSG69 when spa is checked in / starts i
   });
   const { api } = renderPanel({ previewAffectedVisits });
   await screen.findByText('Chưa có yêu cầu ngày nghỉ');
-  expect(await screen.findByText(/MSG69: Có buổi chăm sóc hoặc lịch spa/)).toBeVisible();
+  expect(await screen.findByText(/Có buổi chăm sóc hoặc lịch spa/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeDisabled();
   expect(api.submitDayOffRequest).not.toHaveBeenCalled();
 });

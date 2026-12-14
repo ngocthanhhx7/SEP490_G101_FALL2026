@@ -640,9 +640,11 @@ const debtText = 'Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng
 
 test('ST-BKG-14: unpaid grooming is shown above the form and the booking cannot be confirmed', async () => {
   const api = fixture();
-  api.checkoutOptions.mockResolvedValue({ data: { sitters: [], groomingPaymentOutstanding: true } });
+  api.checkoutOptions.mockResolvedValue({ data: { sitters: [], groomingPaymentOutstanding: true, responsibilityPolicyVersionId: null } });
   render(<MemoryRouter><BookingFlow service={service} api={api} onBooked={jest.fn()} /></MemoryRouter>);
   expect(await screen.findByRole('alert')).toHaveTextContent(debtText);
+  expect(screen.getByText(/Chính sách trách nhiệm chưa được xuất bản/)).toBeVisible();
+  expect(screen.queryByText(/Bạn vẫn có thể xem báo giá/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Xem báo giá' })).toBeDisabled();
   expect(api.quote).not.toHaveBeenCalled();
   expect(api.confirm).not.toHaveBeenCalled();
@@ -945,7 +947,9 @@ test('UC25 disables policy consent and booking confirmation while the public pol
   const api = fixture();
   api.checkoutOptions.mockResolvedValue({ data: { responsibilityPolicyVersionId: null } });
   await chooseSchedule(api);
+  expect(screen.getByText(/Chính sách trách nhiệm chưa được xuất bản/)).toBeVisible();
   fireEvent.click(screen.getByText('Xem lại đơn'));
+  expect(screen.getAllByText(/Chính sách trách nhiệm chưa được xuất bản/)).toHaveLength(1);
   expect(screen.getByRole('checkbox', { name: /Chính sách trách nhiệm/ })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Xác nhận đặt lịch' })).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('Chính sách trách nhiệm chưa được xuất bản.');
