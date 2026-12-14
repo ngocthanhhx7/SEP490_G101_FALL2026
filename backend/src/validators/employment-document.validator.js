@@ -46,9 +46,9 @@ export function employmentTermsInput(value, now) {
   if (!gender) fields.gender = 'INVALID_GENDER';
   for (const key of numeric) if (!Number.isSafeInteger(value[key]) || value[key] < (key === 'monthlyAllowanceVnd' ? 0 : 1) || value[key] > (key === 'workplaceRegion' ? 4 : 1000000000)) fields[key] = 'WHOLE_NUMBER';
   if (!['FULL_TIME', 'PART_TIME'].includes(value.employmentType)) fields.employmentType = 'INVALID';
-  if (!['INDEFINITE', 'FIXED'].includes(value.termType)) fields.termType = 'INVALID';
+  if (value.termType !== 'FIXED') fields.termType = 'INVALID';
   const dates = {};
-  for (const key of ['effectiveOn', 'plannedSigningOn', 'dateOfBirth', 'identityIssuedOn', ...(value.termType === 'FIXED' ? ['endsOn'] : [])]) {
+  for (const key of ['effectiveOn', 'plannedSigningOn', 'dateOfBirth', 'identityIssuedOn', 'endsOn']) {
     if (typeof value[key] !== 'string' || !value[key].trim()) {
       if (key === 'endsOn') fields[key] = 'REQUIRED';
       continue;
@@ -61,11 +61,14 @@ export function employmentTermsInput(value, now) {
   if (dates.identityIssuedOn > now || dates.identityIssuedOn < dates.dateOfBirth) fields.identityIssuedOn = 'IDENTITY_DATE';
   if (dates.effectiveOn < new Date('2026-01-01T00:00:00+07:00')) fields.effectiveOn = 'EFFECTIVE_DATE';
   if (typeof value.identityNumber === 'string' && value.identityNumber.trim() && !/^[A-Za-z0-9]{8,20}$/.test(value.identityNumber.trim())) fields.identityNumber = 'IDENTITY_NUMBER';
-  if (value.termType === 'FIXED' && dates.endsOn && dates.effectiveOn) {
-    const minimum = endAfterMonths(value.effectiveOn, 1);
-    const maximum = endAfterMonths(value.effectiveOn, 36);
-    if (value.endsOn < minimum || value.endsOn > maximum) fields.endsOn = 'FIXED_TERM_RANGE';
-  } else if (value.termType === 'INDEFINITE' && value.endsOn) fields.endsOn = 'INDEFINITE_NO_END';
+  if (dates.endsOn && dates.effectiveOn) {
+    const [startYear, startMonth] = value.effectiveOn.split('-').map(Number);
+    const [endYear, endMonth] = value.endsOn.split('-').map(Number);
+    const months = (endYear - startYear) * 12 + endMonth - startMonth;
+    if (months < 1 || months > 36 || value.endsOn !== endAfterMonths(value.effectiveOn, months)) {
+      fields.endsOn = 'FIXED_TERM_RANGE';
+    }
+  }
   if (Object.keys(value).some(key => ![...CONTRACT_TEXT_FIELDS, ...numeric, 'employmentType', 'termType', 'endsOn'].includes(key))) fields.terms = 'UNEXPECTED_FIELDS';
   if (Object.keys(fields).length) contractFieldError(fields, !fields.terms && CONTRACT_TEXT_FIELDS.some(key => fields[key] === 'REQUIRED_TEXT') ? 'CONTRACT_INFORMATION_REQUIRED' : 'VALIDATION_FAILED');
   if (value.nationality !== 'Việt Nam') fail('CONTRACT_SPECIAL_REVIEW_REQUIRED', 'This template requires Vietnamese adult employee; review other categories separately', 422);
@@ -74,9 +77,6 @@ export function employmentTermsInput(value, now) {
   const floorMonth = [5310000, 4730000, 4140000, 3700000][value.workplaceRegion - 1], floorHour = [25500, 22700, 20000, 17800][value.workplaceRegion - 1];
   if ((value.employmentType === 'FULL_TIME' && value.monthlyBaseVnd < floorMonth) || BigInt(value.monthlyBaseVnd) * 12n * 60n < BigInt(floorHour) * BigInt(weeklyMinutes) * 52n)
     contractFieldError({ monthlyBaseVnd: 'BELOW_MINIMUM_WAGE' }, 'BELOW_MINIMUM_WAGE');
-  if (value.termType === 'FIXED') {
-    result.endsOn = value.endsOn;
-  }
-  return { ...result, gender, ...Object.fromEntries(numeric.map(key => [key, value[key]])), employmentType: value.employmentType, termType: value.termType,
+  return { ...result, gender, endsOn: value.endsOn, ...Object.fromEntries(numeric.map(key => [key, value[key]])), employmentType: value.employmentType, termType: value.termType,
     workScheduleMode: 'SELF_REGISTERED', minimumWeeklyMinutes: weeklyMinutes, weeklyMinutes, salaryBasis: 'GROSS', payCycle: 'MONTHLY' };
 }
