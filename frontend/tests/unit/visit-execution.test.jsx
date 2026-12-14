@@ -26,6 +26,32 @@ test('lost check-in acknowledgement retries the same version and image without u
   expect(api.uploadEvidence).toHaveBeenCalledTimes(1);
 });
 
+test('missing checklist directs the sitter to coordination without offering an impossible save', async () => {
+  const api = { execution: jest.fn().mockResolvedValue({
+    data: { visitId: 'visit', version: 5, state: 'IN_PROGRESS', workflow: { mode: 'LEGACY' }, checklist: [] }
+  }) };
+  render(<VisitExecution api={api} visitId="visit" />);
+  expect(await screen.findByText(/Hãy liên hệ nhân viên điều phối/)).toBeVisible();
+  expect(screen.queryByText(/Buổi này dùng danh sách việc đã lưu/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/cần lưu việc khách dặn thêm/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Lưu nội dung chăm sóc' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Check-out hoàn tất ca' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('tab', { name: /Chăm sóc/ }));
+  expect(screen.getByText(/Hãy liên hệ nhân viên điều phối/)).toBeVisible();
+  expect(screen.queryByText(/lưu checklist rồi check-out/)).not.toBeInTheDocument();
+});
+
+test('care tab shows a saved checklist without asking the sitter to save again', async () => {
+  const api = { execution: jest.fn().mockResolvedValue({
+    data: { visitId: 'visit', version: 5, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'],
+      checklist: [{ itemId: 'pet-condition', status: 'DONE' }] }
+  }) };
+  render(<VisitExecution api={api} visitId="visit" />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Chăm sóc/ }));
+  expect(screen.getByText('Đã lưu nội dung chăm sóc.')).toBeVisible();
+  expect(screen.queryByText(/lưu checklist rồi check-out/)).not.toBeInTheDocument();
+});
+
 test('checklist requires a reason for skipped work and sends only the current visit version', async () => {
   const api = { execution: jest.fn().mockResolvedValue({ data: { visitId: 'visit', version: 5, state: 'IN_PROGRESS', checklistItemIds: ['pet-condition'], checklist: [] } }),
     executeVisit: jest.fn().mockResolvedValue({ data: {} }) };

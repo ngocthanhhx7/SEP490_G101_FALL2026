@@ -52,7 +52,7 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
   }, timeoutMs = 15000 } = {}) {
   return async function request(path, { method = 'GET', body, signal,
     idempotencyKey, expectedVersion, csrfBootstrap = false, binaryBody, productVersion,
-    servicePhotosVersion, servicePhotoMeta } = {}) {
+    servicePhotosVersion, servicePhotoMeta, visitContext } = {}) {
     if (!/^\/[a-zA-Z0-9]/.test(path) || /[\\#]/.test(path)
       || path.split(/[/?]/).includes('..') || /%2e|%2f|%5c/i.test(path)) {
       throw new ApiError('INVALID_API_PATH');
@@ -62,6 +62,7 @@ export function createApiClient({ fetchImpl = fetch, getCsrfToken = () => null,
       throw new ApiError('INVALID_METHOD');
     }
     const headers = new Headers({ Accept: 'application/json' });
+    if (visitContext) headers.set('X-Visit-Context', visitContext);
     if (binaryBody !== undefined) {
       if (body !== undefined || expectedVersion !== undefined || !['image/jpeg', 'image/png', 'image/webp'].includes(binaryBody?.type)
         || !Number.isSafeInteger(binaryBody?.size) || binaryBody.size < 1 || binaryBody.size > 5 * 1024 * 1024) throw new ApiError('INVALID_PRODUCT_PHOTO', 422);

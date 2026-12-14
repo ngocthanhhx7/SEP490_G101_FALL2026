@@ -20,6 +20,7 @@ const sitter = [['home', 'Hôm nay', '/sitter', House], ['schedule', 'Ca làm', 
   ['offers', 'Lời mời', '/sitter/invitations', ClipboardList], ['income', 'Thu nhập', '/sitter/payroll', Wallet], account];
 
 const backRoutes = {
+  R01: '/account', R02: '/account', R03: '/account',
   M05: '/services', M09: '/account/pets', M12: '/account/bookings', M15: '/account/bookings',
   M16: '/services', M20: '/sitter/payroll', M21: '/sitter/payroll', M22: '/sitter/schedule',
   M23: '/sitter/payroll', M28: '/incidents', M29: '/account', M35: '/services',
@@ -76,6 +77,8 @@ export function MobileAppShell({ route, children, lookupRoute }) {
       if (value && (key !== 'page' || /^[1-9]\d*$/.test(value))) orderList.set(key, value);
     }
   }
+  const fromPurchase = route?.id === 'R02' && role === 'CUSTOMER' && typeof source === 'string'
+    && /^\/customer\/product-orders(?:\?[^#]*)?$/.test(source);
   const fromOrderList = orderDetail && typeof source === 'string'
     && /^\/customer\/product-orders(?:\?page=[1-9]\d*)?$/.test(source);
   const fromNotificationLink = route?.id === 'M03' && notificationBack(source, role, lookupRoute);
@@ -90,7 +93,7 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   const fromProductList = route?.id === 'M40' && typeof source === 'string'
     && /^\/products(?:\?[^#]*)?$/.test(source);
   const productPolicyBack = route?.id === 'M49' ? purchasePolicyProductBack(pathname, state) : null;
-  const candidate = bookingPaymentBack ?? productPolicyBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromProductList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromOrderList || fromNotificationLink ? source
+  const candidate = bookingPaymentBack ?? productPolicyBack ?? (helpBack ? fromHelp : policyBack ? fromPolicy : fromServiceList || fromProductList || fromSitterSchedule || fromSitterSettings || fromSitterPublicProfile || fromCustomerAgenda || fromPurchase || fromOrderList || fromNotificationLink ? source
     : orderDetail ? pathname + (orderList.size ? '?' + orderList : '') : !role && ['M33','M48'].includes(route?.id) ? '/' : fallback);
   const queryIndex = candidate.indexOf('?');
   const candidatePath = queryIndex === -1 ? candidate : candidate.slice(0, queryIndex);

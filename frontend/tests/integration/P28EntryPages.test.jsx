@@ -33,6 +33,21 @@ test.each([
   expect(api.read).toHaveBeenCalledTimes(1);
 });
 
+test('completed visits show the service instead of customer details on the sitter dashboard', async () => {
+  useSession.mockReturnValue({ status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['PET_SITTER'] } });
+  const completed = { id: 'b'.repeat(24), startsAt: '2026-12-14T01:00:00Z', state: 'COMPLETED',
+    serviceName: 'Ghé thăm', customerName: 'Khách A', serviceAddress: 'Nhà A' };
+  const api = { read: async () => ({ data: { asOf: '2026-12-14T04:00:00Z', items: [], total: 0,
+    schedule: { today: [completed], next: [], nextCount: 0 } } }) };
+  render(<MemoryRouter><SitterDashboardPage api={api} /></MemoryRouter>);
+  const today = within(await screen.findByRole('region', { name: 'Buổi hôm nay' }));
+  const link = today.getByRole('link', { name: /Ghé thăm/ });
+  expect(link).toHaveAttribute('href', '/sitter/visits/' + completed.id);
+  expect(link).toHaveTextContent('08:00');
+  expect(link).toHaveTextContent('Hoàn thành');
+  expect(link).not.toHaveTextContent(/Khách A|Nhà A/);
+});
+
 test('sitter directory expands authorized anonymous reviews and resets on account change', async () => {
   const owner = { status: 'authenticated', user: { id: 'a'.repeat(24), roles: ['CUSTOMER'] } };
   useSession.mockReturnValue(owner);

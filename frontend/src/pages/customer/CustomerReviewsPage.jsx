@@ -96,7 +96,9 @@ export function CustomerReviewsPage({ api: suppliedApi }) {
       {(resource.status === 'success' || resource.status === 'empty') && (
         items.length === 0 ? (
           <Notice state="empty" title="Chưa có mục nào trong danh sách này">
-            {tab === 'pending'
+            {rawList.length > 0
+              ? 'Không có mục nào khớp bộ lọc. Chọn “Tất cả” để xem lại danh sách.'
+              : tab === 'pending'
               ? 'Bạn đã hoàn tất các đánh giá đủ điều kiện hiện có.'
               : tab === 'submitted'
                 ? 'Bạn chưa gửi đánh giá nào cho sản phẩm hoặc Pet Sitter.'

@@ -1,3 +1,4 @@
+import { AccessNoteButton } from '../visit-board/AccessNoteButton.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
@@ -115,6 +116,7 @@ export function DispatchDetailWorkspace({
           <span className={stateBadge.tone}>{stateBadge.label}</span>
         </div>
         <div className="ddw-header__actions">
+          <AccessNoteButton row={active} api={api} />
           {!overdue && active.dispatchState === 'NEEDS_STAFF' && !proposal && api.candidates && (
             <Button
               variant="secondary"
@@ -143,6 +145,7 @@ export function DispatchDetailWorkspace({
             {petSummary && <span> · Thú cưng: <strong>{petSummary}</strong></span>}
             {placeSummary && <span> · {placeSummary}</span>}
           </p>
+          {active.handoverRequired && <p className="ddw-handover-note">Buổi này đã có người chăm sóc trước. Người nhận mới phải xác nhận bàn giao ít nhất 1 giờ trước buổi; nếu nhận khi còn chưa tới 1 giờ thì xác nhận ngay, trước khi check-in.</p>}
           {compactHeader ? (
             <div className="ddw-summary-reason">
               <button

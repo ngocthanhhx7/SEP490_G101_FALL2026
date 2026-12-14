@@ -123,7 +123,7 @@ describe('FE-20 UC-90 - View Audit Log', () => {
 
     const runtime = employeeSchedulingRuntimeModule({
       connection,
-      config: { auth: { enabled: true } },
+      config: { auth: { enabled: true, tokenSecret: 'test-only-visit-note-signing-secret' } },
       clock,
       sessionService,
       env: { EMPLOYEE_SCHEDULING_ENABLED: 'true' }
@@ -345,8 +345,50 @@ describe('FE-20 UC-90 - View Audit Log', () => {
     });
   });
 
-  test.todo('IT-FE20-UC90-07 records Staff access for a Visit currently handled by that Staff member');
-  test.todo('IT-FE20-UC90-08 rejects Staff access outside the Staff member handling scope');
+  const boardItem = async (user, visitId) => {
+    const result = await request(app).get('/api/v1/employee-scheduling/visit-board')
+      .query({ tab: 'all', visitId: String(visitId) }).set('x-test-actor', user.userId).expect(200);
+    return result.body.data.items[0];
+  };
+  const openNote = (user, visitId, token) => request(app)
+    .get('/api/v1/employee-scheduling/visits/' + visitId + '/access-notes')
+    .set('x-test-actor', user.userId).set('X-Visit-Context', token ?? '');
+
+  test.each([
+    ['Needs action', -35, false, 'STAFF'],
+    ['late before Needs action', -15, false, 'ADMIN'],
+    ['pending handover', 120, true, 'STAFF']
+  ])('IT-FE20-UC90-07 allows %s, binds the visit to the handling session and audits the role', async (_reason, minutes, handoverRequired, role) => {
+    const user = role === 'STAFF' ? staff : admin;
+    const other = await seedUser('STAFF', 'Other staff');
+    const visit = await seedAssignedVisit({ customer: customerA, sitter: sitterA, handoverRequired,
+      startAt: new Date(nowMs + minutes * 60000), bookingCode: 'TEST1234' });
+    const id = visit.visitId;
+    const row = await boardItem(user, id);
+    expect(JSON.stringify(row)).not.toContain(visit.privateAccessNotes);
+    expect(row.accessNoteToken).toBeTruthy();
+    await openNote(other, id, row.accessNoteToken).expect(403);
+    await openNote(user, id).expect(403);
+    await openNote(user, oid(), row.accessNoteToken).expect(403);
+    const result = await openNote(user, id, row.accessNoteToken).expect(200);
+    expect(result.body.data.privateAccessNotes).toBe(visit.privateAccessNotes);
+    const logs = await connection.collection('employeescheduleevents').find({ visitId: String(id) }).toArray();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ actorId: user.userId, actorRole: role, type: 'VisitAccessNotesViewed' });
+    expect(JSON.stringify(logs)).not.toContain(visit.privateAccessNotes);
+    await connection.collection('visits').updateOne({ _id: id }, { $set: { handoverAccepted: true, startAt: new Date(nowMs + 3600000) } });
+    await openNote(user, id, row.accessNoteToken).expect(403);
+  });
+
+  test.each([50, -14])('IT-FE20-UC90-08 an ordinary visit (%i minutes) gives Staff no access, while its sitter keeps the one-hour window', async minutes => {
+    const { visitId } = await seedAssignedVisit({ customer: customerA, sitter: sitterA, startAt: new Date(nowMs + minutes * 60000) });
+    expect(await boardItem(staff, visitId)).not.toHaveProperty('accessNoteToken');
+    const denial = await openNote(staff, visitId).expect(403);
+    expect(denial.body.error.message).toBe('You do not have permission to open this page.');
+    await openNote(sitterA, visitId).expect(200);
+    expect(await connection.collection('employeescheduleevents').findOne({ visitId: String(visitId) }))
+      .toMatchObject({ actorRole: 'PET_SITTER' });
+  });
 
   test('IT-FE20-UC90-09 records every repeated Home Access Notes read as a separate event', async () => {
     const visit = await seedAssignedVisit({

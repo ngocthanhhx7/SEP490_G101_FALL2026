@@ -90,7 +90,7 @@ export function SitterReviewsPage({ api: suppliedApi }) {
           <div className="pwc-q-kpis">
             <QualityKpiCard
               label="Điểm đánh giá thực tế"
-              value={formatScoreValue(summary.average)}
+              value={Number.isFinite(summary.average) ? formatScoreValue(summary.average) : 'Chưa có điểm'}
               detail={`${summary.count} đánh giá từ khách hàng`}
             />
             <QualityKpiCard
@@ -100,7 +100,7 @@ export function SitterReviewsPage({ api: suppliedApi }) {
             />
             <QualityKpiCard
               label="Tỷ lệ đúng giờ"
-              value={perf.onTimeRate !== null ? `${perf.onTimeRate}%` : 'N/A'}
+              value={Number.isFinite(perf.onTimeRate) ? `${perf.onTimeRate}%` : 'Chưa có dữ liệu'}
               detail={perf.punctualityDenominator > 0
                 ? `${perf.onTimeCount}/${perf.punctualityDenominator} buổi có dữ liệu (phủ ${perf.punctualityCoverage}%)`
                 : 'Chưa có dữ liệu thời gian check-in'}
@@ -137,8 +137,8 @@ export function SitterReviewsPage({ api: suppliedApi }) {
                     <li key={item.id} className="pwc-sr-card">
                       <div className="pwc-sr-card__head">
                         <div>
-                          <strong>{item.serviceName}</strong>
-                          <span className="pwc-q-muted"> · {item.bookingCode || item.visitId}</span>
+                          <strong>{item.serviceName || 'Buổi chăm sóc'}</strong>
+                          {item.bookingCode && <span className="pwc-q-muted"> · {item.bookingCode}</span>}
                         </div>
                         <div className="pwc-sr-stars">
                           <StarRatingDisplay rating={item.rating} size={16} />
@@ -152,7 +152,7 @@ export function SitterReviewsPage({ api: suppliedApi }) {
                         </div>
                       )}
                       <p className="pwc-q-muted">
-                        {item.reviewerLabel} · Gửi lúc {formatOrderDateTime(item.createdAt)}
+                        {[item.reviewerLabel || 'Khách hàng', item.createdAt && `Gửi lúc ${formatOrderDateTime(item.createdAt)}`].filter(Boolean).join(' · ')}
                       </p>
                     </li>
                   ))}

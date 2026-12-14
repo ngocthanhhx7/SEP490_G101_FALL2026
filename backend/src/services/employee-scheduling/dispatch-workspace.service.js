@@ -1,14 +1,15 @@
+import { visitReasonStages } from './visit-board-query.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 
 // Read-only operational projection. It never assigns visits or creates check-in evidence.
-export function createDispatchWorkspaceService({ col, clock }) {
+export function createDispatchWorkspaceService({ col, clock, noteAccess }) {
   const names = [
     { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer' } },
     { $lookup: { from: 'users', localField: 'sitterId', foreignField: '_id', as: 'sitter' } },
     { $lookup: { from: 'bookings', localField: 'bookingId', foreignField: '_id', pipeline: [{ $project: { bookingCode: 1, code: 1 } }], as: 'booking' } },
   ];
   return {
-    async read() {
+    async read(actor) {
       const now = new Date(clock()),
         local = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10),
         start = new Date(local + 'T00:00:00+07:00'),
@@ -47,10 +48,11 @@ export function createDispatchWorkspaceService({ col, clock }) {
                 items: [
                   { $sort: { startAt: 1, _id: 1 } },
                   { $limit: 51 },
+                  ...(noteAccess ? visitReasonStages(+now) : []),
                   ...names,
                   {
                     $project: {
-                      _id: 1,
+                      _id: 1, version: 1, __codes: 1, handoverRequired: 1, handoverAccepted: 1,
                       bookingId: 1,
                       startAt: 1,
                       endAt: 1,
@@ -76,6 +78,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
           { maxTimeMS: 5000 },
         )
         .toArray();
+      const permissions = await noteAccess?.permissions(actor, result.items);
       return {
         date: local,
         asOf: now,
@@ -85,6 +88,7 @@ export function createDispatchWorkspaceService({ col, clock }) {
           .slice(0, 50)
           .map((r) => ({
             id: String(r._id),
+            ...permissions?.get(String(r._id)),
             bookingId: String(r.bookingId),
             bookingCode: r.bookingCode ?? null,
             ...dispatchVisitPresentation(r),

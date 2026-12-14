@@ -987,6 +987,9 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
     data-short-visits={singlePetLayout && durationMinutes > 0 && durationMinutes <= 20 || undefined}>
     {groomingDebt && <p role="alert" className="booking-error">{GROOMING_DEBT_BLOCKS_BOOKING}</p>}
     <ol className="booking-steps" aria-label="Tiến trình đặt dịch vụ">{['Thú cưng và lịch', 'Người chăm sóc', 'Xác nhận'].map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}><span>{index < step ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
+    {step < 2 && responsibilityPolicyMissing && <p role="status" className="booking-error">
+      {errorText({ code: 'RESPONSIBILITY_POLICY_UNAVAILABLE' })}
+    </p>}
     {step === 0 && <form onSubmit={price} ref={singlePetLayout ? draftForm : undefined} onInvalidCapture={singlePetLayout ? focusInvalidNative : undefined}>
       {bookingConflict && <p ref={bookingConflictAlert} tabIndex={-1} role="alert" className="booking-error">{bookingConflict}</p>}
       <h2>Thú cưng và lịch chăm sóc</h2>

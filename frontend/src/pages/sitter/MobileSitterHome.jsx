@@ -1,3 +1,4 @@
+import { SitterSchedule } from './SitterSchedule.jsx';
 import { useCallback } from 'react';
 import { CalendarDays, ClipboardList, Clock3, ReceiptText, Wallet } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -21,6 +22,7 @@ export function MobileSitterHome({ api = sitterDashboardApi, groomingApi = null 
     {['error', 'pending', 'forbidden'].includes(result.status) &&
       <Notice state={result.status} title="Chưa cập nhật được ca làm"
         action={<Button variant="secondary" onClick={result.retry}>Thử lại</Button>} />}
+    {result.status === 'success' && <SitterSchedule api={api} data={result.data} />}
     {visit && <section>
       <h2>{visit.state === 'IN_PROGRESS' ? 'Ca đang thực hiện' : visit.overdue ? 'Ca cần theo dõi' : 'Ca tiếp theo'}</h2>
       <SitterVisitCard visit={visit} back="/sitter" primary />

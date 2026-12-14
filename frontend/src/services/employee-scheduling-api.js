@@ -112,7 +112,7 @@ export function createEmployeeSchedulingApi(request, { privateImages } = {}) {
     },
     care: (id, { signal } = {}) => get(`/visits/${encodeURIComponent(id)}/care`, signal),
     acknowledgeCare: (id, version, key) => mutate(`/visits/${encodeURIComponent(id)}/care/acknowledgements`, { version }, key),
-    accessNotes: id => get(`/visits/${encodeURIComponent(id)}/access-notes`),
+    accessNotes: (id, { signal, visitContext } = {}) => request(`${root}/visits/${encodeURIComponent(id)}/access-notes`, { signal, visitContext }),
     queue: ({ signal } = {}) => get('/dispatch', signal),
     async withdrawalReview(id, { signal } = {}) {
       const result = await get(`/visits/${encodeURIComponent(id)}/withdrawal-review`, signal);

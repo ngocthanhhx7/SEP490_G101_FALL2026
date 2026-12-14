@@ -37,7 +37,7 @@ export function reasonsOfVisit(row, now) {
   return out.sort(compareReasons);
 }
 
-export function createNeedsActionService({ repository, clock = Date.now, cursorSecret }) {
+export function createNeedsActionService({ repository, clock = Date.now, cursorSecret, noteAccess }) {
   const { col } = repository;
   let cursors;
   const cursor = () => {
@@ -60,7 +60,8 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
     return new Map(counts.map(entry => [String(entry._id), entry.count]));
   }
 
-  async function decorate(rows, now, needs) {
+  async function decorate(rows, now, needs, actor) {
+    const notePermissions = await noteAccess?.permissions(actor, rows.map(row => row.__leadVisit ?? row));
     const personIds = [...new Set(rows.flatMap(row => row.__kind === 'BOOKING_CHANGE'
       ? [row.customerId, ...(row.__sitterIds ?? [])]
       : [row.customerId, row.sitterId]).filter(Boolean).map(String))].map(oid);
@@ -82,6 +83,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         const lead = row.__leadVisit ?? {};
         return {
           id: String(row._id), itemKind: 'BOOKING_CHANGE', bookingChangeRequestId: String(row._id),
+          ...(notePermissions?.has(String(lead._id)) && { noteVisitId: String(lead._id), ...notePermissions.get(String(lead._id)) }),
           changeScope: row.scope, changeVisitCount: row.__visitCount,
           bookingId: String(row.bookingId), bookingCode: codes.get(String(row.bookingId)) ?? null,
           version: row.version, ...dispatchVisitPresentation(lead),
@@ -93,6 +95,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         };
       }
       return { id: String(row._id), bookingId: String(row.bookingId), bookingCode: codes.get(String(row.bookingId)) ?? null,
+        ...notePermissions?.get(String(row._id)),
         ...(row.workflowProgress ? { workflowProgress: row.workflowProgress } : {}), version: row.version, ...dispatchVisitPresentation(row), startAt: row.startAt, endAt: row.endAt,
         areaCode: row.areaCode ?? null, state: row.state, customerName: names.get(String(row.customerId)) ?? null,
         sitterId: row.sitterId ? String(row.sitterId) : null, sitterName: names.get(String(row.sitterId)) ?? null,
@@ -143,7 +146,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         ...(needs ? { r: last.__order, t: +(last.__startAt ?? last.startAt) } : {}), i: String(last._id) }, context) : null;
       const totalNeeds = (countRows[0]?.total ?? 0) + (changeCountRows[0]?.total ?? 0);
       return { tab: query.tab, counts: { needsAction: totalNeeds, needsActionLimited: false },
-        items: await decorate(page, now, needs), hasMore, nextCursor, limited: false, asOf: new Date(now) };
+        items: await decorate(page, now, needs, actor), hasMore, nextCursor, limited: false, asOf: new Date(now) };
     }
   };
 }

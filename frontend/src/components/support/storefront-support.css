@@ -162,3 +162,10 @@
   .pwc-support-suggestions { max-height: 90px; overflow: auto; }
   .pwc-support-shortcuts { gap: .25rem; }
 }
+
+/* Keep the conversation mounted across navigation; reserve floating controls for home and help. */
+.pwc-phone-app:not([data-route="M31"], [data-route="M04"], [data-route="M33"]) .pwc-support,
+.pwc-phone-app[data-keyboard] .pwc-support:not(:has(dialog[open])),
+.pwc-phone-app .pwc-support-hint {
+  display: none;
+}

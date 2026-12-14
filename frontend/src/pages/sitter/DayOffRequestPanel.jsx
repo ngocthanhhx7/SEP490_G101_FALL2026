@@ -28,10 +28,10 @@ function makeIdempotencyKey() {
 
 function safeErrorText(error) {
   if (error?.code === 'CONTRACT_REQUIRED') return 'Cần có hợp đồng đang hiệu lực và đã xác minh để gửi đơn nghỉ.';
-  if (error?.code === 'STAFF_REVIEW_REQUIRED') return 'Có quá nhiều ca bị ảnh hưởng. Vui lòng liên hệ Staff để kiểm tra trước.';
+  if (error?.code === 'STAFF_REVIEW_REQUIRED') return 'Có quá nhiều ca bị ảnh hưởng. Vui lòng liên hệ nhân viên để kiểm tra trước.';
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại dữ liệu trước khi gửi yêu cầu mới.';
   if (error?.code === 'INVALID_STATE') return 'Khoảng ngày này đã có một yêu cầu đang xử lý.';
-  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'MSG69: Có buổi chăm sóc hoặc lịch spa sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca qua UC-82 hoặc nhờ Staff xử lý spa trước khi gửi đơn.';
+  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'Có buổi chăm sóc hoặc lịch spa sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca chăm sóc hoặc nhờ nhân viên xử lý spa trước khi gửi đơn.';
   if (error?.code === 'VALIDATION_FAILED') return 'Thông tin đơn không hợp lệ. Kiểm tra ngày và lý do nghỉ.';
   if (error?.status === 403) return 'Tài khoản hiện không có quyền gửi yêu cầu ngày nghỉ.';
   return 'Không thể gửi yêu cầu lúc này. Hãy kiểm tra thông tin và thử lại.';
@@ -213,7 +213,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       } else {
         withdrawCommand.current = null;
         setWithdrawal({ id: command.id, message: error?.code === 'WITHDRAWAL_REQUIRED'
-          ? 'Có ca sắp bắt đầu hoặc đã check-in. Hãy liên hệ Staff để xử lý đơn nghỉ.'
+          ? 'Có ca sắp bắt đầu hoặc đã check-in. Hãy liên hệ nhân viên để xử lý đơn nghỉ.'
           : 'Không rút được đơn. Vui lòng tải lại và kiểm tra trạng thái.' });
         resource.retry();
       }
@@ -257,7 +257,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
     </Notice>
     : submission.status === 'accepted'
       ? <div className="day-off-request__accepted" aria-live="polite">
-        <Notice state="success" title="MSG70: Yêu cầu đã gửi đến Staff">
+        <Notice state="success" title="Yêu cầu đã gửi đến nhân viên">
           <p>Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.</p>
         </Notice>
         {(submission.result.conflicts?.count > 0 || submission.result.grooming?.count > 0) && <Notice state="warning" title="Có công việc trong những ngày nghỉ">
@@ -285,15 +285,15 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       {requests.length === 0
         ? <Notice state="empty" title="Chưa có yêu cầu ngày nghỉ"><p>Bạn có thể gửi yêu cầu cho ngày sắp tới bên dưới.</p></Notice>
         : <div className="day-off-request__history-table"><table>
-          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú Staff</th><th>Thao tác</th></tr></thead>
+          <thead><tr><th>Ngày nghỉ</th><th>Lý do</th><th>Gửi lúc</th><th>Trạng thái</th><th>Ghi chú nhân viên</th><th>Thao tác</th></tr></thead>
           <tbody>{requests.map(request => <tr key={request.id}>
-            <td><strong>{request.startDate === request.endDate ? formatDayOffDate(request.startDate)
+            <td data-label="Ngày nghỉ"><strong>{request.startDate === request.endDate ? formatDayOffDate(request.startDate)
               : `${formatDayOffDate(request.startDate)} đến ${formatDayOffDate(request.endDate)}`}</strong></td>
-            <td>{request.reason ?? '—'}</td>
-            <td>{request.sentAt ? new Date(request.sentAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE }) : '—'}</td>
-            <td>{requestStateLabel(withdrawal?.confirmed && withdrawal.id === request.id ? 'WITHDRAWN' : request.state)}</td>
-            <td>{request.staffNote || '—'}</td>
-            <td>{typeof api.withdraw === 'function' && request.state === 'PENDING' && Number.isSafeInteger(request.version) &&
+            <td data-label="Lý do">{request.reason ?? '—'}</td>
+            <td data-label="Gửi lúc">{request.sentAt ? new Date(request.sentAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE }) : '—'}</td>
+            <td data-label="Trạng thái">{requestStateLabel(withdrawal?.confirmed && withdrawal.id === request.id ? 'WITHDRAWN' : request.state)}</td>
+            <td data-label="Ghi chú">{request.staffNote || '—'}</td>
+            <td data-label="Thao tác">{typeof api.withdraw === 'function' && request.state === 'PENDING' && Number.isSafeInteger(request.version) &&
               !(withdrawal?.confirmed && withdrawal.id === request.id) && <Button type="button" variant="secondary"
               disabled={loading || awaitingAcknowledgement || withdrawal?.busy || (withdrawal?.uncertain && withdrawal.id !== request.id)}
               onClick={() => withdraw(request)}>{withdrawal?.uncertain && withdrawal.id === request.id ? 'Kiểm tra lại rút đơn' : 'Rút đơn'}</Button>}</td>
@@ -337,8 +337,8 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
             {appointment.checkedIn && ' (đã check-in)'}
           </li>)}
         </ul>}
-        {affected.withdrawalRequired && <p role="alert">MSG69: Có buổi chăm sóc hoặc lịch spa bắt đầu trong chưa đầy 12 giờ hoặc đã check-in.
-          Vui lòng dùng UC-82 để rút ca chăm sóc; với spa, hãy liên hệ Staff để phân công người khác hoặc hủy miễn phí trước khi xin nghỉ.</p>}
+        {affected.withdrawalRequired && <p role="alert">Có buổi chăm sóc hoặc lịch spa bắt đầu trong chưa đầy 12 giờ hoặc đã check-in.
+          Vui lòng rút ca chăm sóc; với spa, hãy liên hệ nhân viên để phân công người khác hoặc hủy miễn phí trước khi xin nghỉ.</p>}
       </section>
       <Button type="submit" loading={loading} loadingLabel="Đang gửi yêu cầu…"
         disabled={freezeForm || !['success', 'invalid'].includes(affected.status) || affected.withdrawalRequired ||

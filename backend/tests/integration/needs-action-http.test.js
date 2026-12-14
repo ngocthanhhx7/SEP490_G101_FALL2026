@@ -98,6 +98,7 @@ describe('visit board routes', () => {
       pendingVisitIds: [visitId], keptVisitIds: [], removedVisitIds: [], state: 'PENDING', version: 0,
       sentAt: new Date(NOW - 3600000), expiresAt: new Date(+visitDoc.startAt - 6 * 3600000), recheckAt: new Date(NOW)
     });
+    await col('visits').updateOne({ _id: visitDoc._id }, { $set: { 'careInstructions.homeAccessNote': 'Test entry note' } });
     const res = await call(app, 'get', '/visit-board?reason=BOOKING_CHANGE_PENDING', 'staff').expect(200);
     expect(res.body.data.items).toHaveLength(1);
     expect(res.body.data.items[0]).toMatchObject({
@@ -105,6 +106,13 @@ describe('visit board routes', () => {
       reasons: [{ code: 'BOOKING_CHANGE_PENDING', late: false, ms: 14 * 3600000 }]
     });
     expect(res.text).not.toMatch(new RegExp(`${SITTER_PHONE}|${CUSTOMER_PHONE}|phone`, 'iu'));
+    expect(res.text).not.toContain('Test entry note');
+    const { noteVisitId, accessNoteToken } = res.body.data.items[0];
+    expect(noteVisitId).toBe(visitId);
+    const read = () => call(app, 'get', `/visits/${visitId}/access-notes`, 'staff').set('X-Visit-Context', accessNoteToken);
+    expect((await read().expect(200)).body.data.privateAccessNotes).toBe('Test entry note');
+    await col('bookingchangerequests').updateOne({ _id: changeId }, { $set: { expiresAt: new Date(NOW) } });
+    await read().expect(403);
   });
 
   test('supports server-side limit (10..50), fromDate/toDate filtering, and cursor binding', async () => {
@@ -158,7 +166,7 @@ describe('Call: phone number of one visit', () => {
       expect(response.headers['cache-control']).toMatch(/no-store/u);
       expect(printed).not.toContain(phone.slice(1));
       const event = await col('employeescheduleevents').findOne({ type: 'VisitContactViewed', visitId });
-      expect(event).toMatchObject({ actorId: String(users[who]._id), detail: { party, found: true } });
+      expect(event).toMatchObject({ actorId: String(users[who]._id), actorRole: who.toUpperCase(), detail: { party, found: true } });
       expect(JSON.stringify(event)).not.toContain(phone.slice(1));
     });
 
