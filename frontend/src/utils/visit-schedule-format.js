@@ -110,10 +110,28 @@ export function visitDisplayStatus(visit, { bookingCancelled = false, awaitingPa
   }
 }
 
+function invitedNamesOf(visit) {
+  if (Array.isArray(visit?.invitedSitterNames)) {
+    return [...new Set(visit.invitedSitterNames
+      .filter(name => typeof name === 'string' && name.trim())
+      .map(name => name.trim()))];
+  }
+  if (typeof visit?.invitedSitterName === 'string' && visit.invitedSitterName.trim()) {
+    return [visit.invitedSitterName.trim()];
+  }
+  return [];
+}
+
 export function visitPersonLabel(visit, status) {
   if (status?.key === 'CANCELLED') return visit?.sitterName || 'Đã huỷ';
   if (visit?.sitterName) return visit.sitterName;
-  if (status?.key === 'OFFERED') return 'Đang chờ trả lời';
+  if (status?.key === 'OFFERED') {
+    const invited = invitedNamesOf(visit);
+    if (invited.length === 1) return `Đang mời ${invited[0]}`;
+    if (invited.length === 2) return `Đang mời ${invited[0]}, ${invited[1]}`;
+    if (invited.length > 2) return `Đang mời ${invited[0]}, ${invited[1]} và ${invited.length - 2} người khác`;
+    return 'Đang chờ trả lời';
+  }
   return 'Chưa có người';
 }
 
