@@ -41,7 +41,10 @@ export function loginDestination(user, from, { mobile = false } = {}) {
   const path = from.split(/[?#]/)[0];
   if (path.includes('%') || path.split('/').some(segment => segment === '.' || segment === '..')) return fallback;
   if (['/services', '/grooming-booking'].includes(path)) return hasRole(user, 'CUSTOMER') ? from : fallback;
-  if (/^\/(?:visits\/[^/]+\/incidents\/new|cases\/[^/]+|incidents)$/.test(path)) {
+  if (/^\/incidents$/.test(path)) {
+    return ['ADMIN', 'STAFF'].includes(primaryRole(user)) ? from : fallback;
+  }
+  if (/^\/(?:visits\/[^/]+\/incidents\/new|cases\/[^/]+)$/.test(path)) {
     return ['CUSTOMER', 'PET_SITTER', 'ADMIN', 'STAFF'].includes(primaryRole(user)) ? from : fallback;
   }
   if (/^\/sitter\/application-status\/?$/i.test(path)) {

@@ -133,6 +133,12 @@ test.each(['/admin/services', '/admin/service-prices', '/admin/system-settings',
   expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
 });
 
+test.each(['CUSTOMER', 'PET_SITTER', 'SALE_STAFF'])('UC-86 Incident List /incidents shows MSG15 for %s', async role => {
+  show('/incidents', { sessionAdapter: { resolve: async () => ({ status: 'authenticated', user: { id: 'u-' + role, roles: [role] } }) } });
+  expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
+  expect(screen.getByText('Bạn không có quyền mở trang này.')).toBeVisible();
+});
+
 test('policy metadata must be approved, effective, unexpired and unambiguous', () => {
   const now = Date.parse('2026-10-14T00:00:00Z');
   const approved = ['terms', 'privacy'].map(slug => ({ slug, versionId: `${slug}-v1`, status: 'APPROVED',

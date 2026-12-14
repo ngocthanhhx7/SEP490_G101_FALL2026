@@ -45,7 +45,7 @@ function AppNavigation({ publicPolicyRouteElements }) {
   const route = compact ? mobileRoute(pathname, role) : null;
   const identity = user ? user.id + ":" + role : "guest";
   const publicPath = pathname === '/' || /^\/(?:about|contact|services|products|service-areas|service-policies|policies|install)(?:\/|$)/.test(pathname);
-  const customerPath = publicPath || /^\/(?:customer|account|booking|grooming-booking|incidents|cases|visits|sitters)(?:\/|$)/.test(pathname);
+  const customerPath = publicPath || /^\/(?:customer|account|booking|grooming-booking|cases|visits|sitters)(?:\/|$)/.test(pathname);
   const supportVisible = (status === 'guest' && publicPath)
     || (status === 'authenticated' && role === 'CUSTOMER' && customerPath);
   return <MobileAppShell key={identity} route={route} lookupRoute={mobileRoute}>

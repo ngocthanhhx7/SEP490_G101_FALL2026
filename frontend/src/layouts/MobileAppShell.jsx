@@ -23,7 +23,7 @@ const backRoutes = {
   R01: '/account', R02: '/account', R03: '/account',
   M05: '/services', M09: '/account/pets', M12: '/account/bookings', M15: '/account/bookings',
   M16: '/services', M20: '/sitter/payroll', M21: '/sitter/payroll', M22: '/sitter/schedule',
-  M23: '/sitter/payroll', M28: '/incidents', M29: '/account', M35: '/services',
+  M23: '/sitter/payroll', M28: '/account', M35: '/services',
   M36B: '/services', M37: '/services', M39: '/products', M40: '/products', M41: '/customer/cart', M44: '/sign-in',
   M49: '/policies', M50: '/policies', N02: '/sitter/schedule'
 };

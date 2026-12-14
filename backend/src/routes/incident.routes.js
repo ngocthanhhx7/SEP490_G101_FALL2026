@@ -89,7 +89,7 @@ export function createIncidentRouter({
   router.get(
     '/incidents',
     auth,
-    read,
+    operational,
     createIncidentController({ service }).getIncidents
   );
   router.get(
