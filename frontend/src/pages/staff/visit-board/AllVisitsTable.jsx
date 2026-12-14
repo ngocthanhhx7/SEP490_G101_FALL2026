@@ -1,3 +1,4 @@
+import { AccessNoteButton } from './AccessNoteButton.jsx';
 import { Button } from '../../../components/ui/index.js';
 import { OperationsTable } from '../../../components/common/OperationsWorkspace.jsx';
 import { useVisitBoardCursorPages } from '../../../hooks/useVisitBoardPages.js';
@@ -8,7 +9,7 @@ import { ReassignLink, VisitBoardCustomer, VisitBoardStatus, VisitBoardSummary, 
 export function AllVisitsTable({ api, filters, workAreas, onWorkflow, onOpenDispatch, openableIds, returnTo, limit = 20, onLimitChange, paginationSlot }) {
   const { resource, items, page, hasPrev, hasNext, goPrev, goNext, retry } = useVisitBoardCursorPages(api, 'all', filters);
   const areaOf = code => workAreas.find(area => area.code === code)?.label ?? 'Chưa rõ khu vực';
-  const hasActions = Boolean(api.visitWorkflow || onOpenDispatch);
+  const hasActions = Boolean(api.visitWorkflow || api.accessNotes || onOpenDispatch);
 
   if (resource.status === 'loading' && page === 1) return <p role="status">Đang tải các buổi…</p>;
   if (resource.status !== 'loading' && resource.status !== 'success' && resource.status !== 'empty') {
@@ -46,6 +47,7 @@ export function AllVisitsTable({ api, filters, workAreas, onWorkflow, onOpenDisp
               onClick={() => onOpenDispatch(row.id)}>Xem điều phối</Button>}
             {locked && <small id={noteId} className="visit-board__locked">{OUTSIDE_QUEUE_NOTE}</small>}
             {api.visitWorkflow && <Button variant="ghost" className="visit-board__action-btn" onClick={() => onWorkflow?.(row.id)}>Xem quy trình</Button>}
+            <AccessNoteButton row={row} api={api} />
             {canReassign(row) && <ReassignLink row={row} returnTo={returnTo} />}
           </div>;
         } }] : [])

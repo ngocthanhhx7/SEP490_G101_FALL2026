@@ -17,11 +17,12 @@ const visit = (id, extra = {}) => ({
   reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }], ...extra
 });
 
-function fixture({ replacement = false, invitation = false, handoverRequired = false } = {}) {
-  const visits = [visit('A', { handoverRequired }), visit('B', replacement ? { requestedSitterId: 'c'.repeat(24) } : {})];
+function fixture({ replacement = false, invitation = false, handoverRequired = false, note = false } = {}) {
+  const visits = [visit('A', { handoverRequired, ...(note && { accessNoteToken: 'visit-context' }) }), visit('B', replacement ? { requestedSitterId: 'c'.repeat(24) } : {})];
   let assigned = false;
   const items = () => visits.filter(row => !assigned || row.id !== 'A');
   const api = {
+    accessNotes: jest.fn(async id => ({ data: { visitId: id, privateAccessNotes: 'Cổng xanh' } })),
     queue: jest.fn(async () => ({ data: { items: items(), workAreas: [] } })),
     visitBoard: jest.fn(async () => ({ data: { items: items(), counts: { needsAction: items().length }, hasMore: false } })),
     dispatchDetails: jest.fn(async id => {
@@ -58,6 +59,22 @@ test.each([true, false])('Assign displays the handover instructions only for a p
   const note = dialog.queryByText('Buổi này đã có người chăm sóc trước. Người nhận mới phải xác nhận bàn giao ít nhất 1 giờ trước buổi; nếu nhận khi còn chưa tới 1 giờ thì xác nhận ngay, trước khi check-in.');
   if (handoverRequired) expect(note.closest('section')).toHaveAccessibleName('Thông tin tóm tắt ca chăm sóc');
   else expect(note).not.toBeInTheDocument();
+});
+
+test('Staff open a scoped note on demand from the board or dispatch and close it without retaining text', async () => {
+  const api = fixture({ note: true });
+  const button = { name: 'Xem ghi chú vào nhà' };
+  const open = await screen.findByRole('button', button);
+  expect(api.accessNotes).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  expect(await screen.findByText('Cổng xanh')).toBeVisible();
+  expect(api.accessNotes).toHaveBeenCalledWith('A', { visitContext: 'visit-context' });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đóng' }));
+  expect(screen.queryByText('Cổng xanh')).not.toBeInTheDocument();
+  const dialog = await openVisit('A');
+  fireEvent.click(dialog.getByRole('button', button));
+  expect(await screen.findByText('Cổng xanh')).toBeVisible();
+  expect(api.accessNotes).toHaveBeenCalledTimes(2);
 });
 
 async function assignVisitA() {

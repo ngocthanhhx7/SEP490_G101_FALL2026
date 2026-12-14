@@ -157,9 +157,9 @@ function buildRankedEvaluations({ ids, ranked, scoresBySitterId, snapshot, weigh
 // The customer's nominee remains binding until a customer-confirmed proposal repins it.
 const directedSitter = visit => visit.requestedSitterId ? String(visit.requestedSitterId) : null;
 
-export function createEmployeeDispatchService({ repository, clock = Date.now, ranker, carePlans, autoDispatchWithdrawals = false }) {
+export function createEmployeeDispatchService({ repository, clock = Date.now, ranker, carePlans, noteAccess, autoDispatchWithdrawals = false }) {
   const { models, col, uow, employeeGuard, eligible } = repository;
-  const workspace = createDispatchWorkspaceService({col,clock});
+  const workspace = createDispatchWorkspaceService({ col, clock, noteAccess });
   const notifications = createSchedulingNotifications({ col, clock });
   const visitIsFixture = async (visit, session) => isFixtureKey(visit?.fixtureKey)
     || (visit?.customerId ? await isFixtureAccount({ db: { collection: col } }, visit.customerId, { session }) : false);
@@ -811,7 +811,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       const ids = [...new Set([...(ranking?.candidates ?? []), ...batch].map(item => item.sitterId))];
       const people = ids.length ? await col('users').find({ _id: { $in: ids.map(oid) } }, { projection: { displayName: 1 } }).toArray() : [];
       const names = new Map(people.map(person => [String(person._id), person.displayName]));
-      return { ...row, latestOffers: batch.map(item => ({ sitterId: item.sitterId, displayName: names.get(item.sitterId) ?? null, offeredAt: item.offeredAt, deadline: item.deadline,
+      return { ...row, ...await noteAccess?.dispatch(actor, visitId), latestOffers: batch.map(item => ({ sitterId: item.sitterId, displayName: names.get(item.sitterId) ?? null, offeredAt: item.offeredAt, deadline: item.deadline,
         state: item.state === 'PENDING' && item.deadline <= new Date(clock()) ? 'EXPIRED' : item.state })),
       ...(ranking ? { dispatchRanking: { ...ranking,
         candidates: ranking.candidates.map(candidate => ({ ...candidate, displayName: names.get(candidate.sitterId) ?? null })) } } : {}) };
@@ -819,7 +819,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     async queue(actor, { visitId } = {}) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role))) fail('FORBIDDEN', 'Staff required', 403);
       const [rows, today, withdrawalQueue] = await Promise.all([
-        queueRows(visitId ? 1 : 51, false, false, visitId), visitId ? null : workspace.read(), visitId ? {} : withdrawals.staffRequests()
+        queueRows(visitId ? 1 : 51, false, false, visitId), visitId ? null : workspace.read(actor), visitId ? {} : withdrawals.staffRequests()
       ]);
       const people=await col('users').find({_id:{$in:rows.flatMap(r=>[r.customerId,directedSitter(r)]).filter(Boolean).map(value=>oid(String(value)))}},{projection:{displayName:1}}).toArray();
       const name=id=>people.find(p=>String(p._id)===String(id))?.displayName??null;

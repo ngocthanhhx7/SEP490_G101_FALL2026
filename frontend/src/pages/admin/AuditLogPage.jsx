@@ -23,6 +23,12 @@ import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { AuditEventDrawer } from '../../components/admin/audit/AuditEventDrawer.jsx';
 import './audit-log.css';
 
+function presentActor(row) {
+  const actor = actorPresentation(row.actor);
+  return row.action === 'VisitAccessNotesViewed' && row.actor?.roleAtEvent === 'ADMIN'
+    ? { ...actor, roleLabel: 'Admin' } : actor;
+}
+
 function initialRange() {
   return resolveDatePresetRange('30d');
 }
@@ -531,7 +537,7 @@ export function AuditLogPage({ api }) {
                   <tbody>
                     {items.map(row => {
                       const timeParts = formatAuditTimestampParts(row.occurredAt);
-                      const actor = actorPresentation(row.actor);
+                      const actor = presentActor(row);
                       const targetLabel = resolveTargetPrimaryLabel(row);
                       return (
                         <tr key={row.eventId}>
@@ -564,6 +570,8 @@ export function AuditLogPage({ api }) {
                           <td>
                             <div className="pwc-audit-target-cell">
                               <span>{targetLabel}</span>
+                              {row.action === 'VisitAccessNotesViewed' && row.target?.visitStartAt &&
+                                <small>{formatAuditTimestampParts(row.target.visitStartAt).full}</small>}
                               {row.target?.customerName && <small>{row.target.customerName}</small>}
                             </div>
                           </td>
@@ -592,7 +600,7 @@ export function AuditLogPage({ api }) {
               <ol className="pwc-audit-mobile-list" aria-label="Danh sách nhật ký trên màn hình nhỏ">
                 {items.map(row => {
                   const timeParts = formatAuditTimestampParts(row.occurredAt);
-                  const actor = actorPresentation(row.actor);
+                  const actor = presentActor(row);
                   const targetLabel = resolveTargetPrimaryLabel(row);
                   return (
                     <li key={row.eventId} className="pwc-audit-mobile-card">
@@ -604,6 +612,8 @@ export function AuditLogPage({ api }) {
                       </div>
                       <p className="pwc-audit-mobile-card__target">
                         {auditModuleLabel(row.module)} · {targetLabel}
+                        {row.action === 'VisitAccessNotesViewed' && row.target?.visitStartAt &&
+                          <span> · {formatAuditTimestampParts(row.target.visitStartAt).full} · {row.target.customerName}</span>}
                       </p>
                       <p className="pwc-audit-mobile-card__actor">
                         {actor.title} · {actor.subtitle} ({actor.roleLabel})

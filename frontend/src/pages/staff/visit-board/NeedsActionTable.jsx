@@ -1,3 +1,4 @@
+import { AccessNoteButton } from './AccessNoteButton.jsx';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '../../../components/ui/index.js';
 import { OperationsBadge, OperationsTable } from '../../../components/common/OperationsWorkspace.jsx';
@@ -95,7 +96,10 @@ export function NeedsActionTable({ list, rows, filtering, api, workAreas, openab
         { key: 'time', label: 'Thời gian', render: row => <TimeCell row={row} /> },
         { key: 'area', label: 'Khu vực', render: row => <span className="visit-board__area">{workAreas.find(area => area.code === row.areaCode)?.label ?? 'Chưa rõ khu vực'}</span> },
         { key: 'sitter', label: 'Người chăm sóc', render: row => row.sitterName ?? (row.state === 'SCHEDULED' || row.itemKind === 'BOOKING_CHANGE' ? <span className="visit-board__unassigned">Chưa phân công</span> : '—') },
-        { key: 'action', label: 'Thao tác', render: row => <ActionCell row={row} api={api} openableIds={openableIds} onAction={onAction} returnTo={returnTo} /> }
+        { key: 'action', label: 'Thao tác', render: row => <>
+          <ActionCell row={row} api={api} openableIds={openableIds} onAction={onAction} returnTo={returnTo} />
+          <AccessNoteButton row={row} api={api} />
+        </> }
       ]} />
     {list.data?.counts?.needsActionLimited && <p className="ops-muted">Đang hiển thị các buổi gần giờ nhất ở mỗi lý do. Xử lý rồi tải lại để xem tiếp.</p>}
   </>;

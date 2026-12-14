@@ -1,3 +1,4 @@
+import { AccessNoteButton } from '../visit-board/AccessNoteButton.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button, Dialog, Notice, Toast } from '../../../components/ui/index.js';
@@ -115,6 +116,7 @@ export function DispatchDetailWorkspace({
           <span className={stateBadge.tone}>{stateBadge.label}</span>
         </div>
         <div className="ddw-header__actions">
+          <AccessNoteButton row={active} api={api} />
           {!overdue && active.dispatchState === 'NEEDS_STAFF' && !proposal && api.candidates && (
             <Button
               variant="secondary"

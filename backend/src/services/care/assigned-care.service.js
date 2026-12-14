@@ -9,7 +9,7 @@ import { createReferenceCatalogFacade } from '../reference-catalog.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const validObjectId = value => /^[a-f0-9]{24}$/i.test(String(value));
-export function createAssignedCareService({ connection, repository, clock = Date.now }) {
+export function createAssignedCareService({ connection, repository, clock = Date.now, noteAccess }) {
   const { col, uow, models } = repository;
   const reference = createReferenceCatalogFacade({ connection });
   const { Pet } = petCareModels(connection, { referenceCatalog: reference.source });
@@ -109,18 +109,21 @@ export function createAssignedCareService({ connection, repository, clock = Date
         return result;
       });
     },
-    async accessNotes(actor, visitId) {
+    async accessNotes(actor, visitId, token) {
+      id(visitId);
       return uow.run(async session => {
-        const { visit } = await load(actor, visitId, session);
         const at = new Date(clock());
-        if (visit.checkOutAt !== null && visit.checkOutAt !== undefined) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
-        if (at.getTime() < visit.startAt.getTime() - 3600000) fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
+        const staff = noteAccess && actor?.roles?.some(role => ['STAFF', 'ADMIN'].includes(role));
+        const visit = staff ? await noteAccess.read(actor, visitId, token, session) : (await load(actor, visitId, session)).visit;
+        const checkedOut = visit.checkOutAt !== null && visit.checkOutAt !== undefined;
+        if (!staff && (checkedOut || at.getTime() < visit.startAt.getTime() - 3600000))
+          fail('ACCESS_WINDOW_CLOSED', 'Access note window closed', 403);
         const privateAccessNotes = visit.careInstructions?.homeAccessNote !== undefined
           ? visit.careInstructions.homeAccessNote
-          : (visit.snapshots.care.privateAccessNotes ?? '');
+          : (visit.snapshots?.care?.privateAccessNotes ?? '');
         if (typeof privateAccessNotes === 'string' && privateAccessNotes.trim()) {
           await models.EmployeeScheduleEvent.create([{
-            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, actorRole: 'PET_SITTER', visitId: String(visit._id), at
+            type: ACCESS_NOTE_VIEWED, actorId: actor.userId, actorRole: actor.roles[0], visitId: String(visit._id), at
           }], { session });
         }
         return { visitId, privateAccessNotes, expiresAt: null };

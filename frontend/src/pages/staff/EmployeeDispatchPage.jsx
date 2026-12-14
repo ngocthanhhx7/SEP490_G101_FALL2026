@@ -1,3 +1,4 @@
+import { AccessNoteButton } from './visit-board/AccessNoteButton.jsx';
 import {
   OperationsMetrics,
   OperationsTable,
@@ -213,6 +214,9 @@ export function EmployeeDispatchPage({ api, selectedSitter, initialVisitId, onCl
               label: 'Trạng thái',
               render: (r) => r.late ? <OperationsBadge tone="danger">Chưa check-in, cần kiểm tra</OperationsBadge> : <VisitBoardStatus row={r} />,
             },
+            ...(pagedTodayItems.some(row => row.accessNoteToken) ? [{
+              key: 'notes', label: 'Thao tác', render: row => <AccessNoteButton row={row} api={api} />
+            }] : []),
           ]}
         />
         {todayItems.length > 0 && (
