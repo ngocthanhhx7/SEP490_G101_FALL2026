@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Types } from 'mongoose';
-import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { provisionFinanceSources } from '../../../src/services/settlements/source-provisioning.js';
 import { createCounterCustomerService } from '../../../src/services/counter-booking/counter-customer.service.js';
@@ -60,16 +59,13 @@ describe('COUNTER-CUST-01 createCustomer', () => {
     expect(results.map(row => row.status).sort()).toEqual(['fulfilled', 'rejected']);
     expect(await models().User.countDocuments({ roles: 'CUSTOMER' })).toBe(1);
   });
-  // Report 3 Counter Booking, MSG03: 10 digits starting with 0.
-  it('COUNTER-CUST-01-UTCID05 accepts 10-digit phone starting with 02', knownDefect({
-    report3: async () => { await expect(create({ phone: '0212345678' })).resolves.toMatchObject({ customer: { displayName: 'Nguyễn Văn An' } }); },
-    current: async () => {
-      await expect(create({ phone: '0212345678' })).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED', message: 'Invalid counter customer details' });
-      expect(await models().User.countDocuments({ roles: 'CUSTOMER' })).toBe(0);
-      // Control: the same request with a mobile number is accepted, so only the number is refused.
-      await expect(create()).resolves.toMatchObject({ customer: { displayName: 'Nguyễn Văn An' } });
-    }
-  }));
+  // Report 3 Counter Booking, MSG03: 10-digit mobile number starting with 03/05/07/08/09 or +84.
+  it('COUNTER-CUST-01-UTCID05 rejects 10-digit phone starting with 02', async () => {
+    await expect(create({ phone: '0212345678' })).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED', message: 'Invalid counter customer details' });
+    expect(await models().User.countDocuments({ roles: 'CUSTOMER' })).toBe(0);
+    // Control: the same request with a mobile number is accepted, so only the number is refused.
+    await expect(create()).resolves.toMatchObject({ customer: { displayName: 'Nguyễn Văn An' } });
+  });
 });
 describe('COUNTER-PICK-01 createPickupDrivingRoute', () => {
   const route = response => createPickupDrivingRoute({ baseUrl: 'http://localhost:5000', fetchImpl: jest.fn(async () => response) });
