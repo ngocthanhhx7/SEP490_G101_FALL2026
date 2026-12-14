@@ -15,6 +15,13 @@ test('sitter-dashboard: scoped projection does not expose private fields', async
   expect(JSON.stringify(result)).not.toContain('PRIVATE');
   expect(result.data.kind).toBe('sitter-dashboard');
 });
+test('completed visits omit customer fields even if a reader supplies them', async () => {
+  const completed = { ...row, state: 'COMPLETED', customerName: 'Private name', serviceAddress: 'Private address' };
+  const { data } = await setup({ schedule: { today: [completed], next: [], nextCount: 0 } }).service.read({ actor });
+  expect(data.schedule.today[0]).not.toHaveProperty('customerName');
+  expect(data.schedule.today[0]).not.toHaveProperty('serviceAddress');
+});
+
 test('sitter-dashboard: forbidden role cannot invoke repository', async () => {
   const { service, repository } = setup();
   await expect(service.read({ actor: { ...actor, roles: ['CUSTOMER'] } })).rejects.toMatchObject({ status: 403 });

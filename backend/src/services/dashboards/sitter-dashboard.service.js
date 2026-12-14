@@ -4,6 +4,7 @@ function projectSchedule(schedule, scope) {
   const today = visitRows({ items: schedule.today }, scope, 'sitterId');
   return {
     today: today.map((visit, index) => {
+      if (!['ASSIGNED', 'IN_PROGRESS'].includes(visit.state)) return visit;
       const { customerName, serviceAddress } = schedule.today[index];
       return { ...visit, customerName: text(customerName, 160) ? customerName : null,
         serviceAddress: text(serviceAddress, 500) ? serviceAddress : null };

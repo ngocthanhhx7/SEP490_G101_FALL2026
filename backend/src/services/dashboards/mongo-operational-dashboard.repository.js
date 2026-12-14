@@ -23,13 +23,17 @@ async function sitterSchedule(visits, sitterId, asOf, options) {
   const start = new Date(day + 'T00:00:00+07:00');
   const tomorrow = new Date(+start + 86400000);
   const fields = { _id: 1, sitterId: 1, startAt: 1, endAt: 1, state: 1, 'snapshots.serviceName': 1 };
+  const active = { $in: ['$state', ['ASSIGNED', 'IN_PROGRESS']] };
   const [schedule] = await visits.aggregate([
     { $match: { sitterId, startAt: { $gte: start }, state: { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] } } },
     { $sort: { startAt: 1, _id: 1 } },
     { $facet: {
       today: [
         { $match: { startAt: { $lt: tomorrow } } },
-        { $project: { ...fields, customerId: 1, 'snapshots.serviceAddress': 1 } },
+        { $project: { ...fields,
+          customerId: { $cond: [active, '$customerId', '$$REMOVE'] },
+          serviceAddress: { $cond: [active, '$snapshots.serviceAddress', '$$REMOVE'] }
+        } },
         { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer',
           pipeline: [{ $project: { displayName: 1 } }] } }
       ],
@@ -42,8 +46,10 @@ async function sitterSchedule(visits, sitterId, asOf, options) {
     endsAt: row.endAt?.toISOString(), serviceName: row.snapshots?.serviceName
   });
   return {
-    today: schedule.today.map(row => ({ ...visit(row), customerName: row.customer[0]?.displayName,
-      serviceAddress: row.snapshots?.serviceAddress })),
+    today: schedule.today.map(row => ({
+      ...visit(row),
+      ...(row.state !== 'COMPLETED' && { customerName: row.customer[0]?.displayName, serviceAddress: row.serviceAddress })
+    })),
     next: schedule.next.map(visit), nextCount: schedule.count[0]?.total ?? 0
   };
 }

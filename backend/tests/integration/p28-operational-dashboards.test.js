@@ -167,18 +167,31 @@ test('sitter schedule uses Vietnam midnight, ignores unrelated rows and pages, a
   const customerId = oid(), sitterId = new mongoose.Types.ObjectId(sitter.userId);
   await insert('users', { _id: customerId, displayName: 'Khách A', roles: ['CUSTOMER'], state: 'ACTIVE' });
   const add = (iso, state = 'ASSIGNED', owner = sitterId) => insert('visits', {
-    sitterId: owner, customerId, startAt: new Date(iso), state,
-    snapshots: { serviceAddress: 'Nhà A', care: { privateAccessNotes: 'never in schedule' } }
+    sitterId: owner, customerId, startAt: new Date(iso), endAt: new Date(Date.parse(iso) + 3600000), state,
+    snapshots: { serviceName: 'Ghé thăm', serviceAddress: 'Nhà A', care: { privateAccessNotes: 'never in schedule' } }
   });
   await add('2026-10-29T16:59:59Z');
   await add('2026-10-28T17:00:00Z', 'COMPLETED');
+  await add('2026-10-29T11:30:00Z', 'IN_PROGRESS');
   await add('2026-10-28T16:59:59Z');
   await add('2026-10-29T10:00:00Z', 'CANCELLED');
   await add('2026-10-29T11:00:00Z', 'ASSIGNED', oid());
   for (const day of [29, 30, 31]) await add('2026-10-' + day + 'T17:00:00Z');
-  const { data } = await createSitterDashboardService({ repository }).read({ actor: sitter, query: { page: '2', limit: '1' } });
-  expect(data.schedule.today.map(row => row.startsAt)).toEqual(['2026-10-28T17:00:00.000Z', '2026-10-29T16:59:59.000Z']);
-  expect(data.schedule.today[0]).toMatchObject({ customerName: 'Khách A', serviceAddress: 'Nhà A' });
+  const app = express();
+  const dashboard = dashboardReadRuntimeModule({ connection, clock: () => +now,
+    config: { auth: { enabled: true, tokenSecret: 'synthetic-dashboard-cursor-secret-01' } },
+    sessionService: { authenticate: async () => sitter } });
+  app.use(dashboard.mount, dashboard.router);
+  const { body: { data } } = await request(app).get('/api/v1/dashboards/sitter?page=2&limit=1').expect(200);
+  expect(data.schedule.today).toHaveLength(3);
+  const [completed, inProgress, assigned] = data.schedule.today;
+  expect(completed).toEqual({
+    id: expect.any(String), state: 'COMPLETED', serviceName: 'Ghé thăm',
+    startsAt: '2026-10-28T17:00:00.000Z', endsAt: '2026-10-28T18:00:00.000Z'
+  });
+  const customerInfo = { customerName: 'Khách A', serviceAddress: 'Nhà A' };
+  expect(inProgress).toMatchObject({ state: 'IN_PROGRESS', startsAt: '2026-10-29T11:30:00.000Z', ...customerInfo });
+  expect(assigned).toMatchObject({ state: 'ASSIGNED', startsAt: '2026-10-29T16:59:59.000Z', ...customerInfo });
   expect(data.schedule.nextCount).toBe(4);
   expect(data.schedule.next).toHaveLength(3);
   expect(data.schedule.next[0].startsAt).toBe('2026-10-29T17:00:00.000Z');

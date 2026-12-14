@@ -51,9 +51,9 @@ function Visits({ items, today = false }) {
   return <ul>{items.map(row => <li key={row.id}>
     <Link to={'/sitter/visits/' + row.id} className="sitter-overview__visit">
       <strong>{time(row.startsAt, !today)}{row.endsAt && ' – ' + time(row.endsAt)}</strong>
-      <div><strong>{today ? row.customerName : row.serviceName}</strong>
-        {today && <span>{row.serviceAddress}</span>}
-      </div>
+      {today && row.state !== 'COMPLETED'
+        ? <div><strong>{row.customerName}</strong><span>{row.serviceAddress}</span></div>
+        : <div><strong>{row.serviceName}</strong></div>}
       <span className={'workspace-status workspace-status--' + row.state}>{labels[row.state]}</span>
     </Link>
   </li>)}</ul>;
