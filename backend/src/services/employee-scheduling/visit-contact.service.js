@@ -24,7 +24,7 @@ export function createVisitContactService({ repository, clock = Date.now, phones
         phones.phonesOf([String(targetId)])
       ]);
       const phone = numbers.get(String(targetId)) ?? null;
-      await models.EmployeeScheduleEvent.create([{ type: 'VisitContactViewed', actorId: actor.userId, ...(visit.sitterId ? { sitterId: String(visit.sitterId) } : {}),
+      await models.EmployeeScheduleEvent.create([{ type: 'VisitContactViewed', actorId: actor.userId, actorRole: actor.roles[0], ...(visit.sitterId ? { sitterId: String(visit.sitterId) } : {}),
         visitId, at: new Date(clock()), detail: { party, found: phone !== null } }]);
       return { party, displayName: user?.displayName ?? null, phone };
     }

@@ -20,6 +20,7 @@ import { createAccessNoteAuditService } from '../services/care/access-note-audit
 import { createOperationalRanker } from '../services/sitter-matching/operational-ranker.service.js';
 import { createVisitClosureService } from '../services/employee-scheduling/visit-closure.service.js';
 import { createVisitClosureController } from '../controllers/visit-closure.controller.js';
+import { createVisitNoteAccess } from '../services/employee-scheduling/visit-note-access.service.js';
 import { createNeedsActionService } from '../services/employee-scheduling/needs-action.service.js';
 import { createNeedsActionController } from '../controllers/needs-action.controller.js';
 import { createVisitContactService } from '../services/employee-scheduling/visit-contact.service.js';
@@ -47,7 +48,8 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   const routingProvider = createConfiguredRoutingProvider({ env, config, clock });
   const repository = createEmployeeScheduleRepository({ connection, clock, coverageAreas, routingProvider });
   const carePlans = createBookingCarePlanService({ connection, clock });
-  const dispatch = createEmployeeDispatchService({ repository, clock, carePlans,
+  const noteAccess = createVisitNoteAccess({ repository, clock, secret: config.auth.tokenSecret });
+  const dispatch = createEmployeeDispatchService({ repository, clock, carePlans, noteAccess,
     autoDispatchWithdrawals: env.EMPLOYEE_DISPATCH_AGENT_ENABLED === 'true',
     ranker: config.ai?.enabled ? createOperationalRanker({ connection, routingProvider, clock }) : undefined });
   const session = sessionService ?? createSessionService({ connection, clock, tokenSecret: config.auth.tokenSecret, csrfSecret: config.auth.csrfSecret });
@@ -83,10 +85,10 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   router.get('/assignments', sitter, c.assignments);
   router.get('/visits/:id/withdrawal-options', sitter, c.withdrawalOptions);
   router.post('/visits/:id/withdrawals', sitter, csrf, c.withdraw);
-  const care = createAssignedCareController(createAssignedCareService({ connection, repository, clock }));
+  const care = createAssignedCareController(createAssignedCareService({ connection, repository, clock, noteAccess }));
   router.get('/visits/:id/care', sitter, care.get);
   router.post('/visits/:id/care/acknowledgements', sitter, csrf, care.acknowledge);
-  router.get('/visits/:id/access-notes', sitter, care.accessNotes);
+  router.get('/visits/:id/access-notes', requireRoles('PET_SITTER', 'STAFF', 'ADMIN'), care.accessNotes);
   const audit = createAccessNoteAuditController(createAccessNoteAuditService({ repository }));
   router.get('/access-note-audit', requireRoles('ADMIN'), audit.list);
   const handover = createVisitHandoverController(createVisitHandoverService({ repository, clock }));
@@ -114,7 +116,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   // Phone numbers need the contact keys; without them the contact route answers 503 instead of failing at start-up.
   const phones = config.auth.contactLookupSecret && config.auth.contactEncryptionKey ? createCustomerPhoneDirectory({ connection,
     contactCrypto: createContactCrypto({ lookupSecret: config.auth.contactLookupSecret, encryptionKey: config.auth.contactEncryptionKey }) }) : null;
-  const board = createNeedsActionController(createNeedsActionService({ repository, clock, cursorSecret: config.auth.tokenSecret }));
+  const board = createNeedsActionController(createNeedsActionService({ repository, clock, noteAccess, cursorSecret: config.auth.tokenSecret }));
   const contacts = createVisitContactController(createVisitContactService({ repository, clock, phones }));
   router.get('/visit-board', staff, rateLimit({ windowMs: 60000, limit: 120, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), board.list);
   router.get('/visits/:id/contact', staff, rateLimit({ windowMs: 60000, limit: 30, keyGenerator: req => String(req.auth.userId), standardHeaders: 'draft-8', legacyHeaders: false }), contacts.read);

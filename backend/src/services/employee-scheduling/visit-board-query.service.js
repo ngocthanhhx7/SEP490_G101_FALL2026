@@ -154,12 +154,12 @@ export function visitBoardPageStages({ query, now, position, oid, limit }) {
     stages.push({ $match: { $or: after } });
   }
   stages.push({ $sort: needs ? { __at: 1, __order: 1, startAt: 1, _id: 1 } : { startAt: direction, _id: direction } },
-    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __openStaffOffers: 1, __booking: 1 } });
+    { $limit: limit + 1 }, { $project: { ...VISIT_BOARD_FIELDS, ...displayFields, __at: 1, __order: 1, __codes: 1, __openStaffOffers: 1, __booking: 1 } });
   return stages;
 }
 
 // Read-only projection of pending UC-84 booking change requests using existing { state, expiresAt, _id } index.
-function bookingChangeActiveStages(now) {
+export function bookingChangeActiveStages(now) {
   const nowDate = new Date(now);
   const activeIdStrs = {
     $filter: {
