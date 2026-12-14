@@ -1,6 +1,23 @@
-# Hồ sơ ứng tuyển: Admin workspace và tra cứu
+# Hồ sơ ứng tuyển Pet Sitter
 
-Hồ sơ mới yêu cầu `gender` (`Nam`, `Nữ`, `Khác`), `residence`, `identityNumber`, `identityIssuedOn` (ngày `YYYY-MM-DD` hợp lệ, không ở tương lai và không trước ngày sinh) và `identityIssuedBy`. Dữ liệu được lưu trong snapshot cá nhân mã hóa. Owner đọc/sửa các giá trị khi hồ sơ còn `PENDING`; Admin chỉ nhận chúng dưới dạng gợi ý qua API hợp đồng riêng tư. Hồ sơ lịch sử thiếu các giá trị mới không bị sửa ngầm và Admin phải đối chiếu giấy tờ trước khi chốt hợp đồng.
+## Tạo và sửa đơn ứng tuyển
+
+Trường `residence` (địa chỉ hiện tại) là **chuỗi tùy chọn** khi tạo và sửa đơn. API chuẩn hóa chuỗi về Unicode NFC và bỏ khoảng trắng ở hai đầu. Địa chỉ có nội dung phải nằm trên một dòng, dài tối đa 500 ký tự sau khi chuẩn hóa và không chứa ký tự điều khiển. Nếu gửi `null` hoặc địa chỉ không hợp lệ, API trả về `422 VALIDATION_FAILED` với lỗi tại `error.fieldErrors.residence`.
+
+| Thao tác | Bỏ khóa `residence`, gửi `""` hoặc chuỗi chỉ có khoảng trắng | Gửi địa chỉ hợp lệ |
+| --- | --- | --- |
+| Tạo đơn bằng `POST /api/v1/applications` | Lưu chuỗi rỗng `""`. | Lưu địa chỉ đã chuẩn hóa. |
+| Sửa đơn `PENDING` bằng `POST /api/v1/applications/me/updates` | Lưu `""` và **xóa địa chỉ cũ** nếu có. | Thay địa chỉ cũ bằng giá trị đã chuẩn hóa. |
+
+**Để giữ địa chỉ cũ khi sửa đơn**, ứng dụng khách phải gửi lại giá trị `data.application.residence` đọc từ `GET /api/v1/applications/me`. Ví dụ, nếu địa chỉ đang lưu là `"Hà Nội"`, khi chỉ sửa kinh nghiệm vẫn phải gửi `"residence": "Hà Nội"` cùng các trường bắt buộc.
+
+Các trường `gender` (`Nam`, `Nữ`, `Khác`), `identityNumber`, `identityIssuedOn` và `identityIssuedBy` vẫn bắt buộc. Ngày cấp `identityIssuedOn` phải là ngày hợp lệ theo định dạng `YYYY-MM-DD`, không trước ngày sinh và không sau ngày hiện tại.
+
+## Nơi cư trú trên hợp đồng lao động
+
+**Hợp đồng bắt buộc có nơi cư trú.** API hợp đồng riêng tư dùng thông tin đã lưu trong hồ sơ mã hóa để điền sẵn. Admin phải đối chiếu với giấy tờ của ứng viên. Nếu đơn ứng tuyển thiếu địa chỉ, hệ thống cảnh báo và Admin phải nhập nơi cư trú trước khi lưu bản nháp hợp đồng. Việc nhập trên hợp đồng không cập nhật ngược đơn ứng tuyển.
+
+## Danh sách và tra cứu hồ sơ
 
 `GET /api/v1/applications` yêu cầu phiên Admin và trả `Cache-Control: private, no-store`. Thiếu phiên trả 401, sai vai trò trả 403.
 

@@ -47,7 +47,8 @@ Tất cả dưới prefix /api/v1; dấu * chỉ diễn tả family trong tài l
 | POST /otp-challenges; POST /otp-verifications; POST /sessions; DELETE /sessions/current | Guest/verified contact owner | Purpose-bound OTP,6digits/5min, resend60s,max5codes/hour;5 failures lock15min; challenge single-use; account locked no login. REGISTER atomically provisions Customer/contact/session after verified OTP |
 | GET /me; PATCH /me/profile; POST /me/contact-changes; POST /me/contact-verifications | Session owner | AuthEpoch/expiresAt/OTP đúng purpose; new contact verified trước replace old; AUTH-SECOND-CONTACT timing gate |
 | GET /users; POST /users/{id}/lock-decisions; PATCH /users/{id}/profile | Admin | Quản trị accounts/audit; Staff không nâng role/lock; bootstrap gate, no role từ signup |
-| POST /applications; GET /applications/{id}/tracking | Guest/scoped applicant | Submit không account; tracking cần verified capability, mã hồ sơ không đủ quyền; APPLICANT-ACCESS gate |
+| POST /applications; GET /applications/{id}/tracking | Guest/scoped applicant | [Tạo đơn](sitter-application-workspace.md) không cần tài khoản, `residence` là tùy chọn. Tra cứu cần verified capability, mã hồ sơ không đủ quyền (APPLICANT-ACCESS). |
+| GET /applications/me, POST /applications/me/updates | Chủ hồ sơ đã đăng nhập | Chỉ [sửa đơn](sitter-application-workspace.md) khi còn `PENDING`. Bỏ `residence` khi sửa sẽ xóa địa chỉ cũ. |
 | GET /applications; POST /applications/{id}/decisions | Admin | Interview/reason/evidence, provision transaction/idempotent; pending duplicate secure key, age>=18, rejection reapply>=30ngày |
 | GET/POST /pets; GET/PATCH /pets/{id}; POST /pets/{id}/archives | Customer owner | owner from session; patch allowlist, minimum name/species; archived snapshot vẫn read lịch sử, upload private |
 | GET/POST /addresses; PATCH /addresses/{id} | Customer owner | Private home access, address snapshot không đổi lịch sử; no cross-customer access |
