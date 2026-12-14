@@ -25,10 +25,12 @@ export function createCommissionSources({ connection }) {
     if (cases.length > 2000 || refunds.length > 2000) fail('PAYROLL_REVIEW_REQUIRED', 'Case/refund sources exceed review budget', 409);
     const held = new Set([...cases, ...refunds].map(row => String(row.bookingId)));
     const bookings = await connection.collection('bookings').find({ _id: { $in: ids } },
-      { session, projection: { completionReviewState: 1, closedAt: 1, completedAt: 1 }, maxTimeMS: 5000 }).limit(ids.length).toArray();
+      { session, projection: { state: 1, completionReviewState: 1, closedAt: 1, completedAt: 1 }, maxTimeMS: 5000 }).limit(ids.length).toArray();
     const reviewIds = [];
     for (const booking of bookings) {
-      if (booking.completionReviewState === 'PENDING' || (booking.closedAt ?? booking.completedAt) > asOf) {
+      // A visit credit alone does not prove the entire booking has ended.
+      const finished = booking.state === 'COMPLETED' || booking.state === 'CLOSED';
+      if (!finished || booking.completionReviewState === 'PENDING' || (booking.closedAt ?? booking.completedAt) > asOf) {
         held.add(String(booking._id));
       } else if (booking.completionReviewState === 'FINANCIAL_RECONCILIATION_REQUIRED') {
         reviewIds.push(booking._id);
