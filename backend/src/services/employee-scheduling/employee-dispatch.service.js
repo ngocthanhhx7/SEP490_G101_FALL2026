@@ -828,6 +828,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
         endAt: row.endAt, ...dispatchVisitPresentation(row), areaCode: row.areaCode,
         ...(visitId && {
           bookingCode: displayBookingCode(row.booking),
+          handoverRequired: row.handoverRequired === true,
           serviceAddress: typeof row.snapshots.serviceAddress === 'string' ? row.snapshots.serviceAddress : null
         }),
         reviewCode: +row.startAt <= now ? 'SHIFT_START_REACHED' : row.pendingOffer ? undefined : row.dispatchReview?.code,

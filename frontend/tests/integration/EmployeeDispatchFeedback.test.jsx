@@ -17,8 +17,8 @@ const visit = (id, extra = {}) => ({
   reasons: [{ code: 'NO_SITTER_TO_OFFER', late: false, ms: 3600000 }], ...extra
 });
 
-function fixture({ replacement = false, invitation = false } = {}) {
-  const visits = [visit('A'), visit('B', replacement ? { requestedSitterId: 'c'.repeat(24) } : {})];
+function fixture({ replacement = false, invitation = false, handoverRequired = false } = {}) {
+  const visits = [visit('A', { handoverRequired }), visit('B', replacement ? { requestedSitterId: 'c'.repeat(24) } : {})];
   let assigned = false;
   const items = () => visits.filter(row => !assigned || row.id !== 'A');
   const api = {
@@ -51,6 +51,14 @@ async function openVisit(id) {
   fireEvent.click(await within(dialog).findByRole('radio', { name: /Nguyễn Thu Hà/ }));
   return within(dialog);
 }
+
+test.each([true, false])('Assign displays the handover instructions only for a previous assignment (%s)', async handoverRequired => {
+  fixture({ handoverRequired });
+  const dialog = await openVisit('A');
+  const note = dialog.queryByText('Buổi này đã có người chăm sóc trước. Người nhận mới phải xác nhận bàn giao ít nhất 1 giờ trước buổi; nếu nhận khi còn chưa tới 1 giờ thì xác nhận ngay, trước khi check-in.');
+  if (handoverRequired) expect(note.closest('section')).toHaveAccessibleName('Thông tin tóm tắt ca chăm sóc');
+  else expect(note).not.toBeInTheDocument();
+});
 
 async function assignVisitA() {
   const dialog = await openVisit('A');

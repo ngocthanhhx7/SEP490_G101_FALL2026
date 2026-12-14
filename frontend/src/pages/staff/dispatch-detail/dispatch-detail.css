@@ -255,6 +255,14 @@ dialog.pwc-dialog.ddw-dialog[open] {
   gap: 6px 12px;
 }
 
+.ddw-handover-note {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 3px solid currentColor;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
 .ddw-summary-bar__heading strong {
   font-size: 0.98rem;
 }

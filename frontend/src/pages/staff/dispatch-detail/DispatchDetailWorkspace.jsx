@@ -143,6 +143,7 @@ export function DispatchDetailWorkspace({
             {petSummary && <span> · Thú cưng: <strong>{petSummary}</strong></span>}
             {placeSummary && <span> · {placeSummary}</span>}
           </p>
+          {active.handoverRequired && <p className="ddw-handover-note">Buổi này đã có người chăm sóc trước. Người nhận mới phải xác nhận bàn giao ít nhất 1 giờ trước buổi; nếu nhận khi còn chưa tới 1 giờ thì xác nhận ngay, trước khi check-in.</p>}
           {compactHeader ? (
             <div className="ddw-summary-reason">
               <button
