@@ -6,10 +6,10 @@ import { requestId, errorHandler } from '../../src/middlewares/http.js';
 import { loadConfig } from '../../src/config/environment.js';
 const valid = { name: 'Synthetic Visitor', email: 'visitor@example.test', phone: '',
   topic: 'BOOKING', message: 'Synthetic question about caring for a pet.', consent: true };
-function app({ inbox = 'project@example.test', result = { status: 'ACCEPTED' } } = {}) {
+function app({ inbox = 'project@example.test', result = { status: 'ACCEPTED' }, sessionService } = {}) {
   const send = jest.fn(async () => result);
   const instance = express(); instance.use(requestId, express.json());
-  const module = contactModule({ config: { contactInbox: inbox }, ports: { notificationDelivery: { send } } });
+  const module = contactModule({ config: { contactInbox: inbox }, ports: { notificationDelivery: { send } }, sessionService });
   instance.use(module.mount, module.router); instance.use(errorHandler(() => {}));
   return { instance, send };
 }
@@ -49,6 +49,29 @@ test('fails closed without an inbox and distinguishes uncertain SMTP outcome', a
   const failed = app({ result: { status: 'FAILED', uncertain: true } });
   const result = await request(failed.instance).post('/api/v1/contact/messages').send(valid).expect(503);
   expect(result.body.error.code).toBe('CONTACT_DELIVERY_UNCERTAIN');
+});
+test('blocks internal roles with 403 MSG15 without sending or consuming rate limit, while allowing Guest, Customer and Pet Sitter', async () => {
+  const sessionService = {
+    authenticate: jest.fn(async req => {
+      const role = req.get('x-test-role');
+      return role ? { userId: 'u-' + role, roles: [role], state: 'ACTIVE' } : null;
+    })
+  };
+  const { instance, send } = app({ sessionService });
+  for (const role of ['STAFF', 'SALE_STAFF', 'ADMIN']) {
+    const res = await request(instance).post('/api/v1/contact/messages').set('x-test-role', role).send(valid).expect(403);
+    expect(res.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
+  }
+  expect(send).not.toHaveBeenCalled();
+
+  await request(instance).post('/api/v1/contact/messages').send(valid).expect(202);
+  await request(instance).post('/api/v1/contact/messages').set('x-test-role', 'CUSTOMER').send(valid).expect(202);
+  await request(instance).post('/api/v1/contact/messages').set('x-test-role', 'PET_SITTER').send(valid).expect(202);
+  await request(instance).post('/api/v1/contact/messages').set('x-test-role', 'PET_SITTER').send(valid).expect(429);
+  expect(send).toHaveBeenCalledTimes(3);
+
+  const staffAfterLimit = await request(instance).post('/api/v1/contact/messages').set('x-test-role', 'STAFF').send(valid).expect(403);
+  expect(staffAfterLimit.body.error.code).toBe('FORBIDDEN');
 });
 test('validates optional inbox configuration without requiring a live provider', () => {
   const env = { NODE_ENV: 'test', MONGO_URI: 'mongodb://127.0.0.1/test', MONGO_DB: 'synthetic_contact' };

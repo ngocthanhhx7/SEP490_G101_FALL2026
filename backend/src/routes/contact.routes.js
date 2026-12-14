@@ -1,5 +1,6 @@
 import { createContactService } from '../services/contact.service.js';
 import { requireSameOrigin } from '../middlewares/same-origin.js';
+import { requireGuestOrRoles } from '../middlewares/session.js';
 import { createContactController } from '../controllers/contact.controller.js';
 
 import { Router } from 'express';
@@ -7,7 +8,7 @@ import { rateLimit } from 'express-rate-limit';
 
 import { AppError } from '../utils/app-error.js';
 
-export function contactModule({ config, ports }) {
+export function contactModule({ config, ports, sessionService }) {
   const router = Router();
   const service = createContactService({ config, ports });
   router.use((_req, res, next) => {
@@ -17,6 +18,7 @@ export function contactModule({ config, ports }) {
   router.post(
     '/messages',
     requireSameOrigin,
+    requireGuestOrRoles(sessionService, 'CUSTOMER', 'PET_SITTER'),
     rateLimit({
       windowMs: 3600000,
       limit: 3,
