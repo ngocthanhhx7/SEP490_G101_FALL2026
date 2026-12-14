@@ -26,24 +26,28 @@ export function createCommissionSources({ connection }) {
     const held = new Set([...cases, ...refunds].map(row => String(row.bookingId)));
     const bookings = await connection.collection('bookings').find({ _id: { $in: ids } },
       { session, projection: { state: 1, completionReviewState: 1, closedAt: 1, completedAt: 1 }, maxTimeMS: 5000 }).limit(ids.length).toArray();
-    const reviewIds = [];
+    const reviewIds = [], reconciliationIds = [];
     for (const booking of bookings) {
       // A visit credit alone does not prove the entire booking has ended.
       const finished = booking.state === 'COMPLETED' || booking.state === 'CLOSED';
       if (!finished || booking.completionReviewState === 'PENDING' || (booking.closedAt ?? booking.completedAt) > asOf) {
         held.add(String(booking._id));
-      } else if (booking.completionReviewState === 'FINANCIAL_RECONCILIATION_REQUIRED') {
-        reviewIds.push(booking._id);
+        continue;
       }
+      if (booking.state === 'CLOSED') reviewIds.push(booking._id);
+      if (booking.completionReviewState === 'FINANCIAL_RECONCILIATION_REQUIRED') reconciliationIds.push(booking._id);
     }
-    // Cancellation alone sets the accounting flag. Only an unsettled no-service
-    // refund can require a hold here without an open refund record.
-    if (reviewIds.length) {
-      const unsettled = await connection.collection('visits').distinct('bookingId', {
-        bookingId: { $in: reviewIds }, state: 'STAFF_CLOSED', 'closureVerification.outcome': 'NO_SERVICE',
-        'completionAttention.code': { $ne: 'VERIFIED' }
+    // Staff closure preserves closedAt. The last Admin verification releases the whole booking.
+    // A cancellation alone can set the accounting flag without an unsettled no-service refund.
+    if (reviewIds.length || reconciliationIds.length) {
+      const pending = await connection.collection('visits').distinct('bookingId', {
+        state: 'STAFF_CLOSED', $or: [
+          { bookingId: { $in: reviewIds }, 'closureVerification.at': { $gt: asOf } },
+          { bookingId: { $in: reconciliationIds }, 'closureVerification.outcome': 'NO_SERVICE',
+            'completionAttention.code': { $ne: 'VERIFIED' } }
+        ]
       }, { session, maxTimeMS: 5000 });
-      for (const id of unsettled) held.add(String(id));
+      for (const id of pending) held.add(String(id));
     }
     return held;
   }

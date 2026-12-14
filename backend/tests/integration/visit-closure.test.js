@@ -7,6 +7,8 @@ import { employeeSchedulingModels } from '../../src/models/employee-scheduling.m
 import { createUnitOfWork } from '../../src/services/unit-of-work.service.js';
 import { visitCompletion } from '../../src/services/complaints/complaint-lifecycle.js';
 import { payrollModels } from '../../src/models/payroll.model.js';
+import { createPayrollService } from '../../src/services/payroll/payroll.service.js';
+import { employeePayrollPolicyResolver } from '../../src/constants/employee-payroll-policy.js';
 import { createCommissionSources } from '../../src/services/payroll/commission-source.service.js';
 
 const oid = () => new mongoose.Types.ObjectId();
@@ -201,6 +203,62 @@ describe('Admin factual verification and payroll integration', () => {
     await service.close(actorOf(staff), visitId, { expectedVersion: 4, reason: 'Chờ đối chiếu' }, key(`verify-close-${visitId}`));
     return visitId;
   }
+  test('November reissue holds both credits until the December 2 Admin verification of a November 29 closure', async () => {
+    const payroll = createPayrollService({ connection, policy: employeePayrollPolicyResolver, clock: () => now });
+    const actor = actorOf(admin);
+    const november = '2025-11-01T00:00:00+07:00', december = '2025-12-01T00:00:00+07:00', january = '2026-01-01T00:00:00+07:00';
+    const signedAt = new Date(november);
+    await payroll.models.EmploymentContract.create({ employeeId: sitterUser._id, version: 1, employmentType: 'PART_TIME',
+      salaryBasis: 'GROSS', monthlyBaseVnd: 3000000, payCycle: 'MONTHLY', weeklyMinutes: 1200, signedAt, effectiveAt: signedAt,
+      contractReference: 'synthetic-contract', workplaceRegion: 1, workplaceReference: 'synthetic-workplace',
+      verifiedBy: actor.userId, recordedAt: signedAt });
+    const prepare = (periodStart, periodEnd, operation) => payroll.prepareStatement(actor, {
+      employeeId: String(sitterUser._id), periodStart, periodEnd, dueAt: periodEnd,
+      scheduledMonthMinutes: 4800, paidPeriodMinutes: 4800, kpiTargetMinutes: 0, seriousViolationConfirmed: false,
+      includeMonthlyBonus: false, overtimeVnd: 0, employeeInsuranceVnd: 0, incomeTaxVnd: 0, otherLawfulDeductionsVnd: 0,
+      assessmentReference: 'synthetic-assessment', deductionConsentReference: 'synthetic-no-deductions', advanceRepayments: []
+    }, key(operation));
+
+    const endAt = Date.parse('2025-11-29T10:00:00+07:00');
+    const visitId = await seedVisit({ endAt });
+    const last = await col('visits').findOneAndUpdate({ _id: new mongoose.Types.ObjectId(visitId) },
+      { $set: { 'snapshots.employeeServiceNetVnd': 120000 } }, { returnDocument: 'after' });
+    const bookingId = last.bookingId, firstId = oid();
+    const startAt = new Date('2025-11-25T09:00:00+07:00'), completedAt = new Date(+startAt + HOUR);
+    await col('visits').insertOne({ _id: firstId, bookingId, sitterId: sitterUser._id, customerId: customerUser._id,
+      state: 'COMPLETED', version: 1, startAt, checkInAt: startAt, checkOutAt: completedAt, completedAt,
+      snapshots: { employeeServiceNetVnd: 160000 } });
+    await col('bookings').updateOne({ _id: bookingId }, { $set: { visitIds: [firstId, last._id] } });
+    now = endAt + 3 * HOUR;
+    const closedAt = new Date(now);
+    await service.close(actorOf(staff), visitId, { expectedVersion: 4, reason: 'Missing check-out' }, key('nov-close'));
+    expect(await col('bookings').findOne({ _id: bookingId })).toMatchObject({ closedAt, completionReviewState: 'PENDING' });
+
+    now = Date.parse(december);
+    const original = await prepare(november, december, 'nov-original');
+    expect(original.breakdown.commissionVnd).toBe(0);
+    now = Date.parse('2025-12-02T09:00:00+07:00');
+    await service.verify(actor, visitId, body({ actualEndedAt: new Date(endAt).toISOString() }), key('dec-verify'));
+    expect(await col('bookings').findOne({ _id: bookingId })).toMatchObject({ closedAt, completionReviewState: 'VERIFIED' });
+    expect(await col('visits').findOne({ _id: last._id })).toMatchObject({ closureVerification: { at: new Date(now) } });
+    const credits = await col('payrollservicecredits').find({ bookingId }).toArray();
+    expect(credits).toHaveLength(2);
+    const claims = { _id: { $in: credits.map(credit => 'credit:' + credit._id) } };
+
+    now = Date.parse('2025-12-03T09:00:00+07:00');
+    await payroll.decideStatement(actor, original.id, { action: 'REJECT', expectedVersion: 0, reason: 'Reissue after review' }, key('reject-nov'));
+    const reissued = await prepare(november, december, 'nov-reissue');
+    expect(reissued).toMatchObject({ heldCommissionCredits: 2, breakdown: { commissionVnd: 0 } });
+    expect(await col('payrollsourceclaims').countDocuments(claims)).toBe(0);
+
+    now = Date.parse(january);
+    const released = await prepare(december, january, 'dec-release');
+    expect(released).toMatchObject({ heldCommissionCredits: 0, breakdown: { commissionVnd: 14000 } });
+    expect(await prepare(december, january, 'dec-release')).toEqual(released);
+    expect(await col('payrollsourceclaims').countDocuments({ ...claims, statementId: new mongoose.Types.ObjectId(released.id) })).toBe(2);
+    expect((await createCommissionSources({ connection }).payable(String(sitterUser._id), new Date(january))).payable).toHaveLength(0);
+  });
+
   test('only Admin verifies actual end; retry produces one immutable credit and no fake checkout', async () => {
     const visitId = await closed(), input = body();
     await expect(service.verify(actorOf(staff), visitId, input, key('verify-role'))).rejects.toMatchObject({ status: 403 });
