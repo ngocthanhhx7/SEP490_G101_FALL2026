@@ -30,7 +30,6 @@ const metadata = [
   ["M26","/sitter/invitations","Lời mời","offers","root",["PET_SITTER"]],
   ["M27","/visits/:visitId/incidents/new","Báo sự cố","account","task",["CUSTOMER","PET_SITTER"]],
   ["M28","/cases/:caseId","Chi tiết sự cố","account","detail",["CUSTOMER","PET_SITTER"]],
-  ["M29","/incidents","Sự cố","account","detail",["CUSTOMER","PET_SITTER"]],
   ["M30","/install","Cài ứng dụng","account","task",["GUEST","CUSTOMER","PET_SITTER"]],
   ["M31","/","Trang chủ","home","root",["GUEST","CUSTOMER"]],
   ["M32","/about","Về chúng tôi","account","detail",["GUEST","CUSTOMER"]],

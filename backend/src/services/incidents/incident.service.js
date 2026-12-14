@@ -851,6 +851,9 @@ export function createIncidentService({
     if (Object.keys(query).some((key) => !allowed.has(key))) invalid();
     const visitId =
       query.visitId === undefined ? null : identifier(query.visitId, 'visitId');
+    if (!operational(actor) && !visitId) {
+      fail(403, 'FORBIDDEN', 'You do not have permission to open this page.');
+    }
     const wantedState =
       query.state === undefined
         ? null
