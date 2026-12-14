@@ -162,3 +162,25 @@ test('UC-33 customer dashboard route uses the application server clock', async (
   expect(result.body.data.asOf).toBe(now.toISOString());
   expect(result.body.data.items[0]).toMatchObject({ id: String(visitId), late: true });
 });
+
+test('sitter schedule uses Vietnam midnight, ignores unrelated rows and pages, and limits the next preview', async () => {
+  const customerId = oid(), sitterId = new mongoose.Types.ObjectId(sitter.userId);
+  await insert('users', { _id: customerId, displayName: 'Khách A', roles: ['CUSTOMER'], state: 'ACTIVE' });
+  const add = (iso, state = 'ASSIGNED', owner = sitterId) => insert('visits', {
+    sitterId: owner, customerId, startAt: new Date(iso), state,
+    snapshots: { serviceAddress: 'Nhà A', care: { privateAccessNotes: 'never in schedule' } }
+  });
+  await add('2026-10-29T16:59:59Z');
+  await add('2026-10-28T17:00:00Z', 'COMPLETED');
+  await add('2026-10-28T16:59:59Z');
+  await add('2026-10-29T10:00:00Z', 'CANCELLED');
+  await add('2026-10-29T11:00:00Z', 'ASSIGNED', oid());
+  for (const day of [29, 30, 31]) await add('2026-10-' + day + 'T17:00:00Z');
+  const { data } = await createSitterDashboardService({ repository }).read({ actor: sitter, query: { page: '2', limit: '1' } });
+  expect(data.schedule.today.map(row => row.startsAt)).toEqual(['2026-10-28T17:00:00.000Z', '2026-10-29T16:59:59.000Z']);
+  expect(data.schedule.today[0]).toMatchObject({ customerName: 'Khách A', serviceAddress: 'Nhà A' });
+  expect(data.schedule.nextCount).toBe(4);
+  expect(data.schedule.next).toHaveLength(3);
+  expect(data.schedule.next[0].startsAt).toBe('2026-10-29T17:00:00.000Z');
+  expect(JSON.stringify(data.schedule)).not.toContain('never in schedule');
+});

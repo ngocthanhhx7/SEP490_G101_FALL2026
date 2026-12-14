@@ -23,7 +23,7 @@ const config = {
 };
 const states = { SCHEDULED: 'Chờ phân công', ASSIGNED: 'Đã phân công', IN_PROGRESS: 'Đang chăm sóc', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy', STAFF_CLOSED: 'Đã đóng' };
 
-function DashboardContent({ api, kind }) {
+function DashboardContent({ api, kind, Schedule }) {
   const session = useSession(), settings = config[kind];
   const [page, setPage] = useState(1);
   const previousPage = useRef(page);
@@ -46,6 +46,7 @@ function DashboardContent({ api, kind }) {
     <nav className="workspace-quick-links" aria-label="Truy cập nhanh">{settings.links.map(([label, to, Icon]) => <Link key={to} to={to}><Icon size={18} />{label}<ArrowRight size={15} /></Link>)}</nav>
     {!['customer', 'sitter'].includes(kind) && <WorkspaceAnalytics key={session.user?.id} kind={kind} />}
     {resource.status === 'success' && data?.metrics?.length > 0 && <dl className="workspace-metrics workspace-metrics--queues">{data.metrics.map(row => <div key={row.key}><div><dt>{row.label}</dt><dd>{row.value.toLocaleString('vi-VN')}</dd></div></div>)}</dl>}
+    {Schedule && resource.status === 'success' && <Schedule api={api} data={data} />}
     <form className={`workspace-table-toolbar${kind === 'sitter' ? ' workspace-table-toolbar--sitter' : ''}`} onSubmit={event => { event.preventDefault(); setPage(1); setFilters({ ...draft }); }}>
       <Input label="Từ ngày" type="date" value={draft.from} max={draft.to || undefined} onChange={event => setDraft({ ...draft, from: event.target.value })} />
       <Input label="Đến ngày" type="date" value={draft.to} min={draft.from || undefined} onChange={event => setDraft({ ...draft, to: event.target.value })} />

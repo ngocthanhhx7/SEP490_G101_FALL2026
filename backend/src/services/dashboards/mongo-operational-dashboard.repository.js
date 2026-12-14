@@ -17,6 +17,37 @@ const overviewSources = [
 ];
 const invalid = () => { throw new AppError(503, 'INVALID_PROJECTION', 'Invalid operational source'); };
 
+// The home screen is independent of the filters and pagination of the visit history.
+async function sitterSchedule(visits, sitterId, asOf, options) {
+  const day = new Date(+asOf + 7 * 3600000).toISOString().slice(0, 10);
+  const start = new Date(day + 'T00:00:00+07:00');
+  const tomorrow = new Date(+start + 86400000);
+  const fields = { _id: 1, sitterId: 1, startAt: 1, endAt: 1, state: 1, 'snapshots.serviceName': 1 };
+  const [schedule] = await visits.aggregate([
+    { $match: { sitterId, startAt: { $gte: start }, state: { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] } } },
+    { $sort: { startAt: 1, _id: 1 } },
+    { $facet: {
+      today: [
+        { $match: { startAt: { $lt: tomorrow } } },
+        { $project: { ...fields, customerId: 1, 'snapshots.serviceAddress': 1 } },
+        { $lookup: { from: 'users', localField: 'customerId', foreignField: '_id', as: 'customer',
+          pipeline: [{ $project: { displayName: 1 } }] } }
+      ],
+      next: [{ $match: { startAt: { $gte: tomorrow }, state: 'ASSIGNED' } }, { $limit: 3 }, { $project: fields }],
+      count: [{ $match: { startAt: { $gte: tomorrow }, state: 'ASSIGNED' } }, { $count: 'total' }]
+    } }
+  ], options).toArray();
+  const visit = row => ({
+    id: String(row._id), sitterId: String(row.sitterId), state: row.state, startsAt: row.startAt.toISOString(),
+    endsAt: row.endAt?.toISOString(), serviceName: row.snapshots?.serviceName
+  });
+  return {
+    today: schedule.today.map(row => ({ ...visit(row), customerName: row.customer[0]?.displayName,
+      serviceAddress: row.snapshots?.serviceAddress })),
+    next: schedule.next.map(visit), nextCount: schedule.count[0]?.total ?? 0
+  };
+}
+
 // Native domain collections follow P01's _id/ObjectId and startAt mapping.
 // Collection absence means integration pending; no synthetic model is created.
 export function createMongoOperationalDashboardRepository({ connection, cursorSecret, clock = Date.now }) {
@@ -78,6 +109,9 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
           { $count: 'count' }
         ], options).toArray();
         metrics.pendingOffers = offers[0]?.count ?? 0;
+        if (!query.group || query.group === 'next') {
+          overviewSection = { schedule: await sitterSchedule(visits, userId, asOf, options) };
+        }
       } else if (scope.kind === 'staff-dashboard') {
         metrics.unassignedVisits = await countVisits({ state: 'SCHEDULED', sitterId: null });
         const cases = await connection.db.collection('cases').aggregate([
