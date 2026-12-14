@@ -1428,6 +1428,75 @@ test('directed withdrawal waits for customer replacement consent and retains the
   expect(await connection.collection('notifications').countDocuments({ eventType: 'VisitHandoverRequired', recipientId: replacement.userId, 'metadata.visitId': String(row._id) })).toBe(1);
 });
 
+test('UC-38 ST-BKG-24: after Staff approves a non-directed sitter withdrawal, Visit Board exposes Reassign and manual reassignment revokes auto-offers and flags handover', async () => {
+  const sitter = await employee({ configure: false }), replacement = await employee({ configure: false });
+  for (const s of [sitter, replacement]) {
+    await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_HOAN_KIEM'], expectedVersion: 0, idempotencyKey: `bkg24-area-${s.userId}` });
+    await seedLegacyAvailability(s);
+  }
+  const row = await visit({ start: '2026-10-30T08:00:00Z', areaCode: 'DISTRICT_HOAN_KIEM' });
+  const dedicatedService = oid();
+  await connection.collection('visits').updateOne({ _id: row._id }, { $set: {
+    serviceId: dedicatedService, 'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), pets: row.snapshots.pets }
+  } });
+  await connection.collection('aisitterprofiles').updateMany({
+    userId: { $in: [sitter.userId, replacement.userId].map(value => new mongoose.Types.ObjectId(value)) }
+  }, { $set: { serviceIds: [dedicatedService] } });
+
+  const offered = await module.dispatch.invite(staff, String(row._id), { expectedVersion: 0, sitterId: sitter.userId }, `bkg24-offer-${row._id}`);
+  await module.dispatch.offers.accept(sitter, offered.offerId, 0, `bkg24-accept-${row._id}`);
+
+  const options = (await readWithdrawal(row, sitter).expect(200)).body.data;
+  const submitted = (await sendWithdrawal(row, sitter, {
+    expectedVersion: options.version, expectedMode: options.mode, reasonCode: 'FAMILY_EMERGENCY', note: 'Bận đột xuất'
+  }, `bkg24-withdraw-${row._id}`).expect(200)).body.data;
+
+  await decideWithdrawal(row, staff, submitted.version).expect(200);
+
+  // Automatic GBR-21 re-offering creates a pending offer for replacement, while Visit Board still exposes Reassign.
+  const { EmployeeVisitOffer } = module.repository.models;
+  const autoOfferCount = await EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' });
+  expect(autoOfferCount).toBeGreaterThanOrEqual(1);
+
+  const staffHeaders = { 'x-test-actor': staff.userId, Host: 'localhost', Origin: 'http://localhost' };
+  const needsBoard = await request(app).get(`${withdrawalRoot}/visit-board?tab=needs-action`).set(staffHeaders).expect(200);
+  const needsRow = needsBoard.body.data.items.find(item => item.id === String(row._id));
+  expect(needsRow).toMatchObject({ id: String(row._id), state: 'SCHEDULED', canReassignAfterWithdrawal: true });
+
+  const allBoard = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+  expect(allBoard.body.data.items[0]).toMatchObject({ id: String(row._id), state: 'SCHEDULED', canReassignAfterWithdrawal: true });
+
+  const detail = (await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(200)).body.data;
+  expect(detail.currentSitter).toMatchObject({ id: sitter.userId, releasedAfterWithdrawal: true });
+  expect(detail.items.map(item => item.sitterId)).toContain(replacement.userId);
+  expect(detail.items.map(item => item.sitterId)).not.toContain(sitter.userId);
+
+  const reassigned = (await request(app).post(`${withdrawalPath(row)}/reassignments`)
+    .set({ ...staffHeaders, 'X-CSRF-Token': 'synthetic-csrf', 'Idempotency-Key': `bkg24-reassign-${row._id}` })
+    .send({ expectedVersion: detail.visit.version, sitterId: replacement.userId, reason: 'Đổi người sau khi duyệt rút' })
+    .expect(200)).body.data;
+  expect(reassigned).toMatchObject({ visitId: String(row._id), state: 'ASSIGNED', sitterId: replacement.userId });
+
+  expect(await EmployeeVisitOffer.countDocuments({ visitId: row._id, state: 'PENDING' })).toBe(0);
+  const updatedVisit = await connection.collection('visits').findOne({ _id: row._id });
+  expect(updatedVisit).toMatchObject({
+    state: 'ASSIGNED',
+    sitterId: new mongoose.Types.ObjectId(replacement.userId),
+    handoverRequired: true,
+    handoverAccepted: false
+  });
+  expect(await connection.collection('bookings').findOne({ _id: row.bookingId })).toMatchObject({ state: 'ASSIGNED' });
+  expect(await connection.collection('notifications').countDocuments({
+    eventType: 'VisitReassigned', 'metadata.visitId': String(row._id), recipientId: sitter.userId
+  })).toBe(1);
+  expect(await connection.collection('notifications').countDocuments({
+    eventType: 'VisitReassigned', 'metadata.visitId': String(row._id), recipientId: customer.userId
+  })).toBe(1);
+  expect(await connection.collection('notifications').countDocuments({
+    eventType: 'VisitHandoverRequired', 'metadata.visitId': String(row._id), recipientId: replacement.userId
+  })).toBe(1);
+});
+
 
 test('UC-82 GBR-21 competes with real check-in on the same visit version', async () => {
   const sitter = await employee(), row = await assignedForWithdrawal(sitter, '2026-10-30T03:15:00Z');

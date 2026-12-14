@@ -4,7 +4,7 @@ import { fail } from '../../validators/pet-care.validator.js';
 import { visitBoardQuery, NEEDS_ACTION_REASONS } from '../../validators/needs-action.validator.js';
 import { createScopedCursor } from '../../utils/scoped-cursor.js';
 import { AppError } from '../../utils/app-error.js';
-import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
+import { hasPendingWithdrawal, isReleasedAfterWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 import { visitNeedsCountStages, visitBoardPageStages, bookingChangeNeedsCountStages, bookingChangePageStages } from './visit-board-query.service.js';
 import { dispatchVisitPresentation } from './dispatch-visit-presentation.js';
 import { eligibleStaffCancelReasons } from '../../validators/booking-cancellation.validator.js';
@@ -103,6 +103,7 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         late: row.state === 'ASSIGNED' && !row.checkInAt && row.startAt instanceof Date && row.startAt.getTime() <= now - 15 * MINUTE,
         ...(!needs ? { pendingInvitationCount: row.state === 'SCHEDULED' ? (offerCounts.get(String(row._id)) ?? 0) : 0 } : {}),
         ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
+        ...(isReleasedAfterWithdrawal(row) && !row.requestedSitterId ? { canReassignAfterWithdrawal: true } : {}),
         reviewCode: row.dispatchReview?.code ?? null,
         ...(needs ? { reasons: reasonsOfVisit(row, now), staffCancelReasons: eligibleStaffCancelReasons({ visit: row, booking: row.__booking, now }) } : {}) };
     });

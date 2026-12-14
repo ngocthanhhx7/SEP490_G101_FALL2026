@@ -26,12 +26,16 @@ function Detail({ label, children }) {
 function CurrentSitter({ sitter, visitId, api }) {
   return <div className="staff-reassign__current">
     <div>
-      <p className="staff-reassign__current-label">Người chăm sóc hiện tại</p>
+      <p className="staff-reassign__current-label">
+        {sitter.releasedAfterWithdrawal ? 'Người chăm sóc trước (đã duyệt rút)' : 'Người chăm sóc hiện tại'}
+      </p>
       <strong>{sitter.displayName ?? 'Người chăm sóc'}</strong>
       {sitter.employmentType && <span> · {sitterLabel(sitter.employmentType)}</span>}
       {sitter.assignedAt && <small>Đã nhận buổi lúc {time(sitter.assignedAt)} ngày {date(sitter.assignedAt).slice(0, 5)}</small>}
     </div>
-    <div className="staff-reassign__call"><ContactCell row={{ id: visitId }} label={`Gọi ${sitter.displayName ?? 'người chăm sóc'}`} party="sitter" api={api} /></div>
+    {!sitter.releasedAfterWithdrawal && (
+      <div className="staff-reassign__call"><ContactCell row={{ id: visitId }} label={`Gọi ${sitter.displayName ?? 'người chăm sóc'}`} party="sitter" api={api} /></div>
+    )}
   </div>;
 }
 

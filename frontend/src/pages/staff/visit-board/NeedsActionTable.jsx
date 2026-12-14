@@ -46,7 +46,8 @@ function TimeCell({ row }) {
 export const OUTSIDE_QUEUE_NOTE = 'Buổi nằm ngoài 50 ca đầu của hàng đợi. Xử lý các ca sớm hơn rồi tải lại.';
 
 function ActionCell({ row, api, openableIds, onAction, returnTo }) {
-  const action = actionFor(row), reassign = canReassign(row) && row.reasons.some(reason => REASSIGN_REASONS.includes(reason.code));
+  const action = actionFor(row), reassign = canReassign(row)
+    && (row.canReassignAfterWithdrawal === true || row.reasons.some(reason => REASSIGN_REASONS.includes(reason.code)));
   const extraWithdrawal = action?.kind !== 'withdrawal' && row.reasons.some(reason => reason.code === 'WITHDRAWAL_UNDER_12H');
   const canCancel = typeof api?.cancelVisit === 'function' && staffCancelReasonsForRow(row).length > 0;
   const cancelButton = canCancel ? (

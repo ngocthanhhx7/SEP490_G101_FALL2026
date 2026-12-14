@@ -33,6 +33,13 @@ export function withdrawalRequiresCustomerConfirmation(visit) {
   return Boolean(visit.requestedSitterId) && hasPendingWithdrawal(visit);
 }
 
+export function isReleasedAfterWithdrawal(visit) {
+  return visit?.state === 'SCHEDULED'
+    && !visit.sitterId
+    && !visit.checkInAt
+    && Boolean(visit.withdrawalDispatch?.sitterId);
+}
+
 export async function publishDispatchReviewRequired({ events, notifications, actorId, visitId, version, at, session }) {
   const type = 'DispatchReviewRequired';
   const detail = { code: STAFF_REVIEW_REQUIRED, version };
