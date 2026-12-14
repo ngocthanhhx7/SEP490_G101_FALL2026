@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
-import { knownDefect } from './support/known-defect.js';
+import { calculateQuote } from '../../../src/services/pricing/pricing-calculation.service.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { serviceModel } from '../../../src/models/service.model.js';
 import { servicePriceVersionModel } from '../../../src/models/service-price-version.model.js';
@@ -101,16 +101,21 @@ describe('PRICE-MGMT-03 updateCombo', () => {
     await setPrice(120000);
     await expect(combo(0, 0)).resolves.toMatchObject({ version: 2 });
   });
-  it('PRICE-MGMT-03-UTCID04 accepts 10% per-visit and 10% max discount since both are within 0-10%', knownDefect({
-    report3: async () => {
-      await setPrice(120000);
-      await expect(combo(1000, 1000)).resolves.toMatchObject({ version: 2 });
-    },
-    current: async () => {
-      await setPrice(120000);
-      await expect(combo(1000, 1000)).rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED', message: 'Per-visit discount must be lower than maximum cap' });
-    }
-  }));
+  it('PRICE-MGMT-03-UTCID04 accepts 10% per-visit and 10% max discount since both are within 0-10%', async () => {
+    await setPrice(120000);
+    await expect(combo(1000, 1000)).resolves.toMatchObject({ version: 2 });
+    const policy = await policies.findOne({ serviceId, version: 2 }).lean();
+    expect(policy).toMatchObject({ comboPerVisitBps: 1000, comboMaxBps: 1000 });
+    const quote = calculateQuote({ baseAmountVnd: 120000, priceVersion: 1, policy, durationMinutes: 60, visitCount: 5,
+      pets: [{ _id: 'pet', species: 'DOG', breedCode: 'mixed', weightKg: 4, traits: [] }] });
+    expect(quote.totalVnd).toBe(540000);
+    expect(quote.lines).toContainEqual(expect.objectContaining({ code: 'COMBO_DISCOUNT', bps: 1000, amountVnd: -60000 }));
+  });
+  it.each([[501, 500], [1001, 1000]])('rejects %i bps per visit above a %i bps cap without writing', async (perVisit, cap) => {
+    await setPrice(120000);
+    await expect(combo(perVisit, cap)).rejects.toMatchObject({ status: 422 });
+    expect(await policies.countDocuments({ serviceId })).toBe(1);
+  });
   it('PRICE-MGMT-03-UTCID05 rejects stale version with version conflict', async () => {
     await setPrice(120000);
     await expect(combo(100, 1000, 9)).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });

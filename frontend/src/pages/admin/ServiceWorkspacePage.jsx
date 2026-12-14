@@ -218,7 +218,6 @@ function VersionEditor({ service, mode, request, onSaved }) {
   const validComboInputs = Number.isSafeInteger(comboPerVisitBps) && comboPerVisitBps >= 0 && comboPerVisitBps <= 1000
     && Number.isSafeInteger(comboMaxBps) && comboMaxBps >= 0 && comboMaxBps <= 1000;
   const comboExceedsMax = mode === 'combo' && validComboInputs && comboPerVisitBps > comboMaxBps;
-  const comboReachesCapInOneVisit = mode === 'combo' && validComboInputs && comboPerVisitBps > 0 && comboPerVisitBps >= comboMaxBps;
   const comboPreview = [1, 2, 5, 10].map(visits => ({
     visits,
     pct: validComboInputs ? (Math.min(visits * comboPerVisitBps, comboMaxBps) / 100).toLocaleString('vi-VN') + '%' : '—'
@@ -233,9 +232,6 @@ function VersionEditor({ service, mode, request, onSaved }) {
     if (mode === 'combo') {
       if (!validComboInputs) bannerError = 'Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.';
       else if (comboExceedsMax) bannerError = 'Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.';
-      else if (comboReachesCapInOneVisit) {
-        bannerError = 'Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa để ưu đãi tăng dần theo số buổi (nhập 0 và 0 để tắt ưu đãi).';
-      }
     } else {
       const trimmedAmount = amount.trim();
       if (!trimmedAmount) {
@@ -290,11 +286,9 @@ function VersionEditor({ service, mode, request, onSaved }) {
             </dl>
             <p className="pwc-combo-preview__note">Công thức: min(số buổi × giảm mỗi lượt, giảm tối đa) trên tiền dịch vụ trước phụ phí (áp dụng từ buổi đầu tiên). Booking đã tạo giữ giá và ưu đãi đã xác nhận.</p>
           </div>
-          {(comboExceedsMax || comboReachesCapInOneVisit) && (
-            <Notice state="warning" title="Mức giảm mỗi lượt cần nhỏ hơn trần tối đa">
-              {comboExceedsMax
-                ? 'Mức giảm mỗi lượt đang vượt quá mức giảm tối đa.'
-                : 'Nếu giữ mức này, khách đặt 1 buổi đã đạt mức giảm tối đa. Hãy đặt giảm mỗi lượt nhỏ hơn trần tối đa (hoặc nhập 0 và 0 để tắt).'}
+          {comboExceedsMax && (
+            <Notice state="warning" title="Kiểm tra mức giảm mỗi lượt">
+              Mức giảm mỗi lượt đang vượt quá mức giảm tối đa.
             </Notice>
           )}</>
           : <><Input label="Giá (VND)" required inputMode="numeric" pattern="[1-9][0-9]*" value={amount}
