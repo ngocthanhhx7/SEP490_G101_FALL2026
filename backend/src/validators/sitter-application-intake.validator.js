@@ -49,6 +49,14 @@ function text(value, { min = 1, max, singleLine = false }) {
   return null;
 }
 
+export function parseApplicationResidence(value = '') {
+  if (typeof value !== 'string') return null;
+  const residence = value.normalize('NFC').trim();
+  if (!residence) return '';
+  if (residence.length > 500 || CONTROL.test(value) || /[\r\n\t]/.test(value)) return null;
+  return residence;
+}
+
 function list(value, max) {
   if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return 'MSG01';
   if (!Array.isArray(value) || value.length > max) return 'invalid';
@@ -104,10 +112,9 @@ export function validateSitterApplicationFields(body, { now, dualContact }) {
   if (isBlank(body.gender)) errors.gender = M.MSG01;
   else if (typeof body.gender !== 'string' || !GENDERS.includes(body.gender.normalize('NFC').trim().toLowerCase())) errors.gender = M.gender;
 
-  for (const [field, max] of [['residence', 500], ['identityIssuedBy', 500]]) {
-    const result = text(body[field], { max, singleLine: true });
-    if (result) errors[field] = result === 'MSG01' ? M.MSG01 : M[field];
-  }
+  if (parseApplicationResidence(body.residence) === null) errors.residence = M.residence;
+  const issuer = text(body.identityIssuedBy, { max: 500, singleLine: true });
+  if (issuer) errors.identityIssuedBy = issuer === 'MSG01' ? M.MSG01 : M.identityIssuedBy;
 
   if (isBlank(body.identityNumber)) errors.identityNumber = M.MSG01;
   else if (typeof body.identityNumber !== 'string'

@@ -203,7 +203,7 @@ describe('P16 public sitter application submission', () => {
     await submit(app(), { ...applicationBody(), accountRole: 'ADMIN' }, 'submit-key-0003').expect(422);
     await submit(app(), applicationBody({ gender: 'Không rõ' }), 'submit-key-0004').expect(422)
       .expect(res => expect(res.body.error.fieldErrors.gender).toBeTruthy());
-    await submit(app(), applicationBody({ residence: '' }), 'submit-key-0005').expect(422)
+    await submit(app(), applicationBody({ residence: 'Hà\nNội' }), 'submit-key-0005').expect(422)
       .expect(res => expect(res.body.error.fieldErrors.residence).toBeTruthy());
     await submit(app(), applicationBody({ identityIssuedOn: '2030-01-01' }), 'submit-key-0006').expect(422)
       .expect(res => expect(res.body.error.fieldErrors.identityIssuedOn).toBeTruthy());

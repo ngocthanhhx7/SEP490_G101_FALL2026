@@ -409,6 +409,26 @@ test('owner intake exposes rejection and server cooldown boundary, excludes inte
     applicationCode: resubmitted.body.data.applicationCode });
 });
 
+test('an applicant can save a pending application with a blank or omitted residence', async () => {
+  const owner = await register();
+  const body = application(owner, await upload(owner));
+  body.residence = '';
+  const created = await submit(owner, body).expect(201);
+  const update = { ...body, applicationId: created.body.data.id, expectedVersion: 0, employmentType: 'PART_TIME' };
+  delete update.contactChannel;
+  delete update.contactValue;
+  delete update.policyVersions;
+  const save = input => owner.agent.post('/api/v1/applications/me/updates')
+    .set({ ...base, 'X-CSRF-Token': owner.csrf, 'Idempotency-Key': 'edit-residence-' + input.expectedVersion }).send(input);
+  await save({ ...update, residence: 'Hà\nNội' }).expect(422);
+  await save(update).expect(200);
+  await save({ ...update, expectedVersion: 1, residence: 'Hà Nội' }).expect(200);
+  delete update.residence;
+  await save({ ...update, expectedVersion: 2 }).expect(200);
+  const mine = await owner.agent.get('/api/v1/applications/me').expect(200);
+  expect(mine.body.data.application).toMatchObject({ state: 'PENDING', version: 3, residence: '' });
+});
+
 test('signed-in applicants read directly, edit pending information once and cannot cross ownership or race a reviewer',async()=>{
   const owner=await register('owner-self@example.test'),other=await register('other-self@example.test');
   const doc=await upload(owner),body=application(owner,doc);body.employmentType='PART_TIME';

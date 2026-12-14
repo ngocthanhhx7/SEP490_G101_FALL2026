@@ -29,7 +29,7 @@ function validImage(name = 'photo.jpg', type = 'image/jpeg', size = 1024) {
   return file;
 }
 
-async function fillRequiredFields() {
+async function fillRequiredFields(residence = 'Cầu Giấy, Hà Nội') {
   await screen.findByText('Chăm sóc tại nhà');
   fireEvent.change(screen.getByLabelText(/Họ và tên đệm/), { target: { value: 'Nguyễn' } });
   fireEvent.change(screen.getByLabelText(/^Tên/), { target: { value: 'An' } });
@@ -37,7 +37,7 @@ async function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText(/Số điện thoại/), { target: { value: '0912345678' } });
   fireEvent.change(screen.getByLabelText(/Ngày sinh/), { target: { value: '1998-05-10' } });
   fireEvent.change(screen.getByLabelText(/Giới tính theo giấy tờ/), { target: { value: 'Nam' } });
-  fireEvent.change(screen.getByLabelText(/Nơi cư trú/), { target: { value: 'Cầu Giấy, Hà Nội' } });
+  fireEvent.change(screen.getByLabelText(/Nơi cư trú/), { target: { value: residence } });
   fireEvent.change(screen.getByLabelText(/Số CCCD/), { target: { value: '012345678901' } });
   fireEvent.change(screen.getByLabelText(/Ngày cấp giấy tờ/), { target: { value: '2020-05-10' } });
   fireEvent.change(screen.getByLabelText(/Nơi cấp giấy tờ/), { target: { value: 'Cơ quan kiểm thử' } });
@@ -72,6 +72,20 @@ function makeApi(submitImpl) {
 beforeAll(() => {
   globalThis.URL.createObjectURL = jest.fn(() => 'blob:synthetic-preview');
   globalThis.URL.revokeObjectURL = jest.fn();
+});
+
+test('submits without a residence and keeps the issuer required', async () => {
+  const api = makeApi(async () => ({ id: 'app-1', state: 'PENDING', applicationCode: 'a'.repeat(24) }));
+  render(<MemoryRouter><SitterApplicationPage api={api} /></MemoryRouter>);
+  const address = screen.getByLabelText(/Nơi cư trú/);
+  expect(address).not.toBeRequired();
+  expect(address.closest('label')).not.toHaveTextContent('*');
+  expect(screen.getByLabelText(/Nơi cấp giấy tờ/)).toBeRequired();
+  await fillRequiredFields('');
+  fireEvent.click(screen.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/ }));
+  expect(document.getElementById('sitter-error-residence')).toBeNull();
+  expect(await screen.findByText('Đã tiếp nhận hồ sơ')).toBeVisible();
+  expect(api.submit.mock.calls[0][0].residence).toBe('');
 });
 
 test('requires document particulars before uploading or submitting an application', async () => {
