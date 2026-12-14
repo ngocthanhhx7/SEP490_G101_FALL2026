@@ -383,6 +383,10 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       exact(body, [...(isPet ? petKeys : addressKeys), 'expectedVersion'], ['expectedVersion']);
       number(body.expectedVersion, 0, Number.MAX_SAFE_INTEGER, true);
       return command(ownerId, `UPDATE_${kind}:${resourceId}`, key, body, async session => {
+        const existing = await Model.findById(resourceId, { ownerId: 1 }).session(session).lean();
+        if (existing && String(existing.ownerId) !== String(ownerId)) {
+          fail('FORBIDDEN', 'You do not have permission to open this page.', 403);
+        }
         const values = isPet ? await petValues(body) : await addressValues(body, true);
         const update = { $set: values, $inc: { version: 1 } };
         if (isPet && body.ageMonths === undefined) update.$unset = { ageMonths: 1 };

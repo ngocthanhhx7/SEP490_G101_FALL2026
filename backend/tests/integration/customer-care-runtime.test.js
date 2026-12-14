@@ -15,7 +15,7 @@ import { financeSourceIndexes } from '../../src/services/settlements/source-prov
 import { schedulingSourceIndexes } from '../../src/services/employee-scheduling/scheduling-storage.service.js';
 import { groomingModels } from '../../src/models/grooming-appointment.model.js';
 
-let replica, connection, app, owner, other, staff, config, petId, addressId;
+let replica, connection, app, owner, other, staff, admin, config, petId, addressId;
 const base = { Host: '127.0.0.1', Origin: 'http://127.0.0.1' };
 const env = { NODE_ENV: 'test', AUTH_ENABLED: 'true', SESSION_TOKEN_SECRET: 'a'.repeat(48), SESSION_CSRF_SECRET: 'b'.repeat(48),
   OTP_HMAC_SECRET: 'c'.repeat(48), CONTACT_LOOKUP_SECRET: 'd'.repeat(48), CONTACT_ENCRYPTION_KEY: 'e'.repeat(32),
@@ -73,7 +73,7 @@ beforeAll(async () => {
     const user = await userModel(connection).create({ displayName: 'Synthetic fixture', roles: [role], state: 'ACTIVE' });
     return connection.transaction(session => sessions.issueInTransaction(user, session));
   };
-  owner = await create('CUSTOMER'); other = await create('CUSTOMER'); staff = await create('STAFF');
+  owner = await create('CUSTOMER'); other = await create('CUSTOMER'); staff = await create('STAFF'); admin = await create('ADMIN');
   await connection.models.PetBreed.create({ code: 'test-dog', name: 'Synthetic dog breed', species: 'DOG', active: true, source: 'Synthetic test fixture' });
 }, 180000);
 afterAll(async () => { await connection?.close(); await replica?.stop(); });
@@ -99,7 +99,12 @@ test('real session/CSRF runtime creates one shared pet across concurrent retries
   expect((await request(app).get('/api/v1/pet-care/pets').set(headers(other)).expect(200)).body.data).toEqual([]);
   await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-create-01')).send({ ...pet, name: 'Changed' }).expect(409);
   await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-invalid-01')).send({ ...pet, careProfile: { allergies: { status: 'UNKNOWN', value: 'Not safe' } } }).expect(422);
-  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(other, 'synthetic-pet-other-01')).send({ ...pet, expectedVersion: 0 }).expect(409);
+  const otherPetEdit = await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(other, 'synthetic-pet-other-01')).send({ ...pet, expectedVersion: 0 }).expect(403);
+  expect(otherPetEdit.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
+  expect(JSON.stringify(otherPetEdit.body)).not.toContain(pet.name);
+  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(other, 'synthetic-pet-other-stale')).send({ ...pet, expectedVersion: 99 }).expect(403);
+  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(staff, 'synthetic-pet-staff-01')).send({ ...pet, expectedVersion: 0 }).expect(403);
+  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(admin, 'synthetic-pet-admin-01')).send({ ...pet, expectedVersion: 0 }).expect(403);
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-update-01')).send({ ...pet, name: 'Updated fixture', expectedVersion: 0 }).expect(200);
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-stale-01')).send({ ...pet, expectedVersion: 0 }).expect(409);
   const withoutAge = { ...pet, expectedVersion: 1 };
@@ -120,7 +125,15 @@ test('confirmed map address is shared with care setup, owner notes remain scoped
   expect(JSON.stringify(safeList.body)).not.toContain(address.privateAccessNotes);
   expect(JSON.stringify(safeList.body)).not.toContain('coordinates');
   const update = { ...address, location: 'Updated synthetic street', expectedVersion: 0 };
+  const otherAddrEdit = await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(other, 'synthetic-address-other-01')).send(update).expect(403);
+  expect(otherAddrEdit.body.error).toMatchObject({ code: 'FORBIDDEN', message: 'You do not have permission to open this page.' });
+  expect(JSON.stringify(otherAddrEdit.body)).not.toContain(address.location);
+  expect(JSON.stringify(otherAddrEdit.body)).not.toContain(address.privateAccessNotes);
+  await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(other, 'synthetic-address-other-stale')).send({ ...update, expectedVersion: 99 }).expect(403);
+  await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(staff, 'synthetic-address-staff-01')).send(update).expect(403);
+  await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(admin, 'synthetic-address-admin-01')).send(update).expect(403);
   await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(owner, 'synthetic-address-update')).send(update).expect(200);
+  await request(app).patch(`/api/v1/pet-care/addresses/${addressId}`).set(headers(owner, 'synthetic-address-stale')).send(update).expect(409);
   const url = `/api/v1/pet-care/addresses/${addressId}/archives`;
   const visit = { customerId: new mongoose.Types.ObjectId(owner.user.id), addressId: new mongoose.Types.ObjectId(addressId),
     petIds: [new mongoose.Types.ObjectId(petId)], state: 'SCHEDULED' };
