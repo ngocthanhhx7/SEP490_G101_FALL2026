@@ -42,6 +42,9 @@ function isChecklistSaved(checklist, required) {
 }
 
 function hasRequiredChecklistEvidence(visit, checklist = visit.checklist) {
+  // Older snapshots stored only required IDs. An empty photo list cannot require evidence for undefined tasks.
+  const items = visit.snapshots?.checklistItems;
+  if (items === undefined || items === null || (Array.isArray(items) && items.length === 0)) return true;
   return Boolean(visit.snapshots?.workflow) || !Array.isArray(visit.checklistPhotoIds) || visit.checklistPhotoIds.length > 0
     || (visit.evidenceRefs ?? []).some(row => row.kind === 'CHECKLIST')
     || (checklist ?? []).some(row => row.photoSkipReason?.trim() || row.reason?.trim());
