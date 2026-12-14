@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, CheckCircle2, ClipboardCheck, LogIn, LogOut, Scissors, Flag } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
+import { useVisitPhotoPick } from '../../hooks/useVisitPhotoPick.js';
 import { Button, Notice, Toast } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { VisitTravel } from '../../components/common/VisitTravel.jsx';
@@ -48,6 +49,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const lastRowRef = useRef(null);
   const upload = useRef(null);
   const input = useRef(null);
+  const checkInWithPhoto = useRef(null);
   const noteInput = useRef(null);
   const prevReloadRef = useRef(reloadSignal);
   const prevStateRef = useRef(null);
@@ -59,6 +61,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const [file, setFile] = useState(null);
   const [items, setItems] = useState({});
   const [fileError, setFileError] = useState('');
+  const { preparing: preparingPhoto, pick: pickPhoto, cancel: cancelPhotoPick } = useVisitPhotoPick();
   const [customerNote, setCustomerNote] = useState(null);
   const [noteError, setNoteError] = useState('');
   const [noteTouched, setNoteTouched] = useState(false);
@@ -79,6 +82,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     prevExecDoneRef.current = false;
     careAckBaseDataRef.current = null;
     workflowUploadedRef.current = {};
+    cancelPhotoPick();
     setFile(null);
     setItems({});
     setCustomerNote(null);
@@ -94,7 +98,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     return () => {
       active.current = null;
     };
-  }, [visitId]);
+  }, [visitId, cancelPhotoPick]);
 
   const load = useCallback(({ signal }) => api.execution(visitId, { signal }), [api, visitId]);
   const resource = useApiResource(load);
@@ -298,7 +302,37 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     prevExecDoneRef.current = executionAllHandled;
   }, [row, stage, hasExecutionTasks, executionPhaseDone, executionAllHandled]);
 
+  function choosePhoto(event) {
+    const selected = event.target.files?.[0] ?? null;
+    upload.current = null;
+    setFile(null);
+    setFileError('');
+    pickPhoto(selected, setFile, () => setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.'));
+  }
+
+  // UC-42: Check in asks for the photo, and the photo taken saves the check-in.
+  function startCheckIn() {
+    clearFile();
+    input.current?.click();
+  }
+
+  function chooseCheckInPhoto(event) {
+    const selected = event.target.files?.[0] ?? null;
+    upload.current = null;
+    setFile(null);
+    setFileError('');
+    pickPhoto(
+      selected,
+      (photo) => {
+        setFile(photo);
+        if (photo) checkInWithPhoto.current?.(photo);
+      },
+      () => setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.')
+    );
+  }
+
   function clearFile() {
+    cancelPhotoPick();
     setFile(null);
     setFileError('');
     upload.current = null;
@@ -400,8 +434,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   const locked = command.busy || command.pending || workflowCommand.busy || workflowCommand.pending;
   const workflowLocked = command.busy || command.pending;
 
-  function evidence(action) {
-    if (!file || fileError || locked || early || expired) return;
+  function evidence(action, photo = file) {
+    if (!photo || (photo === file && fileError) || locked || early || expired) return;
     if (action === 'check-outs') {
       const currentNote = customerNote ?? row.customerNote ?? '';
       if (!currentNote.trim()) {
@@ -412,11 +446,11 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     }
     setNoteError('');
     setToastMessage('');
-    const selectedFile = file;
+    const selectedFile = photo;
     const expectedVersion = row.version;
     const uploadKey = globalThis.crypto.randomUUID();
     const noteToSend = action === 'check-outs' && customerNote !== null ? customerNote : undefined;
-    let mediaId = upload.current?.file === file ? upload.current.mediaId : null;
+    let mediaId = upload.current?.file === photo ? upload.current.mediaId : null;
     command.execute(async (key) => {
       if (!mediaId) {
         const uploaded = await api.uploadEvidence(selectedFile, uploadKey, visitId);
@@ -518,14 +552,13 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         action: () => firstCheckIn && setSelectedTaskKey(firstCheckIn.taskKey)
       });
     }
-    if (!file) {
-      checkInMissing.push({
-        key: 'checkin-photo',
-        label: 'Chọn ảnh check-in tại ca chăm sóc',
-        action: () => input.current?.focus()
-      });
-    }
   }
+  const checkInAllowed =
+    !locked && !checkInBlockedByInstructions && workflowReady && !early && !expired && Boolean(api.uploadEvidence);
+  // The camera returns after a later render, so it submits through the newest one.
+  checkInWithPhoto.current = (photo) => {
+    if (row.state === 'ASSIGNED' && checkInAllowed) evidence('check-ins', photo);
+  };
 
   const noteField = (
     <div className="visit-execution__note-field">
@@ -769,77 +802,26 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                 {checkInBlockedByInstructions && (
                   <p role="alert">Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.</p>
                 )}
-                <div className="sitter-file-picker">
-                  <label className="sitter-file-picker__label" htmlFor="visit-check-in-photo">
-                    <Camera size={18} aria-hidden="true" />
-                    <span>Chụp hoặc chọn ảnh</span>
-                  </label>
-                  <div className="sitter-file-picker__control">
-                    <input
-                      id="visit-check-in-photo"
-                      ref={input}
-                      className="sitter-file-picker__input"
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      capture="environment"
-                      aria-label="Chụp hoặc chọn ảnh"
-                      onChange={(event) => {
-                        const selected = event.target.files?.[0] ?? null;
-                        upload.current = null;
-                        if (
-                          selected &&
-                          (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                            selected.size < 1 ||
-                            selected.size > 5 * 1024 * 1024)
-                        ) {
-                          setFile(null);
-                          setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                          return;
-                        }
-                        setFileError('');
-                        setFile(selected);
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={locked}
-                      onClick={() => input.current?.click()}
-                    >
-                      {file ? 'Đổi ảnh' : 'Chọn ảnh'}
-                    </Button>
-                    <span className="sitter-file-picker__filename">
-                      {file ? file.name : 'Chưa chọn ảnh nào'}
-                    </span>
-                  </div>
-                </div>
+                <input
+                  id="visit-check-in-photo"
+                  ref={input}
+                  type="file"
+                  hidden
+                  accept="image/jpeg,image/png"
+                  capture="environment"
+                  aria-label="Chụp hoặc chọn ảnh"
+                  tabIndex={-1}
+                  disabled={!checkInAllowed}
+                  onChange={chooseCheckInPhoto}
+                />
                 <p className="visit-execution__hint">
-                  JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
+                  Bấm Check-in để mở máy ảnh. Chụp xong, ảnh và giờ check-in được gửi ngay; ảnh lớn được tự thu nhỏ.
                 </p>
+                {preparingPhoto && <p role="status">Đang chuẩn bị ảnh…</p>}
                 {fileError && <p role="alert">{fileError}</p>}
-                {file && (
-                  <VisitEvidencePreview
-                    file={file}
-                    label="Ảnh bằng chứng đã chọn"
-                    onRemove={clearFile}
-                    disabled={locked}
-                    onInvalid={setFileError}
-                  />
-                )}
+                {file && <VisitEvidencePreview file={file} label="Ảnh bằng chứng đã chọn" onInvalid={setFileError} />}
                 {!api.uploadEvidence && <p role="alert">Chưa có kết nối tải ảnh bằng chứng.</p>}
-                <Button
-                  disabled={
-                    locked ||
-                    checkInBlockedByInstructions ||
-                    !workflowReady ||
-                    !file ||
-                    !!fileError ||
-                    early ||
-                    expired ||
-                    !api.uploadEvidence
-                  }
-                  onClick={() => evidence('check-ins')}
-                >
+                <Button id="visit-check-in-submit" disabled={!checkInAllowed || preparingPhoto} onClick={startCheckIn}>
                   <LogIn size={18} aria-hidden="true" />
                   Check-in bắt đầu ca
                 </Button>
@@ -1094,22 +1076,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                         accept="image/jpeg,image/png"
                         capture="environment"
                         aria-label="Chụp hoặc chọn ảnh"
-                        onChange={(event) => {
-                          const selected = event.target.files?.[0] ?? null;
-                          upload.current = null;
-                          if (
-                            selected &&
-                            (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                              selected.size < 1 ||
-                              selected.size > 5 * 1024 * 1024)
-                          ) {
-                            setFile(null);
-                            setFileError('Chọn ảnh JPG hoặc PNG, tối đa 5 MB.');
-                            return;
-                          }
-                          setFileError('');
-                          setFile(selected);
-                        }}
+                        onChange={choosePhoto}
                       />
                       <Button
                         type="button"
@@ -1120,12 +1087,12 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                         {file ? 'Đổi ảnh' : 'Chọn ảnh'}
                       </Button>
                       <span className="sitter-file-picker__filename">
-                        {file ? file.name : 'Chưa chọn ảnh nào'}
+                        {preparingPhoto ? 'Đang chuẩn bị ảnh…' : file ? file.name : 'Chưa chọn ảnh nào'}
                       </span>
                     </div>
                   </div>
                   <p className="visit-execution__hint">
-                    JPG/PNG, tối đa 5 MB và 4 megapixel. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
+                    Ảnh JPG hoặc PNG; ảnh lớn được tự thu nhỏ trước khi gửi. Ảnh chỉ được gửi khi bạn xác nhận thao tác.
                   </p>
                   {fileError && <p role="alert">{fileError}</p>}
                   {file && (
