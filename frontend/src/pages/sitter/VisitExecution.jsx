@@ -442,6 +442,8 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   }
 
   const required = row.checklistItemIds;
+  const missingChecklist = !Array.isArray(required);
+  const checklistHelp = 'Thiếu checklist của buổi. Hãy liên hệ nhân viên điều phối để kiểm tra trước khi check-out.';
   const allChecklistItems = row.checklistItems?.length
     ? row.checklistItems
     : Array.isArray(required)
@@ -592,7 +594,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
   }
 
   const extraChecklistCount =
-    row.state === 'IN_PROGRESS' && allChecklistItems.length > 0 && !checklistSaved ? allChecklistItems.length : 0;
+    row.state === 'IN_PROGRESS' && !missingChecklist && !checklistSaved ? allChecklistItems.length : 0;
 
   const sharedWorkflowProps = {
     row,
@@ -701,7 +703,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         />
       )}
 
-      {row.workflow?.mode === 'LEGACY' && <p>Buổi này dùng danh sách việc đã lưu.</p>}
+      {row.workflow?.mode === 'LEGACY' && !missingChecklist && <p>Buổi này dùng danh sách việc đã lưu.</p>}
 
       {currentStage === 'CHECK_IN' && (
         <div
@@ -896,11 +898,14 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                   readOnly={isTerminal}
                   locked={workflowLocked || early || expired || isTerminal}
                 />
-              ) : (
+              ) : !(row.state === 'IN_PROGRESS' && missingChecklist) && (
                 <p className="visit-execution__notice">
-                  Checklist của buổi nằm ở mục Check-out: đánh dấu từng việc, lưu checklist rồi check-out.
+                  {extraChecklistCount > 0
+                    ? 'Checklist của buổi nằm ở mục Check-out: đánh dấu từng việc, lưu checklist rồi check-out.'
+                    : checklistSaved ? 'Đã lưu nội dung chăm sóc.' : 'Không có bước chăm sóc bổ sung.'}
                 </p>
               )}
+              {row.state === 'IN_PROGRESS' && missingChecklist && <p role="alert">{checklistHelp}</p>}
 
               {extraChecklistCount > 0 && (
                 <div className="visit-execution__extra-banner" role="status">
@@ -968,14 +973,14 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                 />
               )}
 
-              {row.state === 'IN_PROGRESS' && (!versioned || allChecklistItems.length > 0) && (
+              {row.state === 'IN_PROGRESS' && (missingChecklist || !versioned || allChecklistItems.length > 0) && (
                 <fieldset disabled={locked || checklistSaved} className="visit-execution__card">
                   <legend>
                     {versioned ? 'Việc khách dặn thêm (ngoài quy trình dịch vụ)' : 'Nội dung chăm sóc'}
                   </legend>
                   {checklistSaved && <p role="status">Đã lưu nội dung chăm sóc</p>}
-                  {!Array.isArray(required) ? (
-                    <p role="alert">Thiếu checklist của buổi. Cần điều phối kiểm tra trước khi check-out.</p>
+                  {missingChecklist ? (
+                    <p role="alert">{checklistHelp}</p>
                   ) : (
                     allChecklistItems.map((entry) => {
                       const id = entry.itemId;
@@ -1014,7 +1019,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                       );
                     })
                   )}
-                  {!checklistSaved && (
+                  {!missingChecklist && !checklistSaved && (
                     <Button
                       disabled={!complete || !chosenChecklist.length || locked}
                       onClick={() => {
@@ -1074,7 +1079,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
                       Chưa thể check-out: hãy hoàn thành các bước còn lại trong danh sách quy trình dịch vụ.
                     </p>
                   )}
-                  {!checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
+                  {!missingChecklist && !checkoutChecklistReady && <p role="status">Chưa thể check-out: cần lưu việc khách dặn thêm.</p>}
                   <div className="sitter-file-picker">
                     <label className="sitter-file-picker__label" htmlFor="visit-check-out-photo">
                       <Camera size={18} aria-hidden="true" />

@@ -256,3 +256,14 @@
 .pwc-mobile-account__group .pwc-mobile-account__links a > svg { color: #663c8d; }
 .pwc-mobile-account__group .pwc-mobile-account__links a span { min-width: 0; font-weight: 700; }
 .pwc-mobile-account__group small { display: block; font-weight: 400; color: var(--pwc-compact-muted); }
+
+.pwc-phone-app[data-route='N05'] #day-off-title,
+.pwc-phone-app[data-route='R01'] #customer-reviews-title,
+.pwc-phone-app[data-route="R02"] #complaint-details-title,
+.pwc-phone-app[data-route="R03"] #sitter-reviews-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

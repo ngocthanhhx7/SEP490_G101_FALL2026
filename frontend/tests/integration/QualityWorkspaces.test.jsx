@@ -40,6 +40,10 @@ test('CustomerReviewsPage switches between pending, submitted, and expired tabs 
   fireEvent.click(screen.getByRole('tab', { name: /Đã đánh giá/ }));
   expect(await screen.findByText('Sữa tắm')).toBeVisible();
   expect(screen.getByText('Rất sạch')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Pet Sitter' }));
+  expect(screen.getByText(/Không có mục nào khớp bộ lọc/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tất cả' }));
+  expect(screen.getByText('Rất sạch')).toBeVisible();
 
   fireEvent.click(screen.getByRole('tab', { name: /Hết hạn/ }));
   expect(await screen.findByText('Đồ chơi mèo')).toBeVisible();
@@ -57,6 +61,25 @@ test('BookingSitterRatings keeps submitted review history visible even after the
   expect(screen.getByRole('heading', { name: 'Đánh giá đã gửi' })).toBeVisible();
   expect(screen.getByText('Lê Hoàng Sitter A')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Xem trong Đánh giá của tôi' })).toHaveAttribute('href', '/account/reviews');
+});
+
+test('SitterReviewsPage distinguishes missing check-in data from a zero rate', async () => {
+  const api = { listSitterReviews: async () => ({ data: { items: [], total: 0 } }) };
+  render(<SitterReviewsPage api={api} />);
+  expect(await screen.findByText('Chưa có dữ liệu thời gian check-in')).toBeVisible();
+  expect(screen.getByText('Chưa có điểm')).toBeVisible();
+  expect(screen.getByText('Chưa có dữ liệu')).toBeVisible();
+});
+
+test('sitter reviews omit internal IDs and empty metadata for incomplete records', async () => {
+  const api = { listSitterReviews: async () => ({ data: {
+    items: [{ id: 'r1', visitId: 'internal-visit-id', rating: 3 }], total: 1
+  } }) };
+  render(<SitterReviewsPage api={api} />);
+  expect(await screen.findByText('Buổi chăm sóc')).toBeVisible();
+  expect(screen.getByText('Khách hàng')).toBeVisible();
+  expect(screen.getByText('Khách hàng không để lại nhận xét.')).toBeVisible();
+  expect(screen.queryByText(/internal-visit-id|Gửi lúc/)).not.toBeInTheDocument();
 });
 
 test('SitterReviewsPage renders received reviews without customer PII and shows history sufficiency', async () => {

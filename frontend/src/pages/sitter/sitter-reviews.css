@@ -52,3 +52,14 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+.pwc-phone-app .pwc-sr-page .pwc-q-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: visible;
+}
+.pwc-phone-app .pwc-sr-page .pwc-q-tab {
+  padding-inline: .25rem;
+  white-space: normal;
+}
+.pwc-phone-app .pwc-sr-page .pwc-q-header button { min-height: 44px; }
