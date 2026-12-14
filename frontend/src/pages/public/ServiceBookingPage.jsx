@@ -283,11 +283,25 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
   const activeLocation = visitLocation(activeVisit);
   const pickupFee = pickups.reduce((sum, item, index) => sum + (visitLocation(index) === 'FACILITY' ? pickupPrice(item) : 0), 0);
   const pickupsValid = pickups.every((item, index) => visitLocation(index) !== 'FACILITY' || pickupReady(item));
+  const selectedAddress = useMemo(
+    () => addresses.find(address => (address.id || address._id) === addressId),
+    [addresses, addressId]
+  );
+  const defaultHomeAccessNote = (activeLocation || location) === 'FACILITY'
+    ? ''
+    : (typeof selectedAddress?.privateAccessNotes === 'string' ? selectedAddress.privateAccessNotes : '');
   const currentCareDraft = useMemo(() => {
     if (!selectedPet) return { pets: [], tasks: [], homeAccessNote: '' };
     const id = selectedPet.id || selectedPet._id;
     const saved = careDraftByPet[id];
-    if (saved) return saved;
+    if (saved) {
+      const keepManualAccessNote = saved.homeAccessNoteEdited === true && saved.homeAccessNoteAddressId === addressId;
+      return {
+        pets: saved.pets,
+        tasks: saved.tasks,
+        homeAccessNote: keepManualAccessNote ? saved.homeAccessNote : defaultHomeAccessNote
+      };
+    }
     const cp = selectedPet.careProfile ?? {};
     return {
       pets: [{
@@ -299,9 +313,9 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
         careRequirements: cp.careRequirements?.status === 'KNOWN' ? cp.careRequirements.value : ''
       }],
       tasks: [],
-      homeAccessNote: ''
+      homeAccessNote: defaultHomeAccessNote
     };
-  }, [selectedPet, careDraftByPet]);
+  }, [selectedPet, careDraftByPet, addressId, defaultHomeAccessNote]);
   const careSignature = useMemo(() => {
     if (!profile) return null;
     if (singlePetLayout && selectedPet) {
@@ -967,7 +981,6 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
   if (setup.status === 'loading') return <p role="status">Đang tải thông tin đặt lịch…</p>;
   if (setup.status !== 'success') return <div role="alert"><p>Chưa tải được thông tin đặt lịch.</p><button onClick={setup.retry}><RefreshCw size={16} />Tải lại</button></div>;
   const needsAddress = activeLocation !== 'FACILITY';
-  const selectedAddress = addresses.find(address => (address.id || address._id) === addressId);
   const previousSitters = available?.sitters ?? [];
   const groomingDebt = debtReported || Boolean(setup.data.options.groomingPaymentOutstanding);
   const outOfArea = addresses.filter(address => address.served === false && address.pointConfirmedAt);
@@ -1214,7 +1227,23 @@ export function BookingFlow({ service, api, onBooked, onStepChange, requireRespo
               onChange={nextDraft => {
                 const targetPetId = selectedPet.id || selectedPet._id;
                 invalidate();
-                setCareDraftByPet(prev => ({ ...prev, [targetPetId]: nextDraft }));
+                setCareDraftByPet(prev => {
+                  const existing = prev[targetPetId];
+                  const accessNoteChanged = nextDraft.homeAccessNote !== currentCareDraft.homeAccessNote;
+                  const homeAccessNoteEdited = accessNoteChanged
+                    ? true
+                    : (existing?.homeAccessNoteEdited === true && existing?.homeAccessNoteAddressId === addressId);
+                  return {
+                    ...prev,
+                    [targetPetId]: {
+                      pets: nextDraft.pets,
+                      tasks: nextDraft.tasks,
+                      homeAccessNote: nextDraft.homeAccessNote,
+                      homeAccessNoteEdited,
+                      homeAccessNoteAddressId: homeAccessNoteEdited ? addressId : ''
+                    }
+                  };
+                });
                 setCareRequirements(nextDraft.pets?.[0]?.careRequirements ?? '');
               }}
             />
