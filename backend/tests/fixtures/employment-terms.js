@@ -6,6 +6,7 @@ export const employmentTerms = (overrides = {}) => ({
   workplaceReference: 'Synthetic region I source', signingPlace: 'Synthetic Hanoi', plannedSigningOn: '2026-10-14', effectiveOn: '2026-10-15', payMethod: 'Bank transfer',
   paySchedule: 'Ngày 05 tháng kế tiếp', salaryReview: 'Annual agreement', restRules: 'Self-register after signing; statutory breaks and weekly rest',
   protection: 'Employer-supplied protective equipment', insurance: 'Statutory insurance according to verified eligibility', training: 'Before assignment and periodically',
-  monthlyBaseVnd: 10000000, monthlyAllowanceVnd: 0, workplaceRegion: 1, employmentType: 'FULL_TIME', termType: 'INDEFINITE',
+  monthlyBaseVnd: 10000000, monthlyAllowanceVnd: 0, workplaceRegion: 1, employmentType: 'FULL_TIME', termType: 'FIXED',
+  endsOn: (overrides.effectiveOn ?? '2026-10-15').replace(/^\d{4}/, year => String(Number(year) + 1)).replace(/-02-29$/, '-02-28'),
   ...overrides
 });

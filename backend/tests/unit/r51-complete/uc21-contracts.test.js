@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
-import { knownDefect } from './support/known-defect.js';
 import { startMemoryMongo } from './support/memory-mongo.js';
 import { employmentTerms } from '../../fixtures/employment-terms.js';
 import { employeePayrollPolicyResolver as policy } from '../../../src/constants/employee-payroll-policy.js';
@@ -62,14 +61,12 @@ describe('CONTRACT-IN-01 employmentTermsInput', () => {
   it('CONTRACT-IN-01-UTCID04 blank required field returns MSG01', () => {
     expect(() => check({ duties: ' ' })).toThrow(expect.objectContaining({ code: 'CONTRACT_INFORMATION_REQUIRED', message: 'Trường này là bắt buộc.' }));
   });
-  it('CONTRACT-IN-01-UTCID05 rejects non-whole-month term (1 month 5 days)', knownDefect({
-    report3: () => { expect(() => check({ endsOn: '2027-01-25' })).toThrow(expect.objectContaining({ status: 422 })); },
-    current: () => { expect(check({ endsOn: '2027-01-25' })).toMatchObject({ termType: 'FIXED', endsOn: '2027-01-25' }); }
-  }));
-  it('CONTRACT-IN-01-UTCID06 rejects indefinite contract since fixed term must be 1 to 36 months', knownDefect({
-    report3: () => { expect(() => check({ termType: 'INDEFINITE', endsOn: undefined })).toThrow(expect.objectContaining({ status: 422 })); },
-    current: () => { expect(check({ termType: 'INDEFINITE', endsOn: undefined })).toMatchObject({ termType: 'INDEFINITE' }); }
-  }));
+  it('CONTRACT-IN-01-UTCID05 rejects non-whole-month term (1 month 5 days)', () => {
+    expect(() => check({ endsOn: '2027-01-25' })).toThrow(rejected({ endsOn: 'FIXED_TERM_RANGE' }));
+  });
+  it('CONTRACT-IN-01-UTCID06 rejects indefinite contract since fixed term must be 1 to 36 months', () => {
+    expect(() => check({ termType: 'INDEFINITE', endsOn: undefined })).toThrow(rejected({ termType: 'INVALID' }));
+  });
 });
 
 describe('CONTRACT-REN-01 get', () => {

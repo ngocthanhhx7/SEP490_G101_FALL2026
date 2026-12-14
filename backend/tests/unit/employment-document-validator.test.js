@@ -39,6 +39,8 @@ test.each([
  ['same day (0 months)', '2026-11-06'],
  ['before start (negative)', '2026-10-06'],
  ['under 1 month', '2026-11-20'],
+ ['one day past the first month', '2026-12-07'],
+ ['one day short of 36 months', '2029-11-05'],
  ['over 36 months (37 months)', '2029-12-06']
 ])('rejects fixed term %s with Vietnamese range message', (_label, endsOn) => {
  const error = rejected({ termType: 'FIXED', effectiveOn: '2026-11-06', endsOn });
@@ -52,4 +54,21 @@ test.each([
 
 test.each([['1 month', '2026-12-06'], ['36 months', '2029-11-06']])('accepts boundary fixed term %s', (_label, endsOn) => {
  expect(employmentTermsInput(employmentTerms({ termType: 'FIXED', effectiveOn: '2026-11-06', endsOn }), now).endsOn).toBe(endsOn);
+});
+
+test.each([
+ ['2027-01-31', '2027-02-28'],
+ ['2028-01-31', '2028-02-29'],
+ ['2028-02-29', '2031-02-28'],
+ ['2027-01-31', '2027-03-31']
+])('clamps from the original start %s to the target month %s', (effectiveOn, endsOn) => {
+ expect(employmentTermsInput(employmentTerms({ termType: 'FIXED', effectiveOn, endsOn }), now).endsOn).toBe(endsOn);
+});
+
+test.each([undefined, null, '  '])('requires a fixed contract end date for %p', endsOn => {
+ expect(rejected({ termType: 'FIXED', endsOn })).toMatchObject({ status: 422, details: { fields: { endsOn: 'REQUIRED' } } });
+});
+
+test('rejects indefinite terms even when an end date is supplied', () => {
+ expect(rejected({ termType: 'INDEFINITE', endsOn: '2027-10-15' })).toMatchObject({ status: 422, details: { fields: { termType: 'INVALID' } } });
 });
