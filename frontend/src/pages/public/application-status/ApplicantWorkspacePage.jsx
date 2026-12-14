@@ -69,7 +69,7 @@ function ApplicantEditor({application,api,onSaved,onCancel}) {
       </div>
       <label>Ngày sinh<input required name="dateOfBirth" type="date" defaultValue={application.dateOfBirth}/></label>
       <label>Giới tính theo giấy tờ<select required name="gender" defaultValue={application.gender??''}><option value="">Chọn giới tính theo giấy tờ</option>{['Nam','Nữ','Khác'].map(value=><option key={value} value={value}>{value}</option>)}</select></label>
-      <label>Nơi cư trú theo giấy tờ<input required name="residence" maxLength={500} defaultValue={application.residence}/></label>
+      <label>Nơi cư trú theo giấy tờ<input name="residence" maxLength={500} defaultValue={application.residence}/></label>
       <label>Số CCCD hoặc hộ chiếu<input required name="identityNumber" maxLength={20} defaultValue={application.identityNumber}/></label>
       <label>Ngày cấp giấy tờ<input required name="identityIssuedOn" type="date" defaultValue={application.identityIssuedOn}/></label>
       <label>Nơi cấp giấy tờ<input required name="identityIssuedBy" maxLength={500} defaultValue={application.identityIssuedBy}/></label>

@@ -177,8 +177,7 @@ function validate({
   else if (ageOn(dateOfBirth, today) < 18) errors.dateOfBirth = MSG39;
   if (!gender) errors.gender = MSG01;
   else if (!['Nam', 'Nữ', 'Khác'].includes(gender)) errors.gender = 'Chọn giới tính theo giấy tờ.';
-  if (!residence.trim()) errors.residence = MSG01;
-  else if (residence.trim().length > 500 || /[\r\n]/.test(residence.trim())) errors.residence = 'Nơi cư trú tối đa 500 ký tự, trên một dòng.';
+  if (residence.trim().length > 500 || /[\r\n]/.test(residence.trim())) errors.residence = 'Nơi cư trú tối đa 500 ký tự, trên một dòng.';
   if (!identityNumber.trim()) errors.identityNumber = MSG01;
   else if (!/^[A-Z0-9]{8,20}$/.test(identityNumber.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase()))
     errors.identityNumber = 'Số CCCD hoặc hộ chiếu gồm 8 đến 20 chữ hoặc số.';
@@ -569,10 +568,10 @@ export function SitterApplicationPage({
   }
 
   const apiUnavailable = !api?.uploadDocument || uploadsAvailable === false;
-  function field(name, label, options = {}) {
+  function field(name, label, { required = true, ...options } = {}) {
     return <label className="sitter-application__field" htmlFor={`sitter-applicant-${name}`}>
-      <span>{label} <b aria-hidden="true">*</b></span>
-      <input id={`sitter-applicant-${name}`} autoComplete="off" required {...options} value={form[name]}
+      <span>{label} {required && <b aria-hidden="true">*</b>}</span>
+      <input id={`sitter-applicant-${name}`} autoComplete="off" required={required} {...options} value={form[name]}
         aria-invalid={!!errors[name]} aria-describedby={errors[name] ? `sitter-error-${name}` : undefined}
         onChange={event => update(name, event.target.value)} />
       {errors[name] && <small className="sitter-application__error" id={`sitter-error-${name}`}>{errors[name]}</small>}
@@ -613,7 +612,7 @@ export function SitterApplicationPage({
               </select>
               {errors.gender && <small className="sitter-application__error" id="sitter-error-gender">{errors.gender}</small>}
             </label>
-            {field('residence', 'Nơi cư trú theo giấy tờ', { maxLength: 500, placeholder: 'Nhập nơi cư trú trên giấy tờ' })}
+            {field('residence', 'Nơi cư trú theo giấy tờ', { required: false, placeholder: 'Nhập nơi cư trú trên giấy tờ' })}
             {field('identityNumber', 'Số CCCD hoặc hộ chiếu', { maxLength: 24, placeholder: 'Nhập số trên giấy tờ của bạn' })}
             {field('identityIssuedOn', 'Ngày cấp giấy tờ', { type: 'date' })}
             {field('identityIssuedBy', 'Nơi cấp giấy tờ', { maxLength: 500, placeholder: 'Nhập cơ quan cấp trên giấy tờ' })}

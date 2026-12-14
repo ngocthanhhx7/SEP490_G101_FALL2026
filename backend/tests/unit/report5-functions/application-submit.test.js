@@ -147,6 +147,14 @@ test("APPLICATION-01-UTCID03 [N] Nộp hồ sơ có đủ email và số điện
   expect(f.User.create).not.toHaveBeenCalled();
 });
 
+test.each(['', '   ', undefined])('stores an empty residence for %j', async residence => {
+  const f = fixture();
+  const body = { ...input(), email: 'applicant@example.test', phone: '0912345678', residence };
+  if (residence === undefined) delete body.residence;
+  await expect(f.submit({ body, idempotencyKey: KEY })).resolves.toMatchObject({ state: 'PENDING' });
+  expect(JSON.parse(f.state().applicants.at(-1).applicantParticularsCiphertext).residence).toBe('');
+});
+
 // SRS: UC-16; III.5.1.1 Application Form; GBR-25/28; MSG39, tuổi tại ngày nộp.
 test("APPLICATION-01-UTCID04 [B] Chưa đủ 18 tuổi trước sinh nhật một ngày bị chặn", async () => {
   const f = fixture();

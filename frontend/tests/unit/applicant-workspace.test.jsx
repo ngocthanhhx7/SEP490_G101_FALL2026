@@ -15,6 +15,15 @@ test('owned pending application is direct without receipt code or OTP and expose
  await waitFor(()=>expect(api.updateMine).toHaveBeenCalledWith(expect.objectContaining({familyAndMiddleName:'Tên đã',givenName:'Sửa',displayName:'Tên đã Sửa',applicationId:application.id,expectedVersion:0,
   gender:'Nam',residence:'Cầu Giấy, Hà Nội',identityIssuedOn:'2020-04-12',identityIssuedBy:'Cơ quan kiểm thử',documents:application.documents.map(d=>({...d,storageRef:d.documentId}))}),{key:'synthetic-owned-key'}));
 });
+test('saves a pending application with an empty residence', async () => {
+ const api = { getMine: jest.fn().mockResolvedValue({ data: { application: { ...application, residence: '' } } }),
+  createIdempotencyKey: () => 'synthetic-empty-address', updateMine: jest.fn().mockResolvedValue({ data: { id: application.id, version: 1 } }) };
+ wrap(api);
+ fireEvent.click(await screen.findByRole('button', { name: 'Sửa hồ sơ' }));
+ expect(screen.getByLabelText(/Nơi cư trú/)).not.toBeRequired();
+ fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi hồ sơ' }));
+ await waitFor(() => expect(api.updateMine).toHaveBeenCalledWith(expect.objectContaining({ residence: '' }), { key: 'synthetic-empty-address' }));
+});
 test('uncertain update freezes inputs and retries the exact body/key',async()=>{
  const api={getMine:jest.fn().mockResolvedValue({data:{application}}),createIdempotencyKey:()=> 'synthetic-key',updateMine:jest.fn().mockRejectedValueOnce({status:503,code:'PROVIDER_UNAVAILABLE'}).mockResolvedValueOnce({data:{id:application.id,version:1}})};
  wrap(api);fireEvent.click(await screen.findByRole('button',{name:'Sửa hồ sơ'}));fireEvent.click(screen.getByRole('button',{name:'Lưu thay đổi hồ sơ'}));

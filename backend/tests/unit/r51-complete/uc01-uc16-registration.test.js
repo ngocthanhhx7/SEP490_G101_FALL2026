@@ -122,10 +122,9 @@ describe('APP-IN-01 validateSitterApplicationFields', () => {
     expect(check({ workAreas: areas(10) })).toEqual({ phone: '+84912345678' });
     expect(() => check({ workAreas: areas(11) })).toThrow(wrong(['workAreas']));
   });
-  it('APP-IN-01-UTCID05 current residence address is optional', knownDefect({
-    report3: () => { expect(check({ residence: '' })).toEqual({ phone: '+84912345678' }); },
-    current: () => { expect(() => check({ residence: '' })).toThrow(wrong(['residence'])); }
-  }));
+  it('APP-IN-01-UTCID05 current residence address is optional', () => {
+    expect(check({ residence: '' })).toEqual({ phone: '+84912345678' });
+  });
 });
 
 describe('APP-MAIL-02 enqueue', () => {

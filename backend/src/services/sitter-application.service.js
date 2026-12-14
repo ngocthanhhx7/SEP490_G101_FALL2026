@@ -16,7 +16,7 @@ import { fixtureOperatorFilter, hasAnyFixtureAccount, isFixtureKey } from './fix
 import { releaseSuspendedSitterWork } from './employee-scheduling/visit-withdrawal.service.js';
 import { APPLICATION_CHECKS } from '../constants/sitter-application-assessment.js';
 import { normalizeInterviewNote, validateApplicationAssessment } from '../validators/sitter-application-assessment.validator.js';
-import { SITTER_FIELD_MESSAGES, validateSitterApplicationFields } from '../validators/sitter-application-intake.validator.js';
+import { parseApplicationResidence, SITTER_FIELD_MESSAGES, validateSitterApplicationFields } from '../validators/sitter-application-intake.validator.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REAPPLY_DELAY_MS = 30 * DAY_MS;
@@ -125,9 +125,9 @@ function canonicalIdentity(value) {
 function applicantParticulars(body, now, identityNumber) {
   const gender = normalizeContractGender(body.gender);
   if (!gender) invalid('gender is invalid');
-  const residence = safeText(body.residence, { max: 500, field: 'residence' });
+  const residence = parseApplicationResidence(body.residence);
   const identityIssuedBy = safeText(body.identityIssuedBy, { max: 500, field: 'identityIssuedBy' });
-  if (/[\r\n]/.test(residence)) invalid('residence is invalid');
+  if (residence === null) invalid('residence is invalid');
   if (/[\r\n]/.test(identityIssuedBy)) invalid('identityIssuedBy is invalid');
   if (!validDateOnly(body.identityIssuedOn) || body.identityIssuedOn < body.dateOfBirth) invalid('identityIssuedOn is invalid');
   const today = vietnamCalendarDate(now);
@@ -1040,8 +1040,8 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
   }
   async function updateMine({actor,body,idempotencyKey,correlationId}) {
     const {filter}=await ownerContext(actor);
-    const requiredKeys=['applicationId','expectedVersion','dateOfBirth','gender','residence','identityNumber','identityIssuedOn','identityIssuedBy','employmentType','experience','requestedServices','workAreas','documents'];
-    const allowedKeys=new Set([...requiredKeys,'displayName','familyAndMiddleName','givenName']);
+    const requiredKeys=['applicationId','expectedVersion','dateOfBirth','gender','identityNumber','identityIssuedOn','identityIssuedBy','employmentType','experience','requestedServices','workAreas','documents'];
+    const allowedKeys=new Set([...requiredKeys,'residence','displayName','familyAndMiddleName','givenName']);
     const hasFamily=Object.hasOwn(body??{},'familyAndMiddleName'),hasGiven=Object.hasOwn(body??{},'givenName'),hasDisplay=Object.hasOwn(body??{},'displayName');
     const validNameKeys=(hasFamily&&hasGiven)||(!hasFamily&&!hasGiven&&hasDisplay);
     if (!body || Object.keys(body).some(key=>!allowedKeys.has(key)) || requiredKeys.some(key=>!Object.hasOwn(body,key)) || !validNameKeys || !Types.ObjectId.isValid(body.applicationId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion<0) invalid();

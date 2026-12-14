@@ -30,9 +30,22 @@ describe('validateSitterApplicationFields', () => {
       residence: '', identityNumber: '', identityIssuedOn: '', identityIssuedBy: '', experience: '',
       requestedServices: [], workAreas: [] });
     expect(errorsOf(empty)).toEqual({ status: 422, code: 'VALIDATION_FAILED', fieldErrors: Object.fromEntries([
-      'familyAndMiddleName', 'givenName', 'email', 'phone', 'dateOfBirth', 'gender', 'residence', 'identityNumber',
+      'familyAndMiddleName', 'givenName', 'email', 'phone', 'dateOfBirth', 'gender', 'identityNumber',
       'identityIssuedOn', 'identityIssuedBy', 'experience', 'requestedServices', 'workAreas'
     ].map(field => [field, M.MSG01])) });
+  });
+
+  test('accepts an omitted, blank or 500-character residence but still requires the issuer', () => {
+    const input = body();
+    delete input.residence;
+    expect(errorsOf(input)).toBeNull();
+    expect(errorsOf(body({ residence: '   ' }))).toBeNull();
+    expect(errorsOf(body({ residence: 'a'.repeat(500) }))).toBeNull();
+    expect(errorsOf(body({ residence: '', identityIssuedBy: '' })).fieldErrors).toEqual({ identityIssuedBy: M.MSG01 });
+  });
+
+  test.each(['Hà\nNội', 'Hà\u0000Nội', 'Hà\tNội', 42])('rejects invalid residence %j', residence => {
+    expect(errorsOf(body({ residence })).fieldErrors).toEqual({ residence: M.residence });
   });
 
   test('uses the SRS messages for email (MSG02) and phone (MSG03)', () => {
