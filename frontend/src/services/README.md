@@ -98,3 +98,7 @@ from `/dashboards/sale-staff` through the shared API client.
 `service-workflow-api.js` forwards template/task/review commands and verifies acknowledgements. `employee-scheduling-api.js` composes it for the existing Sitter and Staff workspaces. Incident adapters accept caller-held idempotency keys for uncertain report/resolve retry.
 
 `service-location-api` adapts the existing Admin catalog/location endpoints and validates mutation acknowledgements before reporting success.
+
+`visit-photo.js` shrinks a phone camera photo to the visit-photo limits (5 MB,
+4 megapixels) before upload; `hooks/useVisitPhotoPick.js` drops a result that a newer
+choice replaced. The server validation remains authoritative.

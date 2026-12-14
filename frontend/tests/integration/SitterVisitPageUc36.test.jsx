@@ -270,6 +270,25 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
     expect(document.getElementById(describedId)).toHaveTextContent(expectedReason);
   });
 
+  test('the header Check-in button opens the camera with that same tap', async () => {
+    const api = {
+      assignedVisitSummary: jest.fn().mockResolvedValue({
+        data: { visitId: VISIT_ID, state: 'ASSIGNED', location: 'HOME', serviceName: 'Chăm sóc tại nhà', handoverPending: false }
+      }),
+      care: jest.fn().mockResolvedValue(buildCareResponse()),
+      execution: jest.fn().mockResolvedValue({ data: { visitId: VISIT_ID, version: 1, state: 'ASSIGNED', checklistItemIds: [], checklist: [] } }),
+      travel: jest.fn().mockResolvedValue({ data: { available: false } }),
+      uploadEvidence: jest.fn()
+    };
+    renderVisit(api);
+    const camera = await screen.findByLabelText('Chụp hoặc chọn ảnh');
+    const open = jest.spyOn(camera, 'click').mockImplementation(() => {});
+    const headerButton = await screen.findByRole('button', { name: 'Check-in' });
+    await waitFor(() => expect(headerButton).toBeEnabled());
+    fireEvent.click(headerButton);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   test('renders consistent HH:mm · dd/mm/yyyy in AssignedCare and supports retry when care load fails', async () => {
     const api = {
       assignedVisitSummary: jest.fn().mockResolvedValue({

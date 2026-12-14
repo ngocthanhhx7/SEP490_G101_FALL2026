@@ -360,20 +360,16 @@ test('sitter sees unread MSG80 and Check-in disabled until clicking Tôi đã đ
   expect(screen.getAllByText('Khách đã đổi hướng dẫn chăm sóc. Vui lòng đọc và xác nhận trước khi check-in.').length).toBeGreaterThan(0);
   expect(screen.getByText('Pate gà mới')).toBeInTheDocument();
 
-  // Attach a valid photo: Check-in button MUST remain disabled while unread
-  const fileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
-  const photo = new globalThis.File([new Uint8Array([0xff, 0xd8, 0xff])], 'checkin.jpg', { type: 'image/jpeg' });
-  fireEvent.change(fileInput, { target: { files: [photo] } });
+  // While unread, neither Check-in nor the camera behind it can be used
+  expect(screen.getByLabelText(/Chụp hoặc chọn ảnh/i)).toBeDisabled();
   const checkInBtn = screen.getByRole('button', { name: /Check-in bắt đầu ca/i });
   expect(checkInBtn).toBeDisabled();
 
-  // Click "Tôi đã đọc bản mới" -> reloads execution & enables Check-in after photo is attached
+  // Click "Tôi đã đọc bản mới" -> reloads execution & enables Check-in
   fireEvent.click(screen.getByRole('button', { name: 'Tôi đã đọc bản mới' }));
   await waitFor(() => expect(api.acknowledgeCare).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByText('chưa đọc')).not.toBeInTheDocument());
 
-  // Re-attach photo on refreshed VisitExecution and verify Check-in button is now enabled
-  const refreshedFileInput = screen.getByLabelText(/Chụp hoặc chọn ảnh/i);
-  fireEvent.change(refreshedFileInput, { target: { files: [photo] } });
-  expect(screen.getByRole('button', { name: /Check-in bắt đầu ca/i })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: /Check-in bắt đầu ca/i })).toBeEnabled());
+  expect(screen.getByLabelText(/Chụp hoặc chọn ảnh/i)).toBeEnabled();
 });

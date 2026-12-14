@@ -174,8 +174,10 @@ export function SitterVisitPage({ api, visitId }) {
   function openCheckInStep() {
     const step = globalThis.document?.getElementById('visit-check-in-step');
     step?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    const photoInput = globalThis.document?.getElementById('visit-check-in-photo');
-    photoInput?.focus?.();
+    const submit = globalThis.document?.getElementById('visit-check-in-submit');
+    submit?.focus?.();
+    // Same tap: the browser only opens the camera from a user gesture.
+    submit?.click();
   }
 
   const addressBlock =

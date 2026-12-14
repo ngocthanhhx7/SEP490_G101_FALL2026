@@ -17,7 +17,6 @@ test('lost check-in acknowledgement retries the same version and image without u
     executeVisit: jest.fn().mockRejectedValueOnce({ code: 'TIMEOUT' }).mockResolvedValue({ data: { visitId: 'visit', version: 3, state: 'IN_PROGRESS' } }) };
   render(<VisitExecution api={api} visitId="visit" />);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   const retry = await screen.findByRole('button', { name: 'Kiểm tra lại thao tác ca' });
   expect(screen.getByLabelText('Chụp hoặc chọn ảnh')).toBeDisabled();
   fireEvent.click(retry);
@@ -221,7 +220,6 @@ test('leaving the visit during upload prevents a later care command', async () =
     uploadEvidence: jest.fn(() => new Promise(resolve => { finishUpload = resolve; })), executeVisit: jest.fn() };
   const { unmount } = render(<VisitExecution api={api} visitId="visit" />);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['synthetic'], 'care.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   await waitFor(() => expect(api.uploadEvidence).toHaveBeenCalledTimes(1));
   unmount();
   finishUpload({ id: 'a'.repeat(64), state: 'READY' });
@@ -245,15 +243,16 @@ test('server clock blocks early check-in before upload and opens at its exact bo
     startAt:'2026-11-12T14:00:00Z',endAt:'2026-11-12T14:15:00Z',checkInOpensAt:'2026-11-12T13:30:00Z',checkInClosesAt:'2026-11-12T14:15:00Z'};
   const api={execution:jest.fn().mockResolvedValue({data:row}),uploadEvidence:jest.fn(),executeVisit:jest.fn()};
   render(<VisitExecution api={api} visitId="visit"/>);
-  fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
+  const camera=await screen.findByLabelText('Chụp hoặc chọn ảnh');
   const button=screen.getByRole('button',{name:'Check-in bắt đầu ca'});
-  expect(button).toBeDisabled();fireEvent.click(button);expect(api.uploadEvidence).not.toHaveBeenCalled();
+  expect(button).toBeDisabled();expect(camera).toBeDisabled();
+  fireEvent.click(button);expect(api.uploadEvidence).not.toHaveBeenCalled();
   expect(screen.getByText(/Chưa đến giờ check-in/)).toHaveTextContent('12/11/2026');
   await waitFor(()=>expect(button).toBeEnabled(),{timeout:2500});
 });
 
 test('selected evidence has a removable preview and revokes its private blob URL',async()=>{
-  const api={execution:jest.fn().mockResolvedValue({data:{visitId:'visit',version:0,state:'ASSIGNED',checklistItemIds:[],checklist:[]}}),uploadEvidence:jest.fn()};
+  const api={execution:jest.fn().mockResolvedValue({data:{visitId:'visit',version:0,state:'IN_PROGRESS',checklistItemIds:[],checklist:[]}}),uploadEvidence:jest.fn()};
   render(<VisitExecution api={api} visitId="visit"/>);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'),{target:{files:[new globalThis.File(['sample'],'care.png',{type:'image/png'})]}});
   fireEvent.click(await screen.findByRole('button',{name:'Xem trước Ảnh bằng chứng đã chọn'}));
@@ -284,7 +283,6 @@ test('ST-BKG-42 shows MSG82 toast with saved Vietnam check-in time after check-i
   };
   render(<VisitExecution api={api} visitId="visit" />);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText('Bạn đã check-in lúc 09:05.')).toBeVisible();
 });
 
@@ -300,7 +298,6 @@ test('ST-BKG-42 preserves MSG82 toast when parent page unmounts and remounts Vis
   const { rerender } = render(<VisitExecution key="1" api={api} visitId="visit-remount" onChanged={() => remount()} />);
   remount = () => rerender(<VisitExecution key="2" api={api} visitId="visit-remount" onChanged={() => {}} />);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText('Bạn đã check-in lúc 09:15.')).toBeVisible();
 });
 
@@ -314,7 +311,6 @@ test('ST-BKG-42 does not show toast when follow-up execution reload fails', asyn
   };
   render(<VisitExecution api={api} visitId="visit" />);
   fireEvent.change(await screen.findByLabelText('Chụp hoặc chọn ảnh'), { target: { files: [new globalThis.File(['sample'], 'in.png', { type: 'image/png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(await screen.findByText(/Chưa tải được tiến độ ca/)).toBeVisible();
   expect(screen.queryByText(/Bạn đã check-in lúc/)).not.toBeInTheDocument();
 });
@@ -603,23 +599,18 @@ test('check-in and check-out photo pickers render Vietnamese controls, keep attr
   expect(checkInInput).toHaveAttribute('accept', 'image/jpeg,image/png');
   expect(checkInInput).toHaveAttribute('capture', 'environment');
   expect(checkInInput).toHaveAttribute('aria-label', 'Chụp hoặc chọn ảnh');
-  expect(screen.getByRole('button', { name: 'Chọn ảnh' })).toBeEnabled();
-  expect(screen.getByText('Chưa chọn ảnh nào')).toBeVisible();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Đi tới mục này' }));
-  expect(checkInInput).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Chọn ảnh' })).not.toBeInTheDocument();
 
   const clickSpy = jest.spyOn(checkInInput, 'click').mockImplementation(() => {});
-  fireEvent.click(screen.getByRole('button', { name: 'Chọn ảnh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check-in bắt đầu ca' }));
   expect(clickSpy).toHaveBeenCalledTimes(1);
   clickSpy.mockRestore();
 
   fireEvent.change(checkInInput, {
     target: { files: [new globalThis.File(['synthetic'], 'checkin-milo.png', { type: 'image/png' })] }
   });
-  expect(screen.getByRole('button', { name: 'Đổi ảnh' })).toBeVisible();
-  expect(screen.getByText('checkin-milo.png')).toBeVisible();
-  expect(screen.queryByText('Chưa chọn ảnh nào')).not.toBeInTheDocument();
+  expect(await screen.findByRole('img', { name: 'Ảnh bằng chứng đã chọn' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Bỏ ảnh đã chọn' })).not.toBeInTheDocument();
 
   unmount();
 

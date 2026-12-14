@@ -5,6 +5,7 @@ import { Button, Notice } from '../../components/ui/index.js';
 import { VisitEvidencePreview } from '../../components/common/VisitEvidencePreview.jsx';
 import { workflowStatusLabels } from '../../components/common/CareWorkflowReport.jsx';
 import { useSchedulingCommand } from '../../hooks/useSchedulingCommand.js';
+import { useVisitPhotoPick } from '../../hooks/useVisitPhotoPick.js';
 import '../../styles/care-workflow.css';
 
 const PHASE_LABELS = { CHECK_IN: 'Tiếp nhận', EXECUTION: 'Thực hiện', CHECK_OUT: 'Bàn giao' };
@@ -55,6 +56,7 @@ function TaskForm({
   const blockNoteRef = useRef(null);
   const photoInputRef = useRef(null);
   const photoInputId = useId();
+  const { preparing: preparingPhoto, pick: pickPhoto, cancel: cancelPhotoPick } = useVisitPhotoPick();
   const terminal = readOnly || ['COMPLETED', 'SKIPPED', 'BLOCKED', 'NEEDS_REVIEW'].includes(task.status);
   const busy = locked || command.busy || (command.pending && commandTaskKey !== task.taskKey);
   const isThisTaskPending = command.pending && commandTaskKey === task.taskKey;
@@ -241,6 +243,7 @@ function TaskForm({
                   value={draft.slot}
                   onChange={(event) => {
                     const nextSlot = event.target.value;
+                    cancelPhotoPick();
                     onError('');
                     onUpdateDraft(task.taskKey, (prev) => ({
                       ...prev,
@@ -273,22 +276,14 @@ function TaskForm({
                     aria-label="Chụp hoặc chọn ảnh"
                     onChange={(event) => {
                       const selected = event.target.files?.[0] ?? null;
-                      if (
-                        selected &&
-                        (!['image/jpeg', 'image/png'].includes(selected.type) ||
-                          selected.size < 1 ||
-                          selected.size > 5242880)
-                      ) {
-                        onError('Chọn JPG/PNG tối đa 5 MB.');
-                        onUpdateDraft(task.taskKey, (prev) => ({ ...prev, file: null }));
-                      } else {
-                        onError('');
-                        onUpdateDraft(task.taskKey, (prev) => ({
-                          ...prev,
-                          file: selected,
-                          dirty: Boolean(selected) || prev.dirty
-                        }));
-                      }
+                      const taskKey = task.taskKey;
+                      onError('');
+                      onUpdateDraft(taskKey, (prev) => ({ ...prev, file: null }));
+                      pickPhoto(
+                        selected,
+                        (photo) => onUpdateDraft(taskKey, (prev) => ({ ...prev, file: photo, dirty: Boolean(photo) || prev.dirty })),
+                        () => onError('Chọn JPG/PNG tối đa 5 MB.')
+                      );
                     }}
                   />
                   <Button
@@ -300,12 +295,12 @@ function TaskForm({
                     {draft.file ? 'Đổi ảnh' : 'Chọn ảnh'}
                   </Button>
                   <span className="sitter-file-picker__filename">
-                    {draft.file ? draft.file.name : 'Chưa chọn ảnh nào'}
+                    {preparingPhoto ? 'Đang chuẩn bị ảnh…' : draft.file ? draft.file.name : 'Chưa chọn ảnh nào'}
                   </span>
                 </div>
               </div>
               <p className="care-workflow-hint">
-                JPG/PNG, tối đa 5 MB và 4 megapixel. Camera tùy thiết bị; không tự xác minh giờ chụp hoặc GPS.
+                Ảnh JPG hoặc PNG; ảnh lớn được tự thu nhỏ trước khi gửi. Camera tùy thiết bị; không tự xác minh giờ chụp hoặc GPS.
               </p>
               {draft.file && (
                 <VisitEvidencePreview
@@ -360,14 +355,14 @@ function TaskForm({
           <div className="care-workflow-actions">
             <Button
               variant="secondary"
-              disabled={isThisTaskPending || (!!draft.file && !api.uploadEvidence) || !!error}
+              disabled={isThisTaskPending || preparingPhoto || (!!draft.file && !api.uploadEvidence) || !!error}
               onClick={() => onSaveTask(task, 'IN_PROGRESS')}
             >
               Lưu tiến độ
             </Button>
             <Button
               className="care-workflow-btn-primary"
-              disabled={isThisTaskPending || (!!draft.file && !api.uploadEvidence) || !!error}
+              disabled={isThisTaskPending || preparingPhoto || (!!draft.file && !api.uploadEvidence) || !!error}
               onClick={() => onSaveTask(task, 'COMPLETED')}
             >
               Hoàn thành bước
@@ -399,7 +394,7 @@ function TaskForm({
                   </label>
                   <Button
                     variant="secondary"
-                    disabled={isThisTaskPending || !draft.skipReason.trim()}
+                    disabled={isThisTaskPending || preparingPhoto || !draft.skipReason.trim()}
                     onClick={() => onSaveTask(task, 'SKIPPED')}
                   >
                     Xác nhận bỏ qua
@@ -412,7 +407,7 @@ function TaskForm({
           <div className="care-workflow-safety-actions">
             <Button
               variant="secondary"
-              disabled={isThisTaskPending || (draft.blockOpen && !draft.note.trim())}
+              disabled={isThisTaskPending || preparingPhoto || (draft.blockOpen && !draft.note.trim())}
               onClick={handleBlockClick}
             >
               <ShieldAlert size={16} aria-hidden="true" />
