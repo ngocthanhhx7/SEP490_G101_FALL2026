@@ -118,4 +118,25 @@ describe('UC-38 entry points on the Needs action list', () => {
     show([row('NOT_CHECKED_OUT_2H', { state: 'IN_PROGRESS' }), row('NO_SITTER_24H', { id: '9'.repeat(24), state: 'SCHEDULED', sitterId: null })]);
     expect(screen.queryByRole('link', { name: 'Giao lại' })).not.toBeInTheDocument();
   });
+
+  test('visit released after withdrawal approval shows Giao lại in Needs action even while SCHEDULED', () => {
+    show([row('NO_SITTER_24H', { id: '8'.repeat(24), state: 'SCHEDULED', sitterId: null, sitterName: null, canReassignAfterWithdrawal: true })]);
+    expect(screen.getByRole('link', { name: 'Giao lại' })).toHaveAttribute('href', `/staff/visits/${'8'.repeat(24)}/reassign`);
+    expect(screen.getByRole('button', { name: 'Giao người' })).toBeVisible();
+  });
+});
+
+test('UC-38 after withdrawal approval shows former sitter label without call button and submits MSG92', async () => {
+  const api = apiOf({
+    reassignment: jest.fn().mockResolvedValue(detail({
+      currentSitter: { id: holder, displayName: 'Trịnh Văn Hoà', employmentType: 'FULL_TIME', assignedAt: null, releasedAfterWithdrawal: true }
+    }))
+  });
+  setup(api, { returnTo: '/staff/dispatch?tab=needs' });
+  expect(await screen.findByText('Người chăm sóc trước (đã duyệt rút)')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Gọi Trịnh Văn Hoà/ })).not.toBeInTheDocument();
+  await pick();
+  fireEvent.change(reasonBox(), { target: { value: 'Đổi người sau duyệt rút' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Đổi người chăm sóc' }));
+  expect(await screen.findByText(/Lê Thị Mai đã nhận buổi ngày 24\/11\/2026 lúc 09:00/)).toBeVisible();
 });
