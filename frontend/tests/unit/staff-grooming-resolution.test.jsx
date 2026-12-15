@@ -492,6 +492,26 @@ test('PR696 [P1]: Staff detail renders late VietQR refund row and clear Vietname
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
+test('ST-GRM-17: Staff can read each customer care note on the right pet before check-in', () => {
+  const pets = [
+    { id: petId, name: 'Milo', status: 'BOOKED', careNote: 'Sợ tiếng máy sấy' },
+    { id: 'eeeeeeeeeeeeeeeeeeeeeeee', name: 'Mimi', status: 'BOOKED', careNote: 'Dùng khăn riêng' },
+    { id: 'ffffffffffffffffffffffff', name: 'Bông', status: 'BOOKED' }
+  ];
+  render(<StaffGroomingCheckInForm record={{ id: appointmentId, pets }} api={{}} refundsReady />);
+
+  for (const pet of pets) {
+    const card = within(screen.getByText(pet.name).closest('article'));
+    if (pet.careNote) {
+      expect(card.getByText('Dặn dò của khách')).toBeVisible();
+      expect(card.getByText(pet.careNote)).toBeVisible();
+      expect(card.queryByDisplayValue(pet.careNote)).toBeNull();
+    } else {
+      expect(card.queryByText('Dặn dò của khách')).toBeNull();
+    }
+  }
+});
+
 test('check-in uploads only the remaining photos and reports the selection limit', async () => {
   const uploadPhoto = jest.fn(async file => ({ id: file.name }));
   const { container } = render(<StaffGroomingCheckInForm

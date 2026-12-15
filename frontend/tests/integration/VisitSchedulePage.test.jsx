@@ -186,4 +186,54 @@ describe('UC-28 Visit Schedule page', () => {
     expect(await screen.findByText('Không tìm thấy thông tin được yêu cầu.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
   });
+
+  test('shows invited sitter name(s) on Visit Schedule cards when offers are pending', async () => {
+    const api = {
+      booking: jest.fn().mockResolvedValue(sampleBooking({
+        details: {
+          terms: [{ serviceName: 'Chăm sóc tại nhà' }],
+          visits: [
+            {
+              id: 'v-one-invite',
+              startAt: '2026-11-05T02:00:00.000Z',
+              endAt: '2026-11-05T03:00:00.000Z',
+              state: 'SCHEDULED',
+              sitterName: null,
+              hasPendingOffer: true,
+              invitedSitterNames: ['Chăm Sóc Một']
+            },
+            {
+              id: 'v-two-invites',
+              startAt: '2026-11-06T02:00:00.000Z',
+              endAt: '2026-11-06T03:00:00.000Z',
+              state: 'SCHEDULED',
+              sitterName: null,
+              hasPendingOffer: true,
+              invitedSitterNames: ['Chăm Sóc Một', 'Chăm Sóc Hai']
+            },
+            {
+              id: 'v-many-invites',
+              startAt: '2026-11-07T02:00:00.000Z',
+              endAt: '2026-11-07T03:00:00.000Z',
+              state: 'SCHEDULED',
+              sitterName: null,
+              hasPendingOffer: true,
+              invitedSitterNames: ['Chăm Sóc Một', 'Chăm Sóc Hai', 'Chăm Sóc Ba', 'Chăm Sóc Bốn']
+            }
+          ],
+          price: { visitCount: 3, visitPricesVnd: [120000], discountVnd: 0, orderFeeVnd: 0, totalVnd: 360000 }
+        }
+      }))
+    };
+    mountSchedule(api);
+
+    const day05 = await screen.findByRole('region', { name: 'Thứ Năm 05/11' });
+    expect(within(day05).getByText('Đang mời Chăm Sóc Một')).toBeVisible();
+
+    const day06 = screen.getByRole('region', { name: 'Thứ Sáu 06/11' });
+    expect(within(day06).getByText('Đang mời Chăm Sóc Một, Chăm Sóc Hai')).toBeVisible();
+
+    const day07 = screen.getByRole('region', { name: 'Thứ Bảy 07/11' });
+    expect(within(day07).getByText('Đang mời Chăm Sóc Một, Chăm Sóc Hai và 2 người khác')).toBeVisible();
+  });
 });

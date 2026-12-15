@@ -161,7 +161,7 @@ test('UC-28 / GBR-22: returns previous time only for visits moved by an approved
     startAt, endAt, state: 'SCHEDULED', snapshots: baseSnapshot
   });
 
-  await connection.db.collection('users').insertOne({ _id: invitedSitterId, displayName: 'SECRET_INVITED_SITTER' });
+  await connection.db.collection('users').insertOne({ _id: invitedSitterId, displayName: 'Trần Minh Anh', phone: '0909888777', email: 'invited-private@example.com' });
   await connection.db.collection('bookings').insertOne({
     _id: scheduleBookingId,
     bookingCode: 'BK-0042',
@@ -237,12 +237,19 @@ test('UC-28 / GBR-22: returns previous time only for visits moved by an approved
   expect(visitsById.get(String(keptVisitId))).not.toHaveProperty('previousEndAt');
   expect(visitsById.get(String(keptVisitId))).not.toHaveProperty('hasPendingOffer');
 
-  expect(visitsById.get(String(offeredVisitId))).toMatchObject({ state: 'SCHEDULED', sitterName: null, hasPendingOffer: true });
+  expect(visitsById.get(String(offeredVisitId))).toMatchObject({
+    state: 'SCHEDULED',
+    sitterName: null,
+    hasPendingOffer: true,
+    invitedSitterNames: ['Trần Minh Anh']
+  });
   expect(visitsById.get(String(offeredVisitId))).not.toHaveProperty('previousStartAt');
 
   expect(visitsById.get(String(expiredOfferVisitId))).not.toHaveProperty('previousStartAt');
   expect(visitsById.get(String(expiredOfferVisitId))).not.toHaveProperty('hasPendingOffer');
-  expect(response.text).not.toContain('SECRET_INVITED_SITTER');
+  expect(visitsById.get(String(expiredOfferVisitId))).not.toHaveProperty('invitedSitterNames');
+  expect(response.text).not.toContain('0909888777');
+  expect(response.text).not.toContain('invited-private@example.com');
 
   await request(instance).get(`/api/v1/checkout/bookings/${scheduleBookingId}`).set('x-test-actor', 'other').expect(404);
 });

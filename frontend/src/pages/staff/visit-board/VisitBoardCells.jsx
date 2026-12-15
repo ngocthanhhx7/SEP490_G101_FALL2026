@@ -42,8 +42,10 @@ export function VisitBoardStatus({ row }) {
   return <OperationsBadge tone={tone}>{VISIT_STATE_LABELS[row.state] ?? 'Cần đối chiếu'}</OperationsBadge>;
 }
 
-// UC-38 entry: a visit that has a pet sitter and is not checked in can have its sitter replaced.
-export const canReassign = row => row.state === 'ASSIGNED' && !!row.sitterId && !row.withdrawalRequiresCustomerConfirmation;
+// UC-38 entry: a visit that has a pet sitter (or was just released by an approved withdrawal) and is not checked in can have its sitter replaced.
+export const canReassign = row =>
+  (row.state === 'ASSIGNED' && !!row.sitterId && !row.withdrawalRequiresCustomerConfirmation)
+  || (row.state === 'SCHEDULED' && row.canReassignAfterWithdrawal === true);
 export function ReassignLink({ row, returnTo }) {
   const to = `/staff/visits/${row.id}/reassign`;
   const className = 'pwc-button pwc-button--secondary visit-board__action-btn visit-board__reassign';

@@ -161,8 +161,28 @@ test('EXEC-VISIT-04-UTCID07 completes a visit without separate task photos', asy
   expect(f.state().visits[0].evidenceRefs).toEqual([{ kind: 'CHECK_IN', mediaId: 'd'.repeat(64) }, { kind: 'CHECK_OUT', mediaId: MEDIA }]);
 });
 
-test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {
+test.each([undefined, []])('legacy visit without task definitions (%p) still needs a check-out photo and note', async items => {
   const f = fixture({ started: true, clock: '11:00' });
+  const visit = f.state().visits[0];
+  if (items) visit.snapshots.checklistItems = items;
+  Object.assign(visit, { checklist: done(), checklistPhotoIds: [] });
+  expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklistSaved: true });
+  await expect(f.service.checkOut({ ...f.input, mediaId: undefined, customerNote: 'Bé đã ăn.' }))
+    .rejects.toMatchObject({ status: 422, code: 'VALIDATION_FAILED' });
+  await expect(f.service.checkOut(f.input)).rejects.toMatchObject({ status: 422, details: { messageCode: 'MSG01' } });
+  expect(f.writes).toEqual([]);
+  await expect(f.service.checkOut({ ...f.input, customerNote: 'Bé đã ăn.' })).resolves.toMatchObject({ state: 'COMPLETED' });
+});
+
+function legacyTaskFixture(clock) {
+  const f = fixture({ started: true, clock });
+  const visit = f.state().visits[0];
+  visit.snapshots.checklistItems = visit.snapshots.checklistItemIds.map(itemId => ({ itemId, label: itemId }));
+  return f;
+}
+
+test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once and checked out', async () => {
+  const f = legacyTaskFixture('11:00');
   Object.assign(f.state().visits[0], { checklist: done(), checklistPhotoIds: [], evidenceRefs: [] });
   const checkout = { ...f.input, customerNote: 'Bé đã uống đủ nước.' };
   const corrected = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Khách đã cho bé ăn trước ca' }, done()[1]];
@@ -203,7 +223,7 @@ test('ST-BKG-43 lets a legacy checklist with missing evidence be corrected once 
 });
 
 test('ST-BKG-43 leaves an older checklist editable until it has valid photo evidence or a skip reason', async () => {
-  const f = fixture({ started: true });
+  const f = legacyTaskFixture();
   Object.assign(f.state().visits[0], { checklist: done(), checklistPhotoIds: [], evidenceRefs: [] });
   const save = { actor: SITTER, visitId: VISIT, expectedVersion: 0, idempotencyKey: 'legacy-checklist-still-incomplete' };
   expect(await f.service.readVisit(SITTER, VISIT)).toMatchObject({ checklist: done(), checklistSaved: false });
@@ -217,7 +237,7 @@ test('ST-BKG-43 leaves an older checklist editable until it has valid photo evid
 });
 
 test.each(['stored checklist photo', 'valid skip reason'])('ST-BKG-43 locks a complete legacy checklist with a %s', async evidence => {
-  const f = fixture({ started: true });
+  const f = legacyTaskFixture();
   const checklist = [{ itemId: 'feed', status: 'SKIPPED', reason: 'Khách đã cho bé ăn trước ca' }, done()[1]];
   const visit = f.state().visits[0];
   Object.assign(visit, { checklist: evidence === 'stored checklist photo' ? done() : checklist, checklistPhotoIds: [],

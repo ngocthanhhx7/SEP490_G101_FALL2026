@@ -11,6 +11,7 @@ import { VisitExecution } from './VisitExecution.jsx';
 import { VisitWithdrawalDialog } from './VisitWithdrawalDialog.jsx';
 import { Button, Notice } from '../../components/ui/index.js';
 import { VISIT_WITHDRAWAL_MESSAGES } from '../../constants/visit-withdrawal-messages.js';
+import { MSG15 } from '../../constants/common-messages.js';
 import './sitter-workspace.css';
 
 const STATE_LABELS = {
@@ -93,15 +94,27 @@ export function SitterVisitPage({ api, visitId }) {
   }
   const row = visit.status === 'success' ? visit.data : visit.status === 'loading' ? lastRowRef.current : null;
   if (!row && visit.status === 'loading') return <p role="status">Đang tải buổi chăm sóc…</p>;
+  if (!row && (visit.httpStatus === 404 || visit.httpStatus === 403 || visit.status === 'forbidden')) {
+    return (
+      <section
+        className="pwc-mobile-screen sitter-workspace-denied"
+        role="alert"
+        aria-live="assertive"
+        data-message-code="MSG15"
+      >
+        <Notice state="forbidden" title={MSG15}>
+          <Link className="pwc-button pwc-button--secondary sitter-workspace-btn" data-page-back to="/sitter/schedule">
+            Về ca làm
+          </Link>
+        </Notice>
+      </section>
+    );
+  }
   if (!row) {
     return (
       <section className="pwc-mobile-screen">
         <h1>Chưa mở được buổi chăm sóc</h1>
-        <p role="status">
-          {visit.httpStatus === 404 || visit.status === 'forbidden'
-            ? 'Buổi không còn khả dụng với tài khoản này.'
-            : 'Máy chủ chưa trả dữ liệu buổi.'}
-        </p>
+        <p role="status">Máy chủ chưa trả dữ liệu buổi.</p>
         <Button onClick={visit.retry}>Thử lại</Button>{' '}
         <Link className="pwc-button pwc-button--secondary sitter-workspace-btn" data-page-back to="/sitter/schedule">
           Về ca làm
@@ -174,8 +187,10 @@ export function SitterVisitPage({ api, visitId }) {
   function openCheckInStep() {
     const step = globalThis.document?.getElementById('visit-check-in-step');
     step?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    const photoInput = globalThis.document?.getElementById('visit-check-in-photo');
-    photoInput?.focus?.();
+    const submit = globalThis.document?.getElementById('visit-check-in-submit');
+    submit?.focus?.();
+    // Same tap: the browser only opens the camera from a user gesture.
+    submit?.click();
   }
 
   const addressBlock =

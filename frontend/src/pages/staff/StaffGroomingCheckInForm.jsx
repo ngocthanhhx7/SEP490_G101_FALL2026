@@ -299,6 +299,11 @@ export function StaffGroomingCheckInForm({
           <p className="staff-grooming__declaration">
             <strong>Khách khai:</strong> {formatCustomerDeclaration(pet)}
           </p>
+          {pet.careNote && (
+            <p className="staff-grooming__declaration" style={{ overflowWrap: 'anywhere' }}>
+              <strong>Dặn dò của khách</strong> {pet.careNote}
+            </p>
+          )}
 
           <PetGroomingNotesHistory
             appointmentId={record.id}

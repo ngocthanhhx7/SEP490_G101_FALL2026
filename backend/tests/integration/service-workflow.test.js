@@ -663,7 +663,8 @@ test('incident HTTP/persistence follows existing contract, gates care and retain
   expect(await col('cases').countDocuments()).toBe(1);
   expect((await col('cases').findOne({ _id: new mongoose.Types.ObjectId(caseId) })).financialHold).toBe(true);
   expect((await incidents.list({ actor: customer, query: { visitId: String(visitId) } })).items).toHaveLength(1);
-  expect((await incidents.list({ actor: other, query: {} })).items).toHaveLength(0);
+  await expect(incidents.list({ actor: other, query: { visitId: String(visitId) } })).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+  await expect(incidents.list({ actor: other, query: {} })).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
   await expect(execution.verifyEvidence(await col('visits').findOne({ _id: visitId }))).rejects.toMatchObject({
     code: 'INCIDENT_REVIEW_REQUIRED'
   });
@@ -710,9 +711,11 @@ test('incident reports and visit task saves serialize; former assignment cannot 
     { _id: visitId },
     { $set: { sitterId: new mongoose.Types.ObjectId(next.userId) }, $inc: { version: 1 } }
   );
-  expect((await incidents.list({ actor: sitter, query: {} })).items).toHaveLength(0);
+  await expect(incidents.list({ actor: sitter, query: { visitId: String(visitId) } })).rejects.toMatchObject({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+  await expect(incidents.list({ actor: sitter, query: {} })).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
   await expect(incidents.detail({ actor: sitter, caseId: record.id })).rejects.toMatchObject({ status: 404 });
-  expect((await incidents.list({ actor: next, query: {} })).items).toHaveLength(1);
+  expect((await incidents.list({ actor: next, query: { visitId: String(visitId) } })).items).toHaveLength(1);
+  await expect(incidents.list({ actor: next, query: {} })).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
 });
 
 test('incident authentication applies only to incident paths and leaves public/provider routes reachable', async () => {

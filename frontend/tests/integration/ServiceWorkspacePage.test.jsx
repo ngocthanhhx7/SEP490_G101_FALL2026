@@ -236,7 +236,7 @@ test('Hộp xem dịch vụ hiển thị việc và nhãn bắt buộc', async (
   expect(within(dialog).getByText('Chơi cùng bé').closest('li')).not.toHaveTextContent('Bắt buộc');
 });
 
-test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 single-visit cap, and allows 0/0', async () => {
+test.each([0, 5, 10])('combo editor previews and saves equal per-visit and maximum discounts of %i%%', async rate => {
   const request = setup();
   await action('Ưu đãi nhiều buổi');
   const dialog = screen.getByRole('dialog');
@@ -249,21 +249,22 @@ test('combo editor shows live 1/2/5/10-visit preview, warns and blocks 10/10 sin
   const perVisitInput = within(dialog).getByLabelText('Giảm mỗi lượt (%)');
   const maxInput = within(dialog).getByLabelText('Giảm tối đa (%)');
   fireEvent.change(perVisitInput, { target: { value: '10' } });
-  fireEvent.change(maxInput, { target: { value: '10' } });
-  expect(await within(dialog).findByText(/khách đặt 1 buổi đã đạt mức giảm tối đa/i)).toBeVisible();
-  expect(within(preview).getByText('1 buổi').nextSibling).toHaveTextContent('10%');
-
-  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Thử lưu mức trần ở 1 buổi' } });
+  fireEvent.change(maxInput, { target: { value: '9' } });
+  expect(within(dialog).getByText(/Mức giảm mỗi lượt đang vượt quá mức giảm tối đa/)).toBeVisible();
+  fireEvent.change(within(dialog).getByLabelText(/Lý do thay đổi/), { target: { value: 'Điều chỉnh mức trần' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
-  expect(await within(dialog).findByText(/Mức giảm mỗi lượt phải nhỏ hơn mức giảm tối đa/)).toBeVisible();
   expect(request.mock.calls.filter(([, opt]) => opt?.method === 'POST')).toHaveLength(0);
 
-  fireEvent.change(perVisitInput, { target: { value: '0' } });
-  fireEvent.change(maxInput, { target: { value: '0' } });
+  fireEvent.change(perVisitInput, { target: { value: String(rate) } });
+  fireEvent.change(maxInput, { target: { value: String(rate) } });
+  expect(within(dialog).queryByText(/khách đặt 1 buổi đã đạt mức giảm tối đa/i)).not.toBeInTheDocument();
+  for (const visits of [1, 2, 5, 10]) {
+    expect(within(preview).getByText(visits + ' buổi').nextSibling).toHaveTextContent(rate + '%');
+  }
   fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu phiên bản mới' }));
   await waitFor(() => expect(request).toHaveBeenCalledWith(
     '/pricing/services/1/combo',
-    expect.objectContaining({ method: 'POST', body: expect.objectContaining({ comboPerVisitBps: 0, comboMaxBps: 0 }) })
+    expect.objectContaining({ method: 'POST', body: expect.objectContaining({ comboPerVisitBps: rate * 100, comboMaxBps: rate * 100 }) })
   ));
 });
 

@@ -5,18 +5,22 @@ import { fail, id } from '../../validators/pet-care.validator.js';
 import { schedulingKey, reassignmentInput } from '../../validators/employee-scheduling.validator.js';
 import { flagVisitHandover, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { reasonsOfVisit } from './needs-action.service.js';
-import { hasPendingWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
+import { hasPendingWithdrawal, isReleasedAfterWithdrawal, withdrawalRequiresCustomerConfirmation } from './visit-withdrawal.service.js';
 import { isFixtureAccount, isFixtureKey, isFixtureUserDoc } from '../fixture-isolation.service.js';
 
 const oid = value => new Types.ObjectId(value);
 const staffOnly = actor => {
   if (actor?.state !== 'ACTIVE' || !actor.roles?.some(role => ['STAFF', 'ADMIN'].includes(role))) fail('FORBIDDEN', 'Staff required', 403);
 };
-// UC-38: staff replace the pet sitter of an accepted visit that has not been checked in and has not ended.
-const reassignable = (visit, now) => visit?.state === 'ASSIGNED' && !!visit.sitterId && !visit.checkInAt && visit.endAt > now;
+// UC-38: staff replace the pet sitter of an accepted visit (or one just released by an approved withdrawal) that has not been checked in and has not ended.
+const reassignable = (visit, now) => (
+  (visit?.state === 'ASSIGNED' && !!visit.sitterId)
+  || isReleasedAfterWithdrawal(visit)
+) && !visit.checkInAt && visit.endAt > now;
 
 function requireDirectReassignmentAllowed(visit) {
-  if (withdrawalRequiresCustomerConfirmation(visit)) {
+  if (withdrawalRequiresCustomerConfirmation(visit)
+    || (Boolean(visit.requestedSitterId) && isReleasedAfterWithdrawal(visit))) {
     fail('DIRECTED_WITHDRAWAL_CONSENT_REQUIRED', 'Approve the withdrawal and ask the customer to confirm a replacement', 409);
   }
 }
@@ -52,7 +56,8 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
       const visit = await readVisit(visitId), now = clock();
       if (!reassignable(visit, new Date(now))) fail('VISIT_NOT_REASSIGNABLE', 'This visit can no longer change pet sitter', 409);
       requireDirectReassignmentAllowed(visit);
-      const held = String(visit.sitterId);
+      const releasedAfterWithdrawal = isReleasedAfterWithdrawal(visit);
+      const held = String(visit.sitterId ?? visit.withdrawalDispatch.sitterId);
       const [{ sitterIds, blocked, weeklyMinutes }, withdrew, booking] = await Promise.all([
         candidates(visit, { manual: true, explain: true, alternatives: true, allowStarted: true }),
         withdrewBefore(visit), col('bookings').findOne({ _id: visit.bookingId }, { projection: { bookingCode: 1, code: 1 } })
@@ -76,7 +81,13 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
           pets: (visit.snapshots?.pets ?? []).map(pet => ({ name: pet.name ?? null, species: pet.species ?? null })).slice(0, 10),
           customerName: people.get(String(visit.customerId)) ?? null, address: visit.snapshots?.serviceAddress ?? null,
           reasons: reasonsOfVisit(visit, now), withdrawalPending: hasPendingWithdrawal(visit), handoverPending: visit.handoverRequired === true && visit.handoverAccepted !== true },
-        currentSitter: { id: held, displayName: people.get(held) ?? null, employmentType: contracts.get(held), assignedAt: visit.assignedAt ?? null },
+        currentSitter: {
+          id: held,
+          displayName: people.get(held) ?? null,
+          employmentType: contracts.get(held),
+          assignedAt: visit.assignedAt ?? null,
+          ...(releasedAfterWithdrawal ? { releasedAfterWithdrawal: true } : {})
+        },
         items: items.map(sitterId => ({ sitterId, displayName: people.get(sitterId) ?? null, employmentType: contracts.get(sitterId),
           weeklyMinutes: weeklyMinutes?.[sitterId] ?? null })),
         blocked: refused.map(row => ({ sitterId: row.sitterId, displayName: people.get(row.sitterId) ?? null, employmentType: contracts.get(row.sitterId), reason: row.reason }))
@@ -90,7 +101,8 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         const visit = await readVisit(visitId, session), at = new Date(clock());
         if (!reassignable(visit, at) || visit.version !== input.expectedVersion) throw await changed(visitId, session);
         requireDirectReassignmentAllowed(visit);
-        const previousSitterId = visit.sitterId;
+        const releasedAfterWithdrawal = isReleasedAfterWithdrawal(visit);
+        const previousSitterId = visit.sitterId ?? oid(String(visit.withdrawalDispatch.sitterId));
         if (String(previousSitterId) === input.sitterId) throw await changed(visitId, session);
         const target = (await names([input.sitterId])).get(input.sitterId) ?? null;
         const refuse = reason => new AppError(409, 'REASSIGN_SITTER_NOT_ELIGIBLE', 'Chosen pet sitter cannot take this visit', { sitterName: target, reasonCode: reason });
@@ -115,20 +127,49 @@ export function createStaffReassignmentService({ repository, clock = Date.now, c
         const handover = flagVisitHandover(previousSitterId, at, { reasonText: input.reason });
         const exempt = urgentReplacement({ handoverRequired: true }, at, visit.startAt);
         const hadWithdrawal = hasPendingWithdrawal(visit);
-        const saved = await col('visits').findOneAndUpdate({ _id: visit._id, version: visit.version, state: 'ASSIGNED', sitterId: previousSitterId, checkInAt: null }, {
-          $set: { sitterId: oid(input.sitterId), assignedAt: at, ...handover.set, handoverLateCheckInExempt: exempt,
-            // The customer's nomination named the former sitter; keep it in the record instead of steering later dispatch back to that person.
-            requestedSitterId: null,
-            staffReassignment: { at, byUserId: actor.userId, fromSitterId: previousSitterId, toSitterId: oid(input.sitterId), reason: input.reason,
-              ...(visit.requestedSitterId ? { customerRequestedSitterId: visit.requestedSitterId } : {}),
-              ...(hadWithdrawal ? { withdrawalReasonCode: visit.withdrawalRequest.reasonCode } : {}) },
-            ...(hadWithdrawal ? { withdrawalDecision: { decision: 'REASSIGN', reason: input.reason, at, byUserId: actor.userId } } : {}) },
-          $unset: { ...Object.fromEntries(Object.keys(handover.unset).filter(key => key !== 'handoverLateCheckInExempt').map(key => [key, 1])),
-            withdrawalRequest: 1, withdrawalDispatch: 1, assignedFeatureSnapshot: 1, dispatchReview: 1, dispatchPreferredFallback: 1 },
-          $inc: { version: 1, assignmentVersion: 1 }
-        }, { session, returnDocument: 'after' });
+        const saved = await col('visits').findOneAndUpdate(
+          { _id: visit._id, version: visit.version, state: visit.state, sitterId: releasedAfterWithdrawal ? null : previousSitterId, checkInAt: null },
+          {
+            $set: {
+              state: 'ASSIGNED',
+              sitterId: oid(input.sitterId),
+              assignedAt: at,
+              ...handover.set,
+              handoverLateCheckInExempt: exempt,
+              // The customer's nomination named the former sitter; keep it in the record instead of steering later dispatch back to that person.
+              requestedSitterId: null,
+              staffReassignment: {
+                at,
+                byUserId: actor.userId,
+                fromSitterId: previousSitterId,
+                toSitterId: oid(input.sitterId),
+                reason: input.reason,
+                ...(visit.requestedSitterId ? { customerRequestedSitterId: visit.requestedSitterId } : {}),
+                ...(hadWithdrawal ? { withdrawalReasonCode: visit.withdrawalRequest.reasonCode } : {}),
+                ...(releasedAfterWithdrawal ? { afterWithdrawalApproval: true } : {})
+              },
+              ...(hadWithdrawal ? { withdrawalDecision: { decision: 'REASSIGN', reason: input.reason, at, byUserId: actor.userId } } : {})
+            },
+            $unset: {
+              ...Object.fromEntries(Object.keys(handover.unset).filter(key => key !== 'handoverLateCheckInExempt').map(key => [key, 1])),
+              withdrawalRequest: 1,
+              withdrawalDispatch: 1,
+              assignedFeatureSnapshot: 1,
+              dispatchReview: 1,
+              dispatchPreferredFallback: 1
+            },
+            $inc: { version: 1, assignmentVersion: 1 }
+          },
+          { session, returnDocument: 'after' }
+        );
         if (!saved) throw await changed(visitId, session);
         await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
+        if (releasedAfterWithdrawal) {
+          const remaining = await col('visits').countDocuments({ bookingId: visit.bookingId, state: 'SCHEDULED' }, { session });
+          if (!remaining) {
+            await col('bookings').updateOne({ _id: visit.bookingId, state: 'DISPATCH_PENDING' }, { $set: { state: 'ASSIGNED' } }, { session });
+          }
+        }
         await models.EmployeeVisitOffer.updateMany({ visitId: visit._id, state: 'PENDING' }, { $set: { state: 'REVOKED', decidedAt: at }, $inc: { version: 1 } }, { session });
         await event({ type: 'VisitReassigned', actorId: actor.userId, sitterId: input.sitterId, visitId,
           detail: { version: saved.version, previousSitterId: String(previousSitterId), reason: input.reason, lateCheckInExempt: exempt,

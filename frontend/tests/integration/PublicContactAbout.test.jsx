@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from '../../src/app/App.jsx';
+import { SessionProvider } from '../../src/contexts/SessionContext.jsx';
 import { ContactPage } from '../../src/pages/public/ContactPage.jsx';
 import { ApiError } from '../../src/services/api-client.js';
 import { sendContactMessage } from '../../src/services/contact-api.js';
@@ -71,6 +72,29 @@ test('contact keeps form values and focuses a malformed optional phone before se
   expect(phone).toHaveFocus();
   expect(phone).toHaveValue('  invalid  ');
   expect(send).not.toHaveBeenCalled();
+});
+test.each(['STAFF', 'SALE_STAFF', 'ADMIN'])('hides contact message form and shows MSG15 for internal role %s', async role => {
+  const send = jest.fn();
+  render(
+    <MemoryRouter initialEntries={['/contact']}>
+      <SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'u-' + role, roles: [role] } }) }}>
+        <ContactPage send={send} />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Bạn không có quyền mở trang này.');
+  expect(screen.queryByRole('form', { name: 'Gửi lời nhắn' })).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+});
+test.each(['CUSTOMER', 'PET_SITTER'])('keeps contact message form visible for %s', async role => {
+  render(
+    <MemoryRouter initialEntries={['/contact']}>
+      <SessionProvider adapter={{ resolve: async () => ({ status: 'authenticated', user: { id: 'u-' + role, roles: [role] } }) }}>
+        <ContactPage send={jest.fn()} />
+      </SessionProvider>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('form', { name: 'Gửi lời nhắn' })).toBeVisible();
 });
 test('contact adapter never reports success on network loss or malformed provider receipt', async () => {
   const original = globalThis.fetch;

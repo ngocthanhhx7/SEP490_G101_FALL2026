@@ -180,3 +180,87 @@ test('A full service checklist reserves 15 tasks and pet condition before adding
   rerender(<CareInstructionsEditor lockedTasks={lockedTasks} value={{ tasks: tasks.slice(1) }} />);
   expect(screen.getByRole('button', { name: 'Thêm việc' })).toBeEnabled();
 });
+
+test('UC-25/UC-40 prefills saved home access note from selected address and preserves manual edits', async () => {
+  const pets = [
+    {
+      id: 'milo',
+      name: 'Milo',
+      species: 'DOG',
+      weightKg: 12,
+      version: 2,
+      careProfile: {
+        feeding: { status: 'KNOWN', value: 'Hạt khô 80 g lúc 9 giờ' },
+        handling: { status: 'KNOWN', value: 'Làm quen chậm, gọi tên trước' },
+        medication: { status: 'KNOWN', value: 'Không dùng thuốc' }
+      }
+    }
+  ];
+  const addresses = [
+    { id: 'addr-1', label: 'Nhà thứ 1', location: '12 Kim Mã', served: true, areaLabel: 'Phường Ba Đình', privateAccessNotes: 'Gọi chuông bên trái' },
+    { id: 'addr-2', label: 'Nhà thứ 2', location: '28 Thái Hà', served: true, areaLabel: 'Phường Đống Đa', privateAccessNotes: 'Gửi chìa ở lễ tân' }
+  ];
+  const service = {
+    id: 'home-care',
+    name: 'Chăm sóc tại gia',
+    code: 'home-care',
+    species: ['DOG'],
+    price: { unitLabel: 'lượt' },
+    details: { locations: ['HOME'], durationMinutes: 60 }
+  };
+  const api = {
+    pets: jest.fn(async () => ({ data: pets })),
+    addresses: jest.fn(async () => ({ data: addresses })),
+    checkoutOptions: jest.fn(async () => ({
+      data: {
+        responsibilityPolicyVersionId: 'policy-v1',
+        bookingLimits: { noticeHours: 2, maxSpanDays: 30 },
+        paymentWindowMinutes: 15,
+        serverNow: '2098-11-01T00:00:00.000Z'
+      }
+    })),
+    quote: jest.fn(async () => ({
+      quoteId: 'q-1', baseVnd: 120000, surchargeVnd: 12000, discountVnd: 0,
+      comboBps: 0, totalVnd: 132000, tierDiscountVnd: 0, tier: { code: 'MEMBER', discountBps: 0 },
+      items: [{ serviceId: 'home-care', visitCount: 1, subtotalVnd: 132000 }]
+    })),
+    availability: jest.fn(async () => ({ sitters: [], complete: true })),
+    confirm: jest.fn(async () => ({ id: 'b1', state: 'AWAITING_PAYMENT' }))
+  };
+
+  render(
+    <MemoryRouter>
+      <BookingFlow
+        service={service}
+        api={api}
+        onBooked={jest.fn()}
+        requireResponsibilityPolicy
+        fixedVisitDuration
+        requireCareConfirmation
+        singlePetLayout
+      />
+    </MemoryRouter>
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: /^Thú cưng/ }));
+  fireEvent.click(screen.getByRole('option', { name: 'Milo · Chó · 12 kg' }));
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'addr-1' } });
+
+  fireEvent.click(screen.getByRole('button', { name: /Chỉnh sửa dặn dò|Thêm dặn dò riêng/i }));
+  const accessField = await screen.findByLabelText(/Ghi chú vào nhà/i);
+  expect(accessField).toHaveValue('Gọi chuông bên trái');
+
+  // Switching address before editing updates the prefilled access note.
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'addr-2' } });
+  expect(accessField).toHaveValue('Gửi chìa ở lễ tân');
+
+  // Manual edit on addr-2 is preserved when other fields change.
+  fireEvent.change(accessField, { target: { value: 'Gọi điện trước 5 phút' } });
+  const feedingField = screen.getByLabelText(/Cho ăn \(Milo\)/i);
+  fireEvent.change(feedingField, { target: { value: 'Hạt khô 90 g' } });
+  expect(accessField).toHaveValue('Gọi điện trước 5 phút');
+
+  // Switching back to addr-1 loads addr-1's saved note.
+  fireEvent.change(screen.getByLabelText('Địa chỉ đã xác nhận'), { target: { value: 'addr-1' } });
+  expect(accessField).toHaveValue('Gọi chuông bên trái');
+});

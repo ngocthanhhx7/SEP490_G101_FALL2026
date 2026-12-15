@@ -171,3 +171,28 @@ test('làm mới sang bản chưa đọc mới chỉ làm mất cache, bấm xem
     expect(api.accessNotes).toHaveBeenCalledTimes(2);
   } finally { jest.useRealTimers(); }
 });
+
+test.each([
+  ['404 RESOURCE_NOT_FOUND', Object.assign(new Error('Not found'), { status: 404, code: 'RESOURCE_NOT_FOUND' })],
+  ['403 FORBIDDEN', Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN' })]
+])('sitter khác mở buổi không phải của mình (%s) hiện MSG15 toàn trang và không gọi ghi chú', async (_label, failure) => {
+  const api = makeApi();
+  api.assignedVisitSummary.mockRejectedValue(failure);
+  const { container } = renderPage(api);
+  const section = container.querySelector('[data-message-code="MSG15"]');
+  await waitFor(() => expect(container.querySelector('[data-message-code="MSG15"]')).not.toBeNull());
+  expect(section ?? container.querySelector('[data-message-code="MSG15"]')).toHaveTextContent('Bạn không có quyền mở trang này.');
+  expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Buổi không còn khả dụng/)).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Về ca làm' })).toHaveAttribute('href', '/sitter/schedule');
+  expect(api.accessNotes).not.toHaveBeenCalled();
+  expect(api.care).not.toHaveBeenCalled();
+});
+
+test('lỗi máy chủ khi tải buổi vẫn cho phép thử lại', async () => {
+  const api = makeApi();
+  api.assignedVisitSummary.mockRejectedValueOnce(Object.assign(new Error('Server error'), { status: 500, code: 'HTTP_ERROR' }));
+  renderPage(api);
+  expect(await screen.findByText('Máy chủ chưa trả dữ liệu buổi.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+});

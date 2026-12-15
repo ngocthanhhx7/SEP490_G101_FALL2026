@@ -129,3 +129,16 @@ export function requireGuestOrCustomer(sessionPort) {
     next();
   };
 }
+
+export function requireGuestOrRoles(sessionPort, ...roles) {
+  if (roles.length === 0 || roles.some((role) => !ROLES.has(role))) {
+    throw new TypeError('At least one supported role is required');
+  }
+  return async (req, _res, next) => {
+    const session = await sessionPort?.authenticate(req, { revokeInvalid: false });
+    if (session && !roles.some((role) => hasRole(session.roles, role))) {
+      throw new AppError(403, 'FORBIDDEN', FORBIDDEN_MESSAGE);
+    }
+    next();
+  };
+}
