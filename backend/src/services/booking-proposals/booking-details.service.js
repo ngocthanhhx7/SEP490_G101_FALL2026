@@ -117,26 +117,27 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
     }).sort({ verifiedAt: -1, receivedAt: -1, _id: -1 }).limit(20).toArray();
     const changeIds = [...new Set(visits.map(visit => visit.bookingChangeRequestId).filter(Boolean).map(String))]
       .filter(validOid).map(oid);
-    const unassignedVisitIds = visits.filter(visit => visit.state === 'SCHEDULED' && !visit.sitterId).map(visit => visit._id);
-    const ids = [...new Set([
-      ...(includeCustomerName ? [booking.customerId] : []),
-      ...original.map(visit => visit.requestedSitterId),
-      ...visits.map(visit => visit.sitterId)
-    ].filter(Boolean).map(String))].filter(validOid);
-    const [users, approvedChanges, pendingOffers] = await Promise.all([
-      ids.length ? connection.db.collection('users').find({ _id: { $in: ids.map(oid) } },
-        { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray() : Promise.resolve([]),
+    const unassignedVisitIds = visits.filter(visit => ['SCHEDULED', 'OFFERED'].includes(visit.state) && !visit.sitterId).map(visit => visit._id);
+    const [approvedChanges, pendingOfferRows] = await Promise.all([
       connection.db.collection('bookingchangerequests').find(
         changeIds.length
           ? { $or: [{ _id: { $in: changeIds }, state: 'APPROVED' }, { bookingId: booking._id, state: 'APPROVED' }] }
           : { bookingId: booking._id, state: 'APPROVED' },
         { projection: { items: 1, resolvedAt: 1 }, maxTimeMS: 2000 }
       ).sort({ resolvedAt: -1, _id: -1 }).limit(60).toArray(),
-      unassignedVisitIds.length ? connection.db.collection('employeevisitoffers').distinct('visitId',
-        { visitId: { $in: unassignedVisitIds }, state: 'PENDING', deadline: { $gt: new Date(clock()) } },
-        { maxTimeMS: 2000 }
-      ) : Promise.resolve([])
+      unassignedVisitIds.length ? connection.db.collection('employeevisitoffers').find(
+        { visitId: { $in: unassignedVisitIds }, state: 'PENDING', deadline: { $gt: new Date(asOf) } },
+        { projection: { visitId: 1, sitterId: 1, offeredAt: 1 }, maxTimeMS: 2000 }
+      ).sort({ offeredAt: -1, _id: 1 }).limit(300).toArray() : Promise.resolve([])
     ]);
+    const ids = [...new Set([
+      ...(includeCustomerName ? [booking.customerId] : []),
+      ...original.map(visit => visit.requestedSitterId),
+      ...visits.map(visit => visit.sitterId),
+      ...pendingOfferRows.map(offer => offer.sitterId)
+    ].filter(Boolean).map(String))].filter(validOid);
+    const users = ids.length ? await connection.db.collection('users').find({ _id: { $in: ids.map(oid) } },
+      { projection: { displayName: 1 }, maxTimeMS: 2000 }).toArray() : [];
     const names = new Map(users.map(user => [String(user._id), user.displayName]));
     const originalLocations = new Map(original.map(visit => [String(visit._id), visit.location ?? null]));
     const originalSlots = new Map(original.map(visit => [String(visit._id), { startAt: visit.startAt ?? null, endAt: visit.endAt ?? null }]));
@@ -153,7 +154,19 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
         if (key && !latestApprovedItemByVisitId.has(key)) latestApprovedItemByVisitId.set(key, entry);
       }
     }
-    const pendingOfferVisitIds = new Set(pendingOffers.map(String));
+    const pendingOfferVisitIds = new Set();
+    const invitedSitterNamesByVisitId = new Map();
+    for (const offer of pendingOfferRows) {
+      const visitKey = String(offer.visitId);
+      pendingOfferVisitIds.add(visitKey);
+      const displayName = personName(names, offer.sitterId);
+      if (!displayName) continue;
+      const list = invitedSitterNamesByVisitId.get(visitKey) ?? [];
+      if (!list.includes(displayName)) {
+        list.push(displayName);
+        invitedSitterNamesByVisitId.set(visitKey, list);
+      }
+    }
     const bookingCode = booking.bookingCode ?? booking.code ?? null;
     const buildPreviousSlot = (visit, oldStartAt, oldEndAt) => {
       const oldStartMs = validTimestamp(oldStartAt);
@@ -238,7 +251,12 @@ export function createBookingDetailsService({ connection, clock = Date.now }) {
           ...(visit.assignedAt ? { assignedAt: visit.assignedAt } : {}),
           ...(visit.acceptedAt ? { acceptedAt: visit.acceptedAt } : {}),
           ...previousSlotFor(visit),
-          ...(pendingOfferVisitIds.has(String(visit._id)) ? { hasPendingOffer: true } : {}),
+          ...(pendingOfferVisitIds.has(String(visit._id)) ? {
+            hasPendingOffer: true,
+            ...(invitedSitterNamesByVisitId.get(String(visit._id))?.length
+              ? { invitedSitterNames: invitedSitterNamesByVisitId.get(String(visit._id)) }
+              : {})
+          } : {}),
           ...(visit.location === 'FACILITY' && visit.snapshots?.pickup ? { pickup: {
             addressText: visit.snapshots.pickup.addressText, distanceMeters: visit.snapshots.pickup.distanceMeters,
             feeVnd: visit.snapshots.pickup.feeVnd, pickedUpAt: visit.pickedUpAt ?? null, returnedAt: visit.returnedAt ?? null,
