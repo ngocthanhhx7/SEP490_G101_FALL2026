@@ -103,7 +103,9 @@ export function createNeedsActionService({ repository, clock = Date.now, cursorS
         late: row.state === 'ASSIGNED' && !row.checkInAt && row.startAt instanceof Date && row.startAt.getTime() <= now - 15 * MINUTE,
         ...(!needs ? { pendingInvitationCount: row.state === 'SCHEDULED' ? (offerCounts.get(String(row._id)) ?? 0) : 0 } : {}),
         ...(row.state === 'ASSIGNED' && !row.checkInAt && withdrawalRequiresCustomerConfirmation(row) && { withdrawalRequiresCustomerConfirmation: true }),
-        ...(isReleasedAfterWithdrawal(row) && !row.requestedSitterId ? { canReassignAfterWithdrawal: true } : {}),
+        ...(isReleasedAfterWithdrawal(row) && !row.requestedSitterId && row.endAt instanceof Date && row.endAt.getTime() > now
+          ? { canReassignAfterWithdrawal: true }
+          : {}),
         reviewCode: row.dispatchReview?.code ?? null,
         ...(needs ? { reasons: reasonsOfVisit(row, now), staffCancelReasons: eligibleStaffCancelReasons({ visit: row, booking: row.__booking, now }) } : {}) };
     });

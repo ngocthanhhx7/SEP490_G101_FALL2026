@@ -33,11 +33,22 @@ export function withdrawalRequiresCustomerConfirmation(visit) {
   return Boolean(visit.requestedSitterId) && hasPendingWithdrawal(visit);
 }
 
+const toTimestamp = value => {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string' || typeof value === 'number') return new Date(value).getTime();
+  return Number.NaN;
+};
+
 export function isReleasedAfterWithdrawal(visit) {
-  return visit?.state === 'SCHEDULED'
-    && !visit.sitterId
-    && !visit.checkInAt
-    && Boolean(visit.withdrawalDispatch?.sitterId);
+  if (visit?.state !== 'SCHEDULED' || visit.sitterId || visit.checkInAt) return false;
+  const releasedSitterId = visit.withdrawalDispatch?.sitterId;
+  if (!releasedSitterId || visit.withdrawalDecision?.decision !== 'RELEASE') return false;
+  const note = visit.handoverNote;
+  if (!note || !VISIT_WITHDRAWAL_REASONS.includes(note.reasonCode)) return false;
+  if (!note.previousSitterId || String(note.previousSitterId) !== String(releasedSitterId)) return false;
+  const decisionAt = toTimestamp(visit.withdrawalDecision.at);
+  const flaggedAt = toTimestamp(note.flaggedAt);
+  return Number.isFinite(decisionAt) && Number.isFinite(flaggedAt) && decisionAt === flaggedAt;
 }
 
 export async function publishDispatchReviewRequired({ events, notifications, actorId, visitId, version, at, session }) {

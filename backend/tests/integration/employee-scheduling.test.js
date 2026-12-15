@@ -41,6 +41,7 @@ import { createMongoSitterProfileRepository } from '../../src/services/dashboard
 import { createSitterProfileService } from '../../src/services/dashboards/sitter-profile.service.js';
 import { createSitterListService } from '../../src/services/dashboards/sitter-list.service.js';
 import { workflowHash } from '../../src/services/care/workflow-snapshot.service.js';
+import { isReleasedAfterWithdrawal, releaseSuspendedSitterWork } from '../../src/services/employee-scheduling/visit-withdrawal.service.js';
 
 const oid = () => new mongoose.Types.ObjectId(), clock = () => Date.parse('2026-10-30T03:00:00Z');
 const actor = role => ({ userId: String(oid()), state: 'ACTIVE', roles: [role], authEpoch: 0 });
@@ -1452,6 +1453,8 @@ test('UC-38 ST-BKG-24: after Staff approves a non-directed sitter withdrawal, Vi
   }, `bkg24-withdraw-${row._id}`).expect(200)).body.data;
 
   await decideWithdrawal(row, staff, submitted.version).expect(200);
+  const releasedAfterApproval = await connection.collection('visits').findOne({ _id: row._id });
+  expect(isReleasedAfterWithdrawal(releasedAfterApproval)).toBe(true);
 
   // Automatic GBR-21 re-offering creates a pending offer for replacement, while Visit Board still exposes Reassign.
   const { EmployeeVisitOffer } = module.repository.models;
@@ -1495,6 +1498,164 @@ test('UC-38 ST-BKG-24: after Staff approves a non-directed sitter withdrawal, Vi
   expect(await connection.collection('notifications').countDocuments({
     eventType: 'VisitHandoverRequired', 'metadata.visitId': String(row._id), recipientId: replacement.userId
   })).toBe(1);
+});
+
+test('UC-38 #962: isReleasedAfterWithdrawal returns false for DAY_OFF_APPROVED, SITTER_SUSPENDED, and stale withdrawalDecision after day-off', async () => {
+  const staffHeaders = {
+    'x-test-actor': staff.userId,
+    'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost',
+    Origin: 'http://localhost'
+  };
+  const headersFor = agent => ({
+    'x-test-actor': agent.userId,
+    'x-csrf-token': 'synthetic-csrf',
+    Host: 'localhost',
+    Origin: 'http://localhost'
+  });
+  const makeIsolatedSitter = async () => {
+    const s = await employee({ configure: false });
+    await module.repository.areas.replaceMine({ actor: s, areas: ['DISTRICT_HOAN_KIEM'], expectedVersion: 0, idempotencyKey: `iso-area-${s.userId}` });
+    await seedLegacyAvailability(s);
+    return s;
+  };
+  const makeAssignedVisit = async ({ sitter, start, serviceId: dedicatedService }) => {
+    const row = await visit({ start, areaCode: 'DISTRICT_HOAN_KIEM' });
+    await connection.collection('visits').updateOne({ _id: row._id }, {
+      $set: {
+        serviceId: dedicatedService,
+        sitterId: new mongoose.Types.ObjectId(sitter.userId),
+        state: 'ASSIGNED',
+        assignedAt: new Date(clock()),
+        'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), pets: row.snapshots.pets }
+      },
+      $inc: { version: 1 }
+    });
+    await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+    return row;
+  };
+  const approveDayOffFor = async (sitter, dateStr, keyPrefix) => {
+    const base = '/api/v1/employee-scheduling/day-off-requests';
+    const me = await request(app).get(`${base}/me`).set(headersFor(sitter)).expect(200);
+    const created = await request(app).post(base)
+      .set(headersFor(sitter))
+      .set('Idempotency-Key', `${keyPrefix}-submit`)
+      .send({ startDate: dateStr, endDate: dateStr, reason: 'Nghỉ phép đã duyệt', expectedVersion: me.body.data.expectedVersion })
+      .expect(200);
+    const reqId = created.body.data.request.id;
+    const detail = await request(app).get(`${base}/${reqId}`).set(staffHeaders).expect(200);
+    await request(app).post(`${base}/${reqId}/approve`)
+      .set(staffHeaders)
+      .set('Idempotency-Key', `${keyPrefix}-approve`)
+      .send(dayOffDecision(detail.body.data, 'Duyệt nghỉ phép'))
+      .expect(200);
+  };
+  const expectNotReassignableAfterRelease = async (row, candidateSitter) => {
+    const doc = await connection.collection('visits').findOne({ _id: row._id });
+    expect(isReleasedAfterWithdrawal(doc)).toBe(false);
+    const allBoard = await request(app).get(`${withdrawalRoot}/visit-board?tab=all&visitId=${row._id}`).set(staffHeaders).expect(200);
+    expect(allBoard.body.data.items).toHaveLength(1);
+    expect(allBoard.body.data.items[0].canReassignAfterWithdrawal).toBeUndefined();
+    const detailRes = await request(app).get(`${withdrawalPath(row)}/reassignment`).set(staffHeaders).expect(409);
+    expect(detailRes.body.error.code).toBe('VISIT_NOT_REASSIGNABLE');
+    const postRes = await request(app).post(`${withdrawalPath(row)}/reassignments`)
+      .set({ ...staffHeaders, 'Idempotency-Key': `reject-reassign-${row._id}` })
+      .send({ expectedVersion: doc.version, sitterId: candidateSitter.userId, reason: 'Không được đổi người theo luồng rút ca' })
+      .expect(409);
+    expect(postRes.body.error.code).toBe('REASSIGN_VISIT_CHANGED');
+    return doc;
+  };
+
+  const dedicatedService = oid();
+  const sitterDayOff = await makeIsolatedSitter();
+  const sitterSuspended = await makeIsolatedSitter();
+  const sitterPriorWithdraw = await makeIsolatedSitter();
+  const sitterSecondDayOff = await makeIsolatedSitter();
+  const candidate = await makeIsolatedSitter();
+  await connection.collection('aisitterprofiles').updateMany({
+    userId: { $in: [sitterDayOff, sitterSuspended, sitterPriorWithdraw, sitterSecondDayOff, candidate].map(s => new mongoose.Types.ObjectId(s.userId)) }
+  }, { $set: { serviceIds: [dedicatedService] } });
+
+  // Case 1: Released via DAY_OFF_APPROVED -> false (keeps day-off flow intact).
+  const dayOffVisit = await makeAssignedVisit({ sitter: sitterDayOff, start: '2026-11-05T03:00:00Z', serviceId: dedicatedService });
+  await approveDayOffFor(sitterDayOff, '2026-11-05', `dayoff-${dayOffVisit._id}`);
+  const releasedByDayOff = await expectNotReassignableAfterRelease(dayOffVisit, candidate);
+  expect(releasedByDayOff).toMatchObject({
+    state: 'SCHEDULED',
+    sitterId: null,
+    handoverRequired: true,
+    handoverNote: { reasonCode: 'DAY_OFF_APPROVED' }
+  });
+
+  // Case 2: Released via SITTER_SUSPENDED -> false (keeps suspension flow intact).
+  const suspendedVisit = await makeAssignedVisit({ sitter: sitterSuspended, start: '2026-11-06T03:00:00Z', serviceId: dedicatedService });
+  const suspendSession = await connection.startSession();
+  let suspendResult;
+  try {
+    await suspendSession.withTransaction(async () => {
+      suspendResult = await releaseSuspendedSitterWork({
+        connection,
+        sitterId: sitterSuspended.userId,
+        actorId: staff.userId,
+        reason: 'Tạm đình chỉ tài khoản',
+        at: new Date(clock()),
+        session: suspendSession,
+        autoRequeue: false
+      });
+    });
+  } finally {
+    await suspendSession.endSession();
+  }
+  expect(suspendResult.requeueTargets.map(item => item.visitId)).toContain(String(suspendedVisit._id));
+  const releasedBySuspend = await expectNotReassignableAfterRelease(suspendedVisit, candidate);
+  expect(releasedBySuspend).toMatchObject({
+    state: 'SCHEDULED',
+    sitterId: null,
+    handoverRequired: true,
+    handoverNote: { reasonCode: 'SITTER_SUSPENDED' }
+  });
+
+  // Case 3: Previously released by withdrawal approval (stale withdrawalDecision remains on document),
+  // later reassigned/accepted by another sitter and released by DAY_OFF_APPROVED -> false.
+  const mixedVisit = await visit({ start: '2026-11-07T03:00:00Z', areaCode: 'DISTRICT_HOAN_KIEM' });
+  await connection.collection('visits').updateOne({ _id: mixedVisit._id }, {
+    $set: { serviceId: dedicatedService, 'snapshots.care': { schemaVersion: 1, capturedAt: new Date(clock()), pets: mixedVisit.snapshots.pets } }
+  });
+  const firstOffer = await module.dispatch.invite(staff, String(mixedVisit._id), { expectedVersion: 0, sitterId: sitterPriorWithdraw.userId }, `mixed-offer1-${mixedVisit._id}`);
+  await module.dispatch.offers.accept(sitterPriorWithdraw, firstOffer.offerId, 0, `mixed-accept1-${mixedVisit._id}`);
+  const withdrawOpts = (await readWithdrawal(mixedVisit, sitterPriorWithdraw).expect(200)).body.data;
+  const withdrawReq = (await sendWithdrawal(mixedVisit, sitterPriorWithdraw, {
+    expectedVersion: withdrawOpts.version, expectedMode: withdrawOpts.mode, reasonCode: 'FAMILY_EMERGENCY', note: 'Bận việc gia đình'
+  }, `mixed-withdraw-${mixedVisit._id}`).expect(200)).body.data;
+  await decideWithdrawal(mixedVisit, staff, withdrawReq.version).expect(200);
+
+  const afterFirstWithdrawal = await connection.collection('visits').findOne({ _id: mixedVisit._id });
+  expect(isReleasedAfterWithdrawal(afterFirstWithdrawal)).toBe(true);
+
+  // Backdate the earlier withdrawal approval timestamp to simulate an earlier release,
+  // then assign sitterSecondDayOff and approve their day-off at current clock().
+  const earlierAt = new Date(clock() - 60000);
+  await connection.collection('visits').updateOne({ _id: mixedVisit._id }, {
+    $set: { 'withdrawalDecision.at': earlierAt, 'handoverNote.flaggedAt': earlierAt }
+  });
+  const afterBackdate = await connection.collection('visits').findOne({ _id: mixedVisit._id });
+  const existingOffer = await module.repository.models.EmployeeVisitOffer.findOne({
+    visitId: mixedVisit._id, sitterId: sitterSecondDayOff.userId, state: 'PENDING'
+  }).lean();
+  const offerIdToAccept = existingOffer
+    ? String(existingOffer._id)
+    : (await module.dispatch.invite(staff, String(mixedVisit._id), { expectedVersion: afterBackdate.version, sitterId: sitterSecondDayOff.userId }, `mixed-offer2-${mixedVisit._id}`)).offerId;
+  await module.dispatch.offers.accept(sitterSecondDayOff, offerIdToAccept, existingOffer?.version ?? 0, `mixed-accept2-${mixedVisit._id}`);
+  await approveDayOffFor(sitterSecondDayOff, '2026-11-07', `mixed-dayoff-${mixedVisit._id}`);
+
+  const releasedAfterPriorWithdrawThenDayOff = await expectNotReassignableAfterRelease(mixedVisit, candidate);
+  expect(releasedAfterPriorWithdrawThenDayOff.withdrawalDecision).toMatchObject({ decision: 'RELEASE', at: earlierAt });
+  expect(releasedAfterPriorWithdrawThenDayOff.handoverNote).toMatchObject({ reasonCode: 'DAY_OFF_APPROVED', flaggedAt: new Date(clock()) });
+  // Even if reasonCode matched a withdrawal reason, a stale withdrawalDecision timestamp must still return false.
+  expect(isReleasedAfterWithdrawal({
+    ...releasedAfterPriorWithdrawThenDayOff,
+    handoverNote: { ...releasedAfterPriorWithdrawThenDayOff.handoverNote, reasonCode: 'FAMILY_EMERGENCY' }
+  })).toBe(false);
 });
 
 
