@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { MSG15 } from '../../constants/common-messages.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
 import { primaryRole } from '../../utils/role-access.js';
 import { CalendarDays, ChevronDown, ChevronRight, MapPin, Search, ShieldCheck, X } from 'lucide-react';
@@ -57,7 +58,9 @@ function FaqItem({ item }) {
 export function ContactPage({ send = sendContactMessage }) {
   const compact = usePhoneApp();
   const { user } = useSession({ optional: true });
-  const sitter = primaryRole(user) === 'PET_SITTER';
+  const role = primaryRole(user);
+  const sitter = role === 'PET_SITTER';
+  const internalRole = ['STAFF', 'SALE_STAFF', 'ADMIN'].includes(role);
   const { hash, state } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -107,7 +110,7 @@ export function ContactPage({ send = sendContactMessage }) {
       {compact && <div className="pwc-contact-entry">
         <Link to={sitter ? '/sitter/schedule' : '/account/bookings'}>{sitter ? 'Xem ca làm' : 'Về lịch hẹn'}</Link>
         {!sitter && <Link to="/customer/product-orders">Về đơn mua hàng</Link>}
-        <Button onClick={() => setOpen(true)}>Viết lời nhắn</Button>
+        {!internalRole && <Button onClick={() => setOpen(true)}>Viết lời nhắn</Button>}
       </div>}
     </section>
     <section className="pwc-contact-help pwc-contact-container" aria-labelledby="pwc-contact-help-title">
@@ -136,15 +139,17 @@ export function ContactPage({ send = sendContactMessage }) {
           </p>}
         </div>
         {filtered.map(item => <FaqItem key={item.question} item={item} />)}
-        {!filtered.length && (compact
+        {!filtered.length && !internalRole && (compact
           ? <Button variant="ghost" onClick={() => setOpen(true)}>Gửi lời nhắn</Button>
           : <a href="#send-message" onClick={() => contactSection.current?.focus({ preventScroll: true })}>Gửi lời nhắn</a>)}
       </section>
     </section>
     {!sitter && <div id="storefront-directory" tabIndex={-1}>
-      <StorefrontLocations onMessage={compact ? () => setOpen(true) : undefined} />
+      <StorefrontLocations onMessage={compact && !internalRole ? () => setOpen(true) : undefined} />
     </div>}
-    <section ref={contactSection} className="pwc-contact-message" id="send-message" aria-label="Gửi lời nhắn" tabIndex={compact ? undefined : -1}>
+    {internalRole ? <section className="pwc-contact-message pwc-contact-container" aria-label="Gửi lời nhắn" role="alert">
+      <p>{MSG15}</p>
+    </section> : <section ref={contactSection} className="pwc-contact-message" id="send-message" aria-label="Gửi lời nhắn" tabIndex={compact ? undefined : -1}>
       {compact ? <Dialog open={open} onClose={() => setOpen(false)} title="Gửi lời nhắn"
         className="mobile-flow-dialog" dismissible={!form.busy}>{messageForm}</Dialog>
         : <div className="pwc-contact-container pwc-contact-message-layout">
@@ -167,6 +172,6 @@ export function ContactPage({ send = sendContactMessage }) {
             {messageForm}
           </div>
         </div>}
-    </section>
+    </section>}
   </div>;
 }

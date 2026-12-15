@@ -205,7 +205,7 @@ export function createApp({
     }
   }
   registerModules(app, [
-    contactModule(context),
+    contactModule({ ...context, sessionService: auth?.sessionService }),
     storefrontSupportModule({ ...context, sessionService: auth?.sessionService, logger,
       readCatalog: publicCatalog?.publicList }),
     healthModule(context),

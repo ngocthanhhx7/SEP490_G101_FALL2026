@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { Button, Input, Select } from '../../components/ui/index.js';
+import { MSG15 } from '../../constants/common-messages.js';
 import { composeFullName, validateStructuredName } from '../../utils/person-name.js';
 import { PolicyContextLinks } from './policies/PolicyLinks.jsx';
 
@@ -86,9 +87,10 @@ export function useContactMessageForm(send) {
         kind: 'error',
         text: error?.code === 'CONTACT_DELIVERY_UNCERTAIN'
           ? 'Chưa xác nhận được kết quả gửi. Thư có thể đã được tiếp nhận. Vui lòng kiểm tra trước khi gửi lại.'
-          : error?.status === 429 ? 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'
-            : error?.status === 422 ? 'Kiểm tra lại thông tin liên hệ và nội dung lời nhắn.'
-              : 'Chưa thể gửi email. Nội dung của bạn vẫn còn trong biểu mẫu. Vui lòng thử lại sau.',
+          : error?.status === 403 ? MSG15
+            : error?.status === 429 ? 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'
+              : error?.status === 422 ? 'Kiểm tra lại thông tin liên hệ và nội dung lời nhắn.'
+                : 'Chưa thể gửi email. Nội dung của bạn vẫn còn trong biểu mẫu. Vui lòng thử lại sau.',
       });
     } finally {
       sending.current = false;
