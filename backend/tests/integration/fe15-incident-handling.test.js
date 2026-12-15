@@ -10,6 +10,7 @@ const ACTORS = {
   sitter: { userId: 'sitter-fe15', sessionId: 'session-sitter-fe15', roles: ['PET_SITTER'], state: 'ACTIVE', expiresAt: 4102444800000 },
   other: { userId: 'other-fe15', sessionId: 'session-other-fe15', roles: ['CUSTOMER'], state: 'ACTIVE', expiresAt: 4102444800000 },
   staff: { userId: 'staff-fe15', sessionId: 'session-staff-fe15', roles: ['STAFF'], state: 'ACTIVE', expiresAt: 4102444800000 },
+  saleStaff: { userId: 'sale-fe15', sessionId: 'session-sale-fe15', roles: ['SALE_STAFF'], state: 'ACTIVE', expiresAt: 4102444800000 },
   admin: { userId: 'admin-fe15', sessionId: 'session-admin-fe15', roles: ['ADMIN'], state: 'ACTIVE', expiresAt: 4102444800000 }
 };
 
@@ -44,14 +45,15 @@ function createFixture() {
   };
   const repository = {
     async runForVisitActor(_actor, visitId, work) { return work(tx, visitId); },
-    async runForCase(_actor, caseId, work) { return work(tx, caseId); }
+    async runForCase(_actor, caseId, work) { return work(tx, caseId); },
+    listIncidents: tx.listIncidents
   };
   const service = createIncidentService({ repository, clock: () => NOW });
   const sessionPort = { authenticate: async req => ACTORS[req.get('x-test-actor')] ?? null,
     verifyCsrf: async (_actor, token) => token === 'synthetic-csrf' };
   const app = express(); app.use(express.json());
   app.use('/api/v1', createIncidentRouter({ service, sessionPort, allowedOrigins: ['http://localhost'], clock: () => NOW.getTime() }));
-  app.use((error, _req, res, _next) => res.status(error.status ?? 500).json({ error: { code: error.code, details: error.details } }));
+  app.use((error, _req, res, _next) => res.status(error.status ?? 500).json({ error: { code: error.code, message: error.message, details: error.details } }));
   const api = (actor, method, path) => {
     const req = request(app)[method](path).set('x-test-actor', actor);
     if (method !== 'get') req.set('Origin', 'http://localhost').set('Host', 'localhost').set('X-CSRF-Token', 'synthetic-csrf');
@@ -169,6 +171,23 @@ describe('FE-15 UC-47/UC-48 - Incident Handling', () => {
     });
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('FORBIDDEN');
+  });
+  test('IT-FE15-UC86-01 restricts GET /api/v1/incidents to Staff and Admin while preserving visit incident reporting', async () => {
+    const fixture = createFixture();
+    await fixture.report('sitter', 'fe15-uc86-report-01').expect(201);
+    for (const denied of ['customer', 'sitter', 'saleStaff']) {
+      const response = await fixture.api(denied, 'get', '/api/v1/incidents').expect(403);
+      expect(response.body.error).toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'You do not have permission to open this page.'
+      });
+    }
+    for (const allowed of ['staff', 'admin']) {
+      const response = await fixture.api(allowed, 'get', '/api/v1/incidents').expect(200);
+      expect(response.body.data.items).toHaveLength(1);
+    }
+    await fixture.api('sitter', 'get', '/api/v1/incidents/config').expect(200);
+    await fixture.api('customer', 'get', '/api/v1/incidents/config').expect(200);
   });
   // UC48-07..16 use the Mongo-backed incident-resolution, staff-visit-cancellation
   // and finance-source-writers suites for the cross-module effects.

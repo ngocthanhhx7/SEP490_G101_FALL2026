@@ -36,3 +36,24 @@ test("INCIDENT-02-UTCID03 [A] Chưa đăng nhập không được xem danh sách
   const f = fixture();
   await expect(f.service.list({ actor: null })).rejects.toMatchObject({ code: 'UNAUTHENTICATED', status: 401 });
 });
+
+// SRS: Screen #57, UC-86 View Incidents (R3 14/12): chỉ Staff và Admin được xem danh sách sự cố.
+test("INCIDENT-02-UTCID04 [A] Customer và Pet Sitter không được mở danh sách sự cố toàn hệ thống", async () => {
+  const f = fixture();
+  for (const actor of [f.customer, f.sitter]) {
+    await expect(f.service.list({ actor })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      status: 403,
+      message: 'You do not have permission to open this page.'
+    });
+  }
+  expect(f.repository.listIncidents).not.toHaveBeenCalled();
+});
+
+test("INCIDENT-02-UTCID05 [N] Admin xem được danh sách sự cố theo GBR-03", async () => {
+  const f = fixture();
+  const admin = { ...f.staff, userId: 'admin-1', roles: ['ADMIN'] };
+  const actual = await f.service.list({ actor: admin });
+  expect(actual.items).toHaveLength(1);
+  expect(f.repository.listIncidents).toHaveBeenCalledWith(expect.objectContaining({ actor: admin }));
+});

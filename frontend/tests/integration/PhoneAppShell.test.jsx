@@ -56,6 +56,7 @@ test('UC-79 is accessible from the Pet Sitter account hub only', () => {
   try {
     const view = render(<MemoryRouter><MobileAccountHub role="PET_SITTER" user={{ displayName: 'Demo' }} logout={() => {}} /></MemoryRouter>);
     expect(screen.getByRole('link', { name: /Xin nghỉ/ })).toHaveAttribute('href', '/sitter/day-off');
+    expect(screen.queryByRole('link', { name: /Sự cố/ })).not.toBeInTheDocument();
     view.rerender(<MemoryRouter><MobileAccountHub role="CUSTOMER" user={{ displayName: 'Demo' }} logout={() => {}} /></MemoryRouter>);
     expect(screen.queryByRole('link', { name: /Xin nghỉ/ })).not.toBeInTheDocument();
     view.unmount();

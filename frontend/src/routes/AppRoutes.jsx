@@ -834,13 +834,13 @@ export function AppRoutes({
           <Route path="staff/visits/:visitId/reassign" element={<EmployeeScheduleRoute view="reassign" />} />
           <Route path="admin/dispatch" element={<LegacyDispatchRoute />} />
           <Route path="staff/bookings/:bookingId" element={<StaffBookingDetailPage />} />
+          <Route path="incidents" element={<IncidentRoute view="list" />} />
         </Route>
       </Route>
       <Route element={<RequireSession roles={['CUSTOMER', 'PET_SITTER', 'STAFF', 'ADMIN']} />}>
         <Route element={<AccountWorkspace />}>
           <Route path="visits/:visitId/incidents/new" element={<IncidentRoute view="report" />} />
           <Route path="cases/:caseId" element={<IncidentRoute view="detail" />} />
-          <Route path="incidents" element={<IncidentRoute view="list" />} />
         </Route>
       </Route>
       <Route path="install" element={<InstallAppPage />} />
