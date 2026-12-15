@@ -26,7 +26,7 @@ export function createServiceBasketApi(options) {
       if (body.directory === true && value.nextPage !== null && (!Number.isSafeInteger(value.nextPage) || value.nextPage !== (body.page ?? 1) + 1)) throw new ApiError('INVALID_RESPONSE');
       return value;
     },
-    async addresses({ signal } = {}) { return request('/pet-care/addresses', { signal }); },
+    async addresses({ signal } = {}) { return request('/pet-care/addresses/manage', { signal }); },
     async confirm(body, idempotencyKey) {
       const response = await request('/checkout/bookings', { method: 'POST', body, idempotencyKey });
       if (response.pending) throw new ApiError('COMMAND_PENDING', 202);
