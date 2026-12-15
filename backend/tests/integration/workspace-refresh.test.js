@@ -125,24 +125,34 @@ test('combo revisions preserve the complete prior policy, reject stale edits and
   await request(app).post(path).set(headers(staff)).send(body).expect(403);
   await request(app).post(path).set(headers(admin)).send({ ...body, expectedVersion: 2, comboMaxBps: 1001 }).expect(422);
   await request(app).post(path).set(headers(admin)).send({
-    ...body, expectedVersion: 2, comboPerVisitBps: 1000, comboMaxBps: 1000
+    ...body, expectedVersion: 2, comboPerVisitBps: 1000, comboMaxBps: 900
   }).expect(422);
   await request(app).post(path).set(headers(admin)).send({
-    ...body, expectedVersion: 2, comboPerVisitBps: 500, comboMaxBps: 500
-  }).expect(422);
+    ...body, expectedVersion: 2, comboPerVisitBps: 1000, comboMaxBps: 1000
+  }).expect(201);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 3, comboPerVisitBps: 500, comboMaxBps: 500
+  }).expect(201);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 4, comboPerVisitBps: 0, comboMaxBps: 0
+  }).expect(201);
+  await request(app).post(path).set(headers(admin)).send({
+    ...body, expectedVersion: 5, comboPerVisitBps: 100, comboMaxBps: 1000
+  }).expect(201);
   const rows = await connection.models.PricingPolicy.find({ serviceId }).sort({ version: 1 }).lean();
-  expect(rows).toHaveLength(2); expect(rows[0].comboPerVisitBps).toBe(100); expect(rows[1].comboPerVisitBps).toBe(200);
+  expect(rows).toMatchObject([
+    { version: 1, comboPerVisitBps: 100, comboMaxBps: 1000 },
+    { version: 2, comboPerVisitBps: 200, comboMaxBps: 1000 },
+    { version: 3, comboPerVisitBps: 1000, comboMaxBps: 1000 },
+    { version: 4, comboPerVisitBps: 500, comboMaxBps: 500 },
+    { version: 5, comboPerVisitBps: 0, comboMaxBps: 0 },
+    { version: 6, comboPerVisitBps: 100, comboMaxBps: 1000 }
+  ]);
   expect(rows[1].rules).toEqual(policy.toObject().rules); expect(rows[1].billingMode).toBe(policy.billingMode);
   expect(rows[1].unitMinutes).toBe(policy.unitMinutes); expect(rows[1].approvedBy.toString()).toBe(admin.user.id);
   const quote = calculateQuote({ baseAmountVnd: 100000, priceVersion: 1, policy: rows[1],
     pets: [{ species: 'DOG', weightKg: 3, traits: [], breedCode: 'synthetic-dog' }], durationMinutes: rows[1].unitMinutes, visitCount: 3 });
   expect(quote.lines.find(row => row.code === 'COMBO_DISCOUNT').bps).toBe(600);
-  await request(app).post(path).set(headers(admin)).send({
-    ...body, expectedVersion: 2, comboPerVisitBps: 0, comboMaxBps: 0
-  }).expect(201);
-  await request(app).post(path).set(headers(admin)).send({
-    ...body, expectedVersion: 3, comboPerVisitBps: 100, comboMaxBps: 1000
-  }).expect(201);
 });
 
 test('transactional scheduling messages are private, idempotent and rollback with the event', async () => {
