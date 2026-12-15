@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { Types } from 'mongoose';
 import { startMemoryMongo } from './support/memory-mongo.js';
-import { knownDefect } from './support/known-defect.js';
 import { DEMO_WORK_AREAS } from '../../../src/constants/demo-work-areas.js';
 import { createEmployeeDispatchService } from '../../../src/services/employee-scheduling/employee-dispatch.service.js';
 import { createEmployeeScheduleRepository } from '../../../src/services/employee-scheduling/employee-schedule.repository.js';
@@ -77,19 +76,15 @@ describe('EXEC-VISIT-04 checkOut', () => {
     expect(saved.version).toBe(first.version);
   });
   // Only visits saved by an older version have the empty checklistPhotoIds list; the current code never writes it.
-  const legacyCheckOut = async () => {
+  it('EXEC-VISIT-04-UTCID07 legacy visit with completed checklist, check-out photo, and customer note completes without per-item photos', async () => {
     const mediaId = 'b'.repeat(64);
     const row = await visit({ state: 'IN_PROGRESS', sitterId, startAt: new Date(NOW - HOUR), endAt: new Date(NOW), checkInAt: new Date(NOW - HOUR), evidenceRefs: [], checklistPhotoIds: [], customerNote: 'Bé ăn uống bình thường.',
       checklist: [{ itemId: 'feed', status: 'DONE' }], snapshots: { serviceName: 'Chăm sóc giả lập', pets: [], checklistItemIds: ['feed'], employeeServiceNetVnd: 100000 } }, { state: 'IN_PROGRESS' });
     await db.col('privateimages').insertOne({ _id: mediaId, ownerId: sitterId, state: 'READY', contentDigest: 'd'.repeat(64), byteLength: 1024 });
-    return { row, result: finance.checkOut({ actor: sitter, visitId: String(row._id), expectedVersion: 0, idempotencyKey: 'r51-legacy-checkout', mediaId }) };
-  };
-  it('EXEC-VISIT-04-UTCID07 legacy visit with completed checklist, check-out photo, and customer note completes without per-item photos', knownDefect({
-    report3: async () => { await expect((await legacyCheckOut()).result).resolves.toMatchObject({ state: 'COMPLETED' }); },
-    current: async () => {
-      const { row, result } = await legacyCheckOut();
-      await expect(result).rejects.toMatchObject({ status: 409, code: 'CHECKLIST_PHOTO_REQUIRED' });
-      expect(await db.col('visits').findOne({ _id: row._id })).toMatchObject({ state: 'IN_PROGRESS' });
-    }
-  }));
+    const result = await finance.checkOut({ actor: sitter, visitId: String(row._id), expectedVersion: 0, idempotencyKey: 'r51-legacy-checkout', mediaId });
+    expect(result).toMatchObject({ state: 'COMPLETED' });
+    expect(await db.col('visits').findOne({ _id: row._id })).toMatchObject({
+      state: 'COMPLETED', evidenceRefs: [{ kind: 'CHECK_OUT', mediaId }], checklistPhotoIds: []
+    });
+  });
 });
