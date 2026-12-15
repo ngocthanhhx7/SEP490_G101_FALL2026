@@ -23,6 +23,7 @@ function fixture({visitState,empty=false}={}) {
  }
  const models={Pet:{
   find:filter=>query(s=>s.pets.filter(p=>matches(p,filter))),
+  findById:id=>query(s=>s.pets.find(p=>String(p._id)===String(id))??null),
   create:jest.fn(async(rows,{session}={})=>{const s=session?.state??committed;
    if(Array.isArray(rows)) {const created=rows.map(row=>({_id:'666666666666666666666666',...row}));s.pets.push(...created);return created;}
    const created={_id:'666666666666666666666666',...rows};s.pets.push(created);return created;
@@ -61,7 +62,7 @@ test("PET-03-UTCID02 [A] Không sửa pet của Customer khác", async () => {
   const f=fixture();
   const value={...input(),expectedVersion:0};
 
-  await expect(f.update(OTHER,'pet',PET,value,KEY)).rejects.toMatchObject({code:'VERSION_CONFLICT'});
+  await expect(f.update(OTHER,'pet',PET,value,KEY)).rejects.toMatchObject({code:'FORBIDDEN',status:403});
   expect(f.state().pets.find(p=>p._id===PET).version).toBe(0);
 });
 
