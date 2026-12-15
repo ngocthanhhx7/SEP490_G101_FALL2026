@@ -305,6 +305,17 @@ test('manual full-time candidate requires explicit confirmation before DIRECT_AS
   expect(api.candidates).toHaveBeenCalledTimes(1);
 });
 
+test('picker submits refreshed evaluation.visitVersion after reloading candidates', async () => {
+  const { api } = fixture(
+    [{ sitterId: id, displayName: 'Full-time sitter', employmentType: 'FULL_TIME', canAssignDirectly: true }],
+    { evaluation: { visitId: row.id, visitVersion: row.version + 2, rankingStatus: 'SCORED' } }
+  );
+  fireEvent.click(await screen.findByRole('radio', { name: /Full-time sitter/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Giao buổi' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Xác nhận giao buổi' }));
+  await waitFor(() => expect(api.invite).toHaveBeenCalledWith(row.id, row.version + 2, 'stable-operation-key', id, 'DIRECT_ASSIGN'));
+});
+
 test('manual part-time and outside-hours candidates retain invitation action', async () => {
   fixture([{ sitterId: id, displayName: 'Part-time sitter', employmentType: 'PART_TIME', canAssignDirectly: false },
     { sitterId: blocked, displayName: 'Full-time outside', employmentType: 'FULL_TIME', canAssignDirectly: false }]);

@@ -203,14 +203,17 @@ export function DispatchSitterPicker({ row, workAreas = [], api, command, select
   function submitSelection() {
     setActionError('');
     const chosenName = selectedCandidate?.displayName ?? null;
+    const effectiveVersion = Number.isSafeInteger(result?.evaluation?.visitVersion)
+      ? result.evaluation.visitVersion
+      : row.version;
     command.execute(async key => {
       try {
         if (row.requestedSitterId && selected !== row.requestedSitterId) {
-          const response = await api.propose(row.id, { expectedVersion: row.version, startAt: row.startAt, sitterId: selected }, key);
+          const response = await api.propose(row.id, { expectedVersion: effectiveVersion, startAt: row.startAt, sitterId: selected }, key);
           onProposed?.(response.data);
           return response;
         }
-        const response = await api.invite(row.id, row.version, key, selected, expectedAction);
+        const response = await api.invite(row.id, effectiveVersion, key, selected, expectedAction);
         return response.data?.state === 'PENDING' && !response.data.sitterName && selectedCandidate?.displayName
           ? { ...response, data: { ...response.data, sitterName: selectedCandidate.displayName } }
           : response;

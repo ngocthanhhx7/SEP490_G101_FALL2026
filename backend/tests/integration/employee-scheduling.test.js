@@ -1930,6 +1930,42 @@ test('manual direct assignment revokes a pending offer, and its former recipient
     .rejects.toMatchObject({ status: 409 });
 });
 
+test('pre-opened Assign picker can direct-assign after pending offer bumps version, but still rejects real visit changes', async () => {
+  const invited = await employee(), fullTime = await employee();
+  await payroll.EmploymentContract.updateOne({ employeeId: new mongoose.Types.ObjectId(fullTime.userId) }, { $set: {
+    employmentType: 'FULL_TIME', monthlyBaseVnd: 10000000, weeklyMinutes: 2400
+  } });
+  const row = await visit(), visitId = String(row._id);
+  const initial = await module.dispatch.invite(staff, visitId, { sitterId: invited.userId, expectedVersion: 0 }, `preopen-offer-${visitId}`);
+  expect(initial.state).toBe('PENDING');
+
+  // Pre-opened picker still holds expectedVersion: 0 when Staff clicks Give visit for fullTime sitter.
+  const direct = await module.dispatch.invite(
+    staff,
+    visitId,
+    { sitterId: fullTime.userId, expectedVersion: 0, expectedAction: 'DIRECT_ASSIGN' },
+    `preopen-direct-${visitId}`
+  );
+  expect(direct).toMatchObject({ state: 'ASSIGNED', sitterId: fullTime.userId, version: 2 });
+  expect(await connection.collection('employeevisitoffers').findOne({ _id: new mongoose.Types.ObjectId(initial.offerId) }))
+    .toMatchObject({ state: 'REVOKED' });
+  expect(await connection.collection('notifications').countDocuments({
+    'metadata.visitId': visitId,
+    eventType: 'VisitAssignedDirectly'
+  })).toBe(2);
+
+  // Genuine visit modification (not an offer-only bump) must still reject with 409 VERSION_CONFLICT.
+  const changedRow = await visit(), changedVisitId = String(changedRow._id);
+  await module.dispatch.invite(staff, changedVisitId, { sitterId: invited.userId, expectedVersion: 0 }, `changed-offer-${changedVisitId}`);
+  await connection.collection('visits').updateOne({ _id: changedRow._id }, { $inc: { version: 1 } });
+  await expect(module.dispatch.invite(
+    staff,
+    changedVisitId,
+    { sitterId: fullTime.userId, expectedVersion: 0, expectedAction: 'DIRECT_ASSIGN' },
+    `changed-stale-${changedVisitId}`
+  )).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+});
+
 test('two simultaneous manual Staff assignments result in exactly one sitter holding the visit', async () => {
   const sitters = await Promise.all([employee(), employee()]);
   await payroll.EmploymentContract.updateMany({ employeeId: { $in: sitters.map(sitter => new mongoose.Types.ObjectId(sitter.userId)) } },
