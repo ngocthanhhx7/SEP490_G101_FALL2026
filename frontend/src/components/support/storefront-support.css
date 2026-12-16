@@ -164,8 +164,11 @@
   .pwc-support-shortcuts { gap: .25rem; }
 }
 
-/* Leave room for sticky booking actions on task screens. */
-.pwc-phone-app:not([data-tabs]):has(.booking-actions) .pwc-support {
+/* The draft row scrolls past the fixed 56px launcher. Keep the quote button clear of it. */
+.pwc-phone-app:has(.pwc-support-launcher) .booking-flow--mobile .booking-actions--draft {
+  padding-right: calc(4rem + max(1rem, env(safe-area-inset-right)));
+}
+.pwc-phone-app:not([data-tabs]):has(.booking-actions:not(.booking-actions--draft)) .pwc-support {
   --support-base: calc(5rem + env(safe-area-inset-bottom));
 }
 /* Only the extra contact shortcuts are limited to home and help. */

@@ -164,6 +164,22 @@ test.each(['bạn có thể làm được gì nào', 'Bạn có thể làm gì c
   }
 );
 
+test.each(['Còn giá thì sao?', 'Giá thế nào ạ?', 'Vậy giá thì sao?'])('price follow-up keeps the current topic: %s', async message => {
+  const classify = jest.fn();
+  const chat = createSupportChat({ classify });
+  for (const [question, href, guidance] of [
+    ['Tôi muốn đặt dịch vụ', '/services', /kiểm tra trước khi xác nhận/],
+    ['Mua sản phẩm', '/products', /chi tiết món đồ/]
+  ]) {
+    const { topic } = await chat({ message: question });
+    const reply = await chat({ message, previousTopic: topic, useAi: true });
+    expect(reply).toMatchObject({ topic, actions: [{ href }] });
+    expect(reply.text).toMatch(guidance);
+  }
+  expect(classify).not.toHaveBeenCalled();
+  expect((await chat({ message })).topic).toBeNull();
+});
+
 test('substantive questions and contextual follow-ups receive grounded guidance', async () => {
   const chat = createSupportChat({});
   const booking = await chat({ message: 'Chào Pô, mình muốn đặt lịch tắm cho chó' });
