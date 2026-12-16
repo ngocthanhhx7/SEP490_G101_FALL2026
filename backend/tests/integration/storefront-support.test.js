@@ -210,6 +210,18 @@ test('carries a bounded topic and sends only allowlisted words when opted in', a
   expect(classify.mock.lastCall[0]).toEqual(expect.arrayContaining(['day', 'cun', 'vong', 'deo', 'co', 'ban']));
 });
 
+test('explicit leash and collar requests still open products without a provider result', async () => {
+  const classify = jest.fn(async () => null);
+  const chat = createSupportChat({ classify });
+  const message = 'Dây để dắt cún và vòng để đeo cổ có bán không?';
+  expect(await chat({ message, useAi: true })).toMatchObject({ topic: 'products', actions: [{ href: '/products' }] });
+  expect(classify).toHaveBeenCalledTimes(1);
+  expect((await chat({ message: 'Có bán dây để dắt chó không?' })).topic).toBe('products');
+  expect(classify).toHaveBeenCalledTimes(1);
+  expect((await chat({ message: 'Dây để dắt cún dài bao nhiêu?' })).topic).toBeNull();
+  expect((await chat({ message: 'Cún khó thở sau khi mua vòng để đeo cổ' })).topic).toBe('health');
+});
+
 test('Gemini is opt-in and reuses the configured server model and key when overrides are empty', async () => {
   const env = { GEMINI_MODEL: 'gemini-existing', GEMINI_API_KEY: 'synthetic-shared', SUPPORT_GEMINI_MODEL: '', SUPPORT_GEMINI_API_KEY: '' };
   const fetchImpl = jest.fn(async () => ({ ok: false, status: 503 }));
