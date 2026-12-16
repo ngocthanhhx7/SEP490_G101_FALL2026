@@ -430,20 +430,12 @@ const ADMIN_NAVIGATION = [
     keywords: ['danh gia', 'rating', 'sao', 'nhan xet', 'san pham', 'pet sitter', 'chat luong']
   },
   {
-    label: 'Khiếu nại dịch vụ',
+    label: 'Khiếu nại',
     to: '/admin/complaints',
     group: 'Chất lượng & phản hồi',
     groupId: 'quality',
     groupIcon: 'quality',
-    keywords: ['phan hoi', 'tranh chap', 'xu ly khieu nai', 'khieu nai']
-  },
-  {
-    label: 'Khiếu nại sản phẩm',
-    to: '/admin/faulty-product-claims',
-    group: 'Chất lượng & phản hồi',
-    groupId: 'quality',
-    groupIcon: 'quality',
-    keywords: ['hang loi', 'doi tra', 'bao san pham loi']
+    keywords: ['phan hoi', 'tranh chap', 'xu ly khieu nai', 'khieu nai', 'hang loi', 'doi tra', 'bao san pham loi', 'dich vu', 'san pham']
   },
   {
     label: 'Người chăm sóc',
@@ -629,6 +621,7 @@ const navigationByRole = {
   STAFF: STAFF_NAVIGATION
 };
 function Workspace({ role }) {
+  const { pathname } = useLocation();
   const { user } = useSession();
   const shellRole = role === 'STAFF' && hasRole(user, 'ADMIN') ? 'ADMIN' : role;
   const navigationItems = (navigationByRole[shellRole] || []).map((entry) => {
@@ -643,6 +636,8 @@ function Workspace({ role }) {
     }
     return {
       ...entry,
+      ...(entry.to === '/admin/complaints' && ['/admin/faulty-product-claims', '/staff/complaints'].includes(pathname)
+        ? { to: pathname } : {}),
       end: entry.end ?? true
     };
   });

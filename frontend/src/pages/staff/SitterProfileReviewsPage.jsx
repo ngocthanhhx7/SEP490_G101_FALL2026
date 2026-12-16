@@ -1,3 +1,4 @@
+import { profileAreaLabels } from '../../utils/sitter-area-label.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { OperationsMetrics, OperationsTable, OperationsBadge } from '../../components/common/OperationsWorkspace.jsx';
 import { StaffServiceAreas } from '../../components/common/StaffServiceAreas.jsx';
@@ -7,7 +8,7 @@ import { Link } from 'react-router-dom';
 import '../sitter/sitter-public-profile.css';
 import './sitter-profile-reviews.css';
 
-const displayAreas = (row) => (Array.isArray(row?.areaLabels) ? row.areaLabels : row?.areas ?? []);
+const displayAreas = (row) => profileAreaLabels(Array.isArray(row?.areaLabels) ? row.areaLabels : row?.areas ?? []);
 
 function ProfileReview({ row, api, refresh, onLock }) {
   const [reason, setReason] = useState('');

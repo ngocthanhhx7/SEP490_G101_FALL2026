@@ -26,20 +26,7 @@
   overflow-wrap: anywhere;
 }
 
-.complaint-management .complaint-management__header h1 {
-  margin: 0 0 4px;
-  color: var(--pwc-text-primary);
-  font: 700 var(--pwc-ws-h1-size)/var(--pwc-ws-h1-line) var(--pwc-font-body);
-}
-
-.complaint-management__header {
-  margin-block-end: 1rem;
-}
-
-.complaint-management__header p {
-  color: var(--pwc-text-secondary);
-  font-size: var(--pwc-ws-body-size);
-}
+.complaint-management > .complaint-heading { margin-block-end: 1.25rem; }
 
 .complaint-management > .pwc-notice {
   margin-block-end: var(--pwc-space-4);

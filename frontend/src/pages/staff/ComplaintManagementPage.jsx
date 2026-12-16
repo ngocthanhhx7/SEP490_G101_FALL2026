@@ -1,3 +1,4 @@
+import { ComplaintHeading, EmptyComplaints } from '../../components/common/ComplaintWorkspace.jsx';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -141,7 +142,8 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
     {pending && <section className="complaint-management__statement">
       <h3>Khoản đề xuất đang chờ duyệt</h3>
       <p>{bookingMoney(item.proposal.amountVnd)}</p><p>{item.proposal.reason}</p>
-      <Evidence complaintId={item.id} items={item.proposal.evidenceRefs} label="Ảnh bằng chứng của Staff" getCsrfToken={getCsrfToken} />
+      <Evidence complaintId={item.id} items={item.proposal.evidenceRefs} label="Ảnh bằng chứng của nhân viên" getCsrfToken={getCsrfToken} />
+      {isAdmin && <Link to={'/admin/refunds?complaint=' + encodeURIComponent(item.id)}>Xem và duyệt đề xuất hoàn tiền</Link>}
     </section>}
     {!pending && item.proposal && item.moneyDecision && <section className="complaint-management__statement">
       <h3>Quyết định hoàn tiền</h3>
@@ -215,10 +217,7 @@ export function ComplaintManagementPage({ api: suppliedApi, imageApi: suppliedIm
   }
 
   return <section className="complaint-management" aria-labelledby="complaint-management-title">
-    <header className="complaint-management__header">
-      <h1 id="complaint-management-title">Khiếu nại</h1>
-      <p>Theo dõi từng khiếu nại đến khi có kết quả. Số tiền hoàn do quản lý duyệt.</p>
-    </header>
+    <ComplaintHeading id="complaint-management-title" isAdmin={isAdmin} />
     {message && <Notice state="success" title={message} />}
     <div className="complaint-management__tabs" role="tablist" aria-label="Trạng thái khiếu nại">
       {tabs.map(([state, label], index) => <button key={state} id={'complaint-tab-' + state}
@@ -259,7 +258,9 @@ export function ComplaintManagementPage({ api: suppliedApi, imageApi: suppliedIm
               <ComplaintRowMeta item={item} />
             </button>
           </li>)}</ul>
-          : <p className="complaint-management__empty">Không tìm thấy khiếu nại.</p>)}
+          : <EmptyComplaints tabs={tabs} current={filters.state} counts={counts} changeTab={changeTab}>
+            Không tìm thấy khiếu nại.
+          </EmptyComplaints>)}
         {(cursors.length > 1 || list.data?.nextCursor) && <div className="complaint-management__paging">
           <Button variant="secondary" disabled={cursors.length === 1 || list.status === 'loading'}
             onClick={() => { setCursors(previous => previous.slice(0, -1)); select(null); }}>Trang trước</Button>

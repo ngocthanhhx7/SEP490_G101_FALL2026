@@ -1,3 +1,4 @@
+import { managementAreaLabel } from '../../utils/sitter-area-label.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -26,7 +27,7 @@ function AdminSitterManagementPage({ api }) {
   const loadReports = useCallback(options => api.reports({ ...filters, days }, options), [api, filters, days]);
   const list = useApiResource(load), reports = useApiResource(loadReports), data = list.data, report = reports.data;
   const areaNames = useMemo(() => new Map((data?.areas ?? []).map(a => [a.code, a.label])), [data]);
-  const areaName = code => areaNames.get(code) ?? code;
+  const areaName = code => managementAreaLabel(code, areaNames.get(code), data?.archivedAreas);
   function apply(value) { setFilters(value); setCursor(''); setHistory([]); }
   return <div className="workspace-page sitter-management">
     <header className="workspace-page-heading"><div><h1>Quản lý người chăm sóc</h1>
@@ -36,7 +37,7 @@ function AdminSitterManagementPage({ api }) {
     <form className="sitter-management-filters" onSubmit={event => { event.preventDefault(); apply(draft); }}>
       <Input label="Tìm người chăm sóc" type="search" maxLength={100} value={draft.search} onChange={e => setDraft({ ...draft, search: e.target.value })} />
       <Select label="Khu vực" value={draft.area} onChange={e => setDraft({ ...draft, area: e.target.value })}><option value="">Tất cả khu vực</option>
-        {(data?.areas ?? []).map(a => <option key={a.code} value={a.code}>{a.label}</option>)}</Select>
+        {(data?.areas ?? []).map(a => <option key={a.code} value={a.code}>{areaName(a.code)}</option>)}</Select>
       <Select label="Hợp đồng hiệu lực" value={draft.employmentType} onChange={e => setDraft({ ...draft, employmentType: e.target.value })}><option value="">Tất cả</option>
         {['FULL_TIME', 'PART_TIME', 'MISSING'].map(s => <option key={s} value={s}>{sitterLabel(s)}</option>)}</Select>
       <Select label="Hồ sơ công khai" value={draft.profileState} onChange={e => setDraft({ ...draft, profileState: e.target.value })}><option value="">Tất cả</option>
@@ -75,6 +76,8 @@ function AdminSitterManagementPage({ api }) {
 function SitterReport({ resource: reports, areaName, days, setDays, showMetrics = false }) {
   const [expanded, setExpanded] = useState(false);
   const report = reports.data;
+  const coverageName = code => report?.archivedAreas?.some(area => area.code === code)
+    ? managementAreaLabel(code, null, report.archivedAreas) : areaName(code);
   const metrics = showMetrics && report ? [
     ['Người chăm sóc', report.counts.total, Users], ['Đang hoạt động', report.counts.active, UserCheck],
     ['Tạm ngưng', report.counts.suspended, PauseCircle], ['Thiếu hợp đồng hiệu lực', report.counts.missingContract, FileWarning]
@@ -91,8 +94,8 @@ function SitterReport({ resource: reports, areaName, days, setDays, showMetrics 
             {!report.visitsAvailable ? <p role="status">Nguồn báo cáo công việc chưa sẵn sàng.</p> : report.work.length
               ? <dl className="sitter-work-counts">{report.work.map(w => <div key={w.state}><dt>{sitterLabel(w.state)}</dt><dd>{w.count}</dd></div>)}</dl>
               : <p className="workspace-empty">Chưa có buổi chăm sóc trong kỳ</p>}</section>
-            <section><h2>Phân bố khu vực hiện tại</h2>{report.coverage.length ? <ul className="sitter-coverage">{report.coverage.map(a => <li key={a.code}><span>{areaName(a.code)}</span>
-              <meter aria-label={areaName(a.code)} min={0} max={Math.max(1, report.counts.total)} value={a.count} /><strong>{a.count}</strong></li>)}</ul> : <p>Chưa đăng ký khu vực</p>}</section></div>
+            <section><h2>Phân bố khu vực hiện tại</h2>{report.coverage.length ? <ul className="sitter-coverage">{report.coverage.map(a => <li key={a.code}><span>{coverageName(a.code)}</span>
+              <meter aria-label={coverageName(a.code)} min={0} max={Math.max(1, report.counts.total)} value={a.count} /><strong>{a.count}</strong></li>)}</ul> : <p>Chưa đăng ký khu vực</p>}</section></div>
         </details><p className="workspace-updated">Cập nhật {managementDate(report.asOf)} · Giờ Việt Nam</p>
       </>}
     </section>;
@@ -154,7 +157,7 @@ function StaffSitterList({ api }) {
   const data = list.data;
   const { areas = [], tabCounts, withdrawalsAvailable } = list.status === 'loading' ? catalog : data ?? {};
   const areaNames = new Map(areas.map(area => [area.code, area.label]));
-  const areaName = code => areaNames.get(code) ?? code;
+  const areaName = code => managementAreaLabel(code, areaNames.get(code), data?.archivedAreas);
   function firstPage() { setCursor(''); setHistory([]); }
   function changeFilter(key, value) {
     setFilters(previous => ({ ...previous, [key]: value }));
@@ -179,7 +182,7 @@ function StaffSitterList({ api }) {
           maxLength={100} value={filters.search} onChange={event => changeFilter('search', event.target.value)} />
         <Select label="Khu vực phục vụ" value={filters.area} onChange={event => changeFilter('area', event.target.value)}>
           <option value="">Tất cả khu vực phục vụ</option>
-          {areas.map(area => <option key={area.code} value={area.code}>{area.label}</option>)}
+          {areas.map(area => <option key={area.code} value={area.code}>{areaName(area.code)}</option>)}
         </Select>
         <Select label="Sắp xếp" value={filters.sort} onChange={event => changeFilter('sort', event.target.value)}>
           <option value="rating">Sắp xếp: đánh giá</option>

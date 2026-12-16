@@ -99,6 +99,16 @@ export function createSitterManagementService({ connection, cursorSecret, contac
     return [{ $match: match }, { $project: fields(['displayName', 'state', 'fixtureKey', 'createdAt', 'updatedAt']) },
       ...joins(now), { $match: filter }];
   }
+  // Archived areas still belong to historical records, never to the open work catalog.
+  async function archivedAreas(codes, session) {
+    const unique = [...new Set(codes.filter(code => typeof code === 'string'))];
+    if (!unique.length) return [];
+    const rows = await connection.db.collection('serviceareas').find(
+      { _id: { $in: unique }, enabled: false, level: { $in: ['CITY', 'PROVINCE', 'DISTRICT', 'COMMUNE'] } },
+      { session, projection: { label: 1 }, maxTimeMS: 5000 }
+    ).toArray();
+    return rows.map(row => ({ code: row._id, label: row.label }));
+  }
   const aggregate = (name, stages, session) => connection.db.collection(name).aggregate(stages, { session, maxTimeMS: 5000 }).toArray();
   const snapshot = fn => connection.transaction(fn, { readConcern: { level: 'snapshot' }, readPreference: 'primary' });
   const period = (days, now) => {
@@ -294,6 +304,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
           approvedLeave: null
         })),
         total, asOf: asOf.toISOString(), areas: await createServiceAreaCatalog(connection).list({ session }), withdrawalsAvailable,
+        archivedAreas: await archivedAreas(page.flatMap(item => item.areas ?? []), session),
         tabCounts,
         nextCursor: best.length > page.length
           ? staffCursors.encode({ ...key(page.at(-1)), asOf: asOf.toISOString() }, scope) : null
@@ -314,7 +325,8 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       } }], session);
       const page = result.page.slice(0, query.limit);
       return { items: page.map(row), total: result.count[0]?.value ?? 0, asOf: now.toISOString(),
-        areas: await createServiceAreaCatalog(connection).list(), nextCursor: result.page.length > query.limit ? cursors.encode({ id: id(page.at(-1)._id) }, scope) : null };
+        archivedAreas: await archivedAreas(page.flatMap(item => item.areas ?? []), session),
+        areas: await createServiceAreaCatalog(connection).list({ session }), nextCursor: result.page.length > query.limit ? cursors.encode({ id: id(page.at(-1)._id) }, scope) : null };
     });
   }
   async function reports({ actor, query: input }) {
@@ -340,6 +352,7 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       return { asOf: now.toISOString(), days: query.days, from: range.from, to: range.to,
         counts: { ...counts, real: counts.total - counts.demo }, visitsAvailable,
         work: result.work.map(r => ({ state: r._id, count: r.count })),
+        archivedAreas: await archivedAreas(result.coverage.map(r => r._id), session),
         coverage: result.coverage.map(r => ({ code: r._id, count: r.count })) };
     });
   }
@@ -383,7 +396,10 @@ export function createSitterManagementService({ connection, cursorSecret, contac
       const summary = row(user);
       const upcomingContract = summary.upcomingContract && { ...summary.upcomingContract, endsOn: endsOn(user.upcomingContracts[0]) };
       return { ...summary, upcomingContract, rating: { available: ratingSource, count: ratingSource ? ratings[0]?.count ?? 0 : null,
-        average: ratings[0]?.average ?? null }, areaCatalog: await createServiceAreaCatalog(connection).list(), asOf: now.toISOString(), profile: user.profiles[0] ? {
+        average: ratings[0]?.average ?? null }, areaCatalog: await createServiceAreaCatalog(connection).list({ session }),
+        archivedAreas: await archivedAreas([...(user.areas ?? []), ...(user.profiles[0]?.areas ?? []),
+          ...(application?.workAreas ?? []), ...(availability?.areas ?? [])], session),
+        asOf: now.toISOString(), profile: user.profiles[0] ? {
         bio: user.profiles[0].bio, areas: user.profiles[0].areas, state: user.profiles[0].state, updatedAt: iso(user.profiles[0].updatedAt)
       } : null, application: application ? { ...(admin ? { id: id(application._id) } : {}), experience: application.experience,
         ageEligible: application.ageEligible, employmentType: application.employmentType ?? null,

@@ -1,3 +1,4 @@
+import { profileAreaLabels } from '../../utils/sitter-area-label.js';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, Pencil, Star } from 'lucide-react';
 import { ProfileAvatar } from '../../components/common/ProfileAvatar.jsx';
@@ -293,7 +294,7 @@ function SelfSitterProfileWorkspace({ selfApi: suppliedSelfApi, avatarApi: suppl
               </p>
               <p className="sitter-self-profile__areas">
                 <strong>Khu vực phục vụ:</strong>{' '}
-                {profile.areas?.length ? profile.areas.join(', ') : 'Chưa đăng ký khu vực phục vụ'}
+                {profile.areas?.length ? profileAreaLabels(profile.areas).join(', ') : 'Chưa đăng ký khu vực phục vụ'}
               </p>
             </div>
           </div>
