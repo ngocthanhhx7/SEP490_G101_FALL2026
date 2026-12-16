@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button, Input, Notice } from '../../components/ui/index.js';
@@ -43,10 +44,10 @@ export function VisitHandoverPage({ api = careInstructionsApi, visitId: supplied
   const handover = resource.data;
   return <main className="visit-care" aria-labelledby="handover-title">
     <header className="visit-care__header"><p className="visit-care__eyebrow">VISIT {visitId}</p><h1 id="handover-title">Xác nhận bàn giao</h1><p>Chỉ cấp quyền cho Sitter thay thế sau khi người đó đã đọc và xác nhận đúng phiên bản hướng dẫn.</p></header>
-    {command.state === 'saved' && <Notice state="success" title="Đã xác nhận bàn giao">Quyền truy cập của người thay thế chỉ có hiệu lực theo assignment và cửa sổ server.</Notice>}
+    {command.state === 'saved' && <Notice state="success" title="Đã xác nhận bàn giao">Quyền truy cập của người thay thế chỉ có hiệu lực trong thời gian được phân công.</Notice>}
     {command.state === 'pending' && <Notice state="pending" title="Chưa có xác nhận bàn giao"><Button variant="secondary" onClick={resource.retry}>Đối chiếu trạng thái</Button></Notice>}
     {command.state === 'error' && <Notice state="error" title="Chưa xác nhận được bàn giao">{command.message}</Notice>}
-    <section className="visit-care__card" aria-labelledby="handover-state-title"><h2 id="handover-state-title">Trạng thái hiện tại</h2><p>Trạng thái: <strong>{handover.state}</strong></p>{handover.replacementSitterId && <p>Sitter thay thế: <code>{handover.replacementSitterId}</code></p>}{handover.state === 'CONFIRMED' && <p>Phiên bản hướng dẫn đã xác nhận: {handover.instructionVersion}</p>}</section>
+    <section className="visit-care__card" aria-labelledby="handover-state-title"><h2 id="handover-state-title">Trạng thái hiện tại</h2><p>Trạng thái: <strong>{({ CONFIRMED: 'Đã xác nhận', REQUIRED: 'Cần bàn giao', PENDING: 'Chờ xác nhận', NOT_REQUIRED: 'Không cần bàn giao' })[handover.state] ?? 'Đang cập nhật'}</strong></p>{handover.replacementSitterId && <p>Sitter thay thế: <code>{handover.replacementSitterName || bookingDisplayCode(null, handover.replacementSitterId)}</code></p>}{handover.state === 'CONFIRMED' && <p>Phiên bản hướng dẫn đã xác nhận: {handover.instructionVersion}</p>}</section>
     {handover.state !== 'CONFIRMED' && <form className="visit-care__card visit-care__form" onSubmit={submit}><h2>Chọn người thay thế</h2><Input label="Mã Sitter thay thế" value={replacementSitterId} onChange={event => setReplacementSitterId(event.target.value)} placeholder="24 ký tự hex" autoComplete="off" required /><Button type="submit" loading={command.state === 'saving'} loadingLabel="Đang xác nhận…" disabled={command.state === 'saving'}>Xác nhận bàn giao</Button></form>}
   </main>;
 }

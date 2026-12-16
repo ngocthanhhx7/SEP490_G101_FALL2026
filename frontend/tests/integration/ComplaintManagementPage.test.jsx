@@ -237,3 +237,10 @@ test('UC-53 formats list and detail dates as dd/MM/yyyy HH:mm in Vietnam time wi
   expect(css).toMatch(/\.complaint-management__filters\s+select:focus-visible\s*\{[^}]*outline\s*:/i);
   expect(css).not.toMatch(/\.complaint-management__filters[^}]*select\s*::(?:before|after)/i);
 });
+
+test('Rút gọn mã nội bộ khi thiếu mã lịch, giữ nguyên đường dẫn', async () => {
+  show(fixture({ ...item, booking: { ...item.booking, code: null } }));
+  expect(await screen.findByText('#BBBBBBBB')).toBeVisible();
+  expect(document.body.textContent).not.toContain(bookingId);
+  expect(screen.getByRole('link', { name: 'Xem lịch đặt' })).toHaveAttribute('href', '/staff/bookings/' + bookingId);
+});

@@ -82,6 +82,9 @@ describe('OperationalRanker explainability and integrity', () => {
     const out = await ranker({ visit: makeVisit(), sitterIds: [s1] });
     const eval1 = out.evaluationsBySitterId[s1];
 
+    const [context] = repo.candidates.mock.calls[0];
+    expect(context.pets[0]._id).toBeInstanceOf(Types.ObjectId);
+    expect(String(context.pets[0]._id)).toBe(petId);
     expect(out.policyVersion).toBe(1);
     expect(out.modelVersion).toBeNull();
     expect(out.evaluatedAt).toBe(NOW_ISO);

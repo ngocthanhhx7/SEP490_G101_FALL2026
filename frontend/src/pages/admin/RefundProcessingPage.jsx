@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -244,7 +245,7 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
   const billing = item.billing;
   const decision = item.moneyDecision;
   const hasBookingRoute = typeof item.bookingId === 'string' && /^[a-f0-9]{24}$/i.test(item.bookingId);
-  const bookingLabel = [item.booking?.code ?? item.bookingId, item.booking?.serviceName, complaintVisitTime(item.booking)]
+  const bookingLabel = [bookingDisplayCode(item.booking, item.bookingId), item.booking?.serviceName, complaintVisitTime(item.booking)]
     .filter(Boolean).join(' · ');
   const billingReady = billing?.status === 'AVAILABLE';
   const remaining = billingReady ? Math.max(0, billing.basisAmountVnd - (billing.approvedTotalVnd ?? 0)) : null;
@@ -260,7 +261,7 @@ function ProposalDetail({ item, api, getCsrfToken, onDecided, focus }) {
       <div><dt>Nguồn</dt><dd>{sourceLabel}</dd></div>
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
       {item.scope === 'ORDER' ? <>
-        <div><dt>Đơn hàng</dt><dd>{item.order?.code ?? item.orderId}</dd></div>
+        <div><dt>Đơn hàng</dt><dd>{bookingDisplayCode(item.order, item.orderId)}</dd></div>
         <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ?? '—'}</dd></div>
       </> : <div><dt>Lịch đặt</dt><dd>{bookingLabel || '—'}</dd></div>}
       <div><dt>Khách đã trả</dt><dd>{billingReady ? bookingMoney(billing.basisAmountVnd) : 'Chưa có thanh toán được xác nhận'}</dd></div>
@@ -477,7 +478,7 @@ function BookingRefundDetail({ item, api, onTransferRecorded }) {
     </header>
     <dl className="refund-processing__facts">
       <div><dt>Khách hàng</dt><dd>{item.customer?.displayName || '—'}</dd></div>
-      {item.bookingId && <div><dt>Mã lịch đặt</dt><dd><code>{item.bookingId}</code></dd></div>}
+      {item.bookingId && <div><dt>Mã lịch đặt</dt><dd><code>{bookingDisplayCode(item.booking, item.bookingId)}</code></dd></div>}
       {latePayment ? <>
         {item.counterReceiptId && <div><dt>Mã giỏ tại quầy</dt><dd><code>{item.counterReceiptId}</code></dd></div>}
         <div><dt>Mã giao dịch payOS</dt><dd><code>{item.providerTransactionReference || '—'}</code></dd></div>
@@ -716,7 +717,7 @@ export function RefundProcessingPage({ api: suppliedApi, productSalesApi: suppli
               </span>
               <span className="refund-processing__muted">
                 {[
-                  item.booking?.serviceName || item.bookingId || item.counterReceiptId,
+                  item.booking?.serviceName || bookingDisplayCode(item.booking, item.bookingId) || item.counterReceiptId,
                   bookingRefundLabel(item),
                   item.recordedAt ? complaintDeadline(item.recordedAt) : null
                 ].filter(Boolean).join(' · ')}

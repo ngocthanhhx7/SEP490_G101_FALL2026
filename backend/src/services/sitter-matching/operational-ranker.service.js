@@ -75,7 +75,11 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
     }
     const context = {
       service: { _id: new Types.ObjectId(visit.serviceId) },
-      pets: visit.pets.map(pet => ({ ...pet, _id: pet.id })),
+      // Aggregation does not cast snapshot strings to the ObjectIds stored in outcome.petIds.
+      pets: visit.pets.map(pet => ({
+        ...pet,
+        _id: Types.ObjectId.isValid(pet.id) ? new Types.ObjectId(pet.id) : pet.id
+      })),
       address: { areaCode: visit.areaCode, point: visit.point }
     };
     const slot = { start: new Date(visit.startAt).getTime(), end: new Date(visit.endAt).getTime(), localDate: localDay(visit.startAt) };

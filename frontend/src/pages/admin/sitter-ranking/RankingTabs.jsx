@@ -489,7 +489,7 @@ export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraf
                         <strong>v{row.version}</strong>
                         {row.version === activeVersion && <span className="ai-models__badge ai-models__badge--active">Đang áp dụng</span>}
                       </td>
-                      <td>{row.status}</td>
+                      <td>{({ DRAFT: 'Bản nháp', APPROVED: 'Đã duyệt', ARCHIVED: 'Đã lưu trữ', ACTIVE: 'Đang áp dụng', REJECTED: 'Đã từ chối' })[row.status] ?? 'Chưa xác định'}</td>
                       <td>
                         {row.weights.fit}/{row.weights.travel}/{row.weights.quality}/{row.weights.reliability}/{row.weights.workload}
                       </td>

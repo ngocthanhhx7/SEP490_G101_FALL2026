@@ -28,6 +28,8 @@ function mount() {
 test('UC-79 Staff can review the affected visit and grooming appointment and reject only with a note', async () => {
   const api = mount();
   expect(await screen.findByText('Người chăm sóc A')).toBeVisible();
+  expect(screen.getByText('Toàn thời gian')).toBeVisible();
+  expect(screen.queryByText('FULL_TIME')).not.toBeInTheDocument();
   expect(screen.getByText('10/12/2026 – 12/12/2026')).toBeVisible();
   expect(screen.getByText('Chờ duyệt (1)')).toBeVisible();
   fireEvent.click(screen.getByText('Xem đơn'));

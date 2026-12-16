@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Button, Dialog, Notice, Toast } from '../../components/ui/index.js';
@@ -316,7 +317,7 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
   return <section className="incident-page incident-details" aria-labelledby="incident-details-title">
     <Toast message={toastMessage} onClose={dismissToast} />
     <header className="incident-page__header">
-      <p className="incident-page__eyebrow">{item.code || item.id} · VISIT {item.visitId}</p>
+      <p className="incident-page__eyebrow">{bookingDisplayCode(item)} · Buổi chăm sóc {bookingDisplayCode(null, item.visitId)}</p>
       <h1 id="incident-details-title">Chi tiết và xử lý sự cố</h1>
       <p>
         Trạng thái: <strong>{stateLabel(item.state)}</strong>
@@ -365,7 +366,7 @@ export function IncidentDetailsPage({ api = incidentApi, imageApi, caseId: suppl
       {item.timeline?.length
         ? <ol className="incident-timeline">{item.timeline.map((event, index) => (
           <li key={`${event.type}-${index}`}>
-            <strong>{TIMELINE_LABELS[event.type] || event.type}</strong>
+            <strong>{TIMELINE_LABELS[event.type] || 'Cập nhật sự cố'}</strong>
             <p>{event.note}</p>
             <time dateTime={event.occurredAt}>{formatDate(event.occurredAt)}</time>
           </li>

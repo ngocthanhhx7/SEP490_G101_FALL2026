@@ -1,3 +1,5 @@
+import { employmentLabel } from '../../utils/dispatch-format.js';
+import { GROOMING_PET_STATUS_LABELS } from '../../constants/grooming-messages.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDayOffDate } from '../../utils/day-off-date.js';
@@ -128,9 +130,9 @@ export function DayOffReviewPage({ api }) {
     {list.status === 'success' && <section className="day-off-review__table">
       {list.items.length === 0 ? <p>Chưa có đơn nghỉ ở trạng thái này.</p> : <table>
         <thead><tr><th>Pet Sitter</th><th>Hợp đồng</th><th>Ngày nghỉ</th><th>Lý do</th>
-          <th>Visit ảnh hưởng</th><th>Grooming</th><th>Gửi lúc</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
+          <th>Ca bị ảnh hưởng</th><th>Lịch spa</th><th>Gửi lúc</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
         <tbody>{list.items.map(item => <tr key={item.id}>
-          <td>{item.sitterName}</td><td>{item.contractType ?? '—'}</td>
+          <td>{item.sitterName}</td><td>{item.contractType ? employmentLabel({ employmentType: item.contractType }) : '—'}</td>
           <td>{formatDayOffDate(item.startDate)} – {formatDayOffDate(item.endDate)}</td><td>{item.reason}</td>
           <td>{item.affectedVisitCount}</td><td>{item.affectedGroomingCount}</td>
           <td>{localDateTime(item.sentAt)}</td><td>{TABS.find(([state]) => state === item.state)?.[1] ?? 'Chưa xác minh'}</td>
@@ -155,28 +157,28 @@ export function DayOffReviewPage({ api }) {
       <p><strong>Pet Sitter:</strong> {detail.data.sitterName ?? list.items.find(item => item.id === detail.id)?.sitterName ?? 'Pet Sitter'}</p>
       <p><strong>Lý do:</strong> {detail.data.reason}</p>
       <p><strong>Thời gian gửi:</strong> {localDateTime(detail.data.sentAt)}</p>
-      <h3>Visit đã nhận bị ảnh hưởng</h3>
+      <h3>Ca đã nhận bị ảnh hưởng</h3>
       {detail.data.legacyVisitHistory && <p role="status">Đơn cũ: lịch sử được truy từ nhật ký; thời gian gốc có thể không còn đầy đủ.</p>}
       {detail.data.visits.length ? <ul className="day-off-review__impact">{detail.data.visits.map(visit => <li key={visit.id}>
         <strong>{visit.serviceName}</strong>
         <span>{localDateTime(visit.startAt)} – {localDateTime(visit.endAt)}</span>
         {visit.currentStartAt && visit.startAt !== visit.currentStartAt && <span>Giờ hiện tại: {localDateTime(visit.currentStartAt)} – {localDateTime(visit.currentEndAt)}</span>}
-        <span>Trạng thái ca: {stateLabels[visit.state] ?? visit.state ?? 'Chưa xác minh'}</span>
+        <span>Trạng thái ca: {stateLabels[visit.state] ?? 'Chưa xác minh'}</span>
         {visit.handoverStatus && <>
           <span>Người nhận bàn giao: {visit.replacementSitterName || 'Chưa có'}</span>
           <span>Bàn giao: {handoverLabels[visit.handoverStatus] ?? 'Chưa xác minh'}</span>
           {visit.handoverAcceptedAt && <span>Xác nhận lúc: {localDateTime(visit.handoverAcceptedAt)}</span>}
         </>}
-      </li>)}</ul> : <p>{detail.data.legacyVisitHistory ? 'Không tìm thấy ca trong nhật ký cũ.' : 'Không có visit đã nhận.'}</p>}
-      <h3>Lịch grooming tại shop</h3>
+      </li>)}</ul> : <p>{detail.data.legacyVisitHistory ? 'Không tìm thấy ca trong nhật ký cũ.' : 'Không có ca đã nhận.'}</p>}
+      <h3>Lịch spa tại cửa hàng</h3>
       {detail.data.grooming.length ? <ul>{detail.data.grooming.map(item => <li key={item.id}>
         {item.code} – {localDateTime(item.startAt)}
-        <ul>{item.affectedPets.map((pet, index) => <li key={pet.id ?? index}>{pet.name} · {pet.status}
+        <ul>{item.affectedPets.map((pet, index) => <li key={pet.id ?? index}>{pet.name} · {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác minh'}
           {detail.data.state === 'APPROVED' && <> · Người thay thế: {pet.replacementSitterName || 'Chưa xác nhận'}</>}
         </li>)}</ul>
         {item.checkedIn && ' (đã check-in)'}
         {' '}<Link className="pwc-action-link" to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
-      </li>)}</ul> : <p>Không có lịch grooming bị ảnh hưởng.</p>}
+      </li>)}</ul> : <p>Không có lịch spa bị ảnh hưởng.</p>}
       {detail.data.state === 'APPROVED' && detail.data.grooming.length > 0 &&
         <p>Staff cần theo dõi những thú này khi check-in: bố trí Pet Sitter có kỹ năng grooming, hoặc gọi khách rồi tự hủy miễn phí từng thú chưa có người nhận. Phần việc này không diễn ra tự động khi duyệt đơn nghỉ.</p>}
       {detail.data.staffNote && <p><strong>Ghi chú Staff:</strong> {detail.data.staffNote}</p>}
