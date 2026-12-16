@@ -1,3 +1,4 @@
+import { profileAreaLabels } from '../../utils/sitter-area-label.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useState } from 'react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -51,7 +52,7 @@ function ProjectionContent({ api, title, description, kind, targetId, searchable
         {item.bio && <p>{item.bio}</p>}
         {item.areas && (renderAreas
           ? <div className="pwc-projection__areas" key={'areas:' + data.asOf}><span>Khu vực:</span>{renderAreas(item.areas)}</div>
-          : <p>Khu vực: {item.areas.join(', ')}</p>)}
+          : <p>Khu vực: {profileAreaLabels(item.areas).join(', ')}</p>)}
         {item.reviewCount !== undefined && (RatingDetails ? <RatingDetails key={data.asOf} item={item} /> : <p>{item.reviewsAvailable === false ? 'Chưa có dữ liệu đánh giá đã xác minh' : item.reviewCount > 0 ? `${item.rating} / 5 (${item.reviewCount} đánh giá)` : 'Chưa có đánh giá'}</p>)}
         {kind === 'earnings' && <>
           <dl>{[['accrued', 'Đã kiếm được'], ['pending', 'Chờ đủ điều kiện'], ['available', 'Khả dụng'], ['held', 'Đang giữ'], ['reserved', 'Đã dành tất toán'], ['paid', 'Đã quyết toán']].map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{format(item[key])} VND</dd></div>)}</dl>

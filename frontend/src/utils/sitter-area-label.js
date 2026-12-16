@@ -23,8 +23,22 @@ const legacyLabels = Object.freeze({
   DISTRICT_SON_TAY: 'Khu vực Sơn Tây'
 });
 
+const areaCodePattern = /^(?:COMMUNE|WARD|PROVINCE|DISTRICT|CITY)_/i;
+
+export function profileAreaLabels(values) {
+  return values.map(value => areaCodePattern.test(value?.trim())
+    ? sitterAreaLabel({ areaCode: value.trim() }) : value);
+}
+
 export function sitterAreaLabel({ areaLabel, areaCode }) {
   const label = areaLabel?.trim();
-  if (label && label !== areaCode) return label;
+  if (label && label !== areaCode && !areaCodePattern.test(label)) return label;
   return (Object.hasOwn(legacyLabels, areaCode) && legacyLabels[areaCode]) || 'Chưa rõ khu vực';
+}
+
+export function managementAreaLabel(code, label, archivedAreas) {
+  if (label) return sitterAreaLabel({ areaCode: code, areaLabel: label });
+  const archived = archivedAreas?.find(area => area.code === code);
+  const name = sitterAreaLabel({ areaCode: code, areaLabel: archived?.label });
+  return archived ? `${name} (đã ngừng nhận việc)` : name;
 }

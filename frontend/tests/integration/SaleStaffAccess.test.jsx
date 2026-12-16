@@ -86,3 +86,21 @@ test('Admin can select Sale Staff while the Pet Sitter option stays disabled', (
   expect(screen.getByRole('radio', { name: 'Nhân viên bán hàng' })).toBeEnabled();
   expect(screen.getByRole('radio', { name: 'Pet sitter' })).toBeDisabled();
 });
+
+test.each([
+  ['STAFF', '/admin/faulty-product-claims'],
+  ['SALE_STAFF', '/staff/complaints'],
+  ['SALE_STAFF', '/admin/complaints']
+])('%s cannot open %s directly', async (role, path) => {
+  open(path, role);
+  expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
+  expect(globalThis.fetch.mock.calls.some(([url]) => /complaints|faulty-product-claims/.test(url))).toBe(false);
+});
+
+test('Admin switches queues from one menu and opens pending decisions first', async () => {
+  open('/admin/complaints', 'ADMIN');
+  const nav = await screen.findByRole('navigation', { name: 'Loại khiếu nại' });
+  fireEvent.click(within(nav).getByRole('link', { name: 'Sản phẩm' }));
+  expect(await screen.findByRole('tab', { name: /Chờ quản trị duyệt/ })).toHaveAttribute('aria-selected', 'true');
+  expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'Khiếu nại' })).toHaveAttribute('aria-current', 'page');
+});

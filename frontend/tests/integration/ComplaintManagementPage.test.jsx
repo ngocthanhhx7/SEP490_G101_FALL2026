@@ -244,3 +244,12 @@ test('Rút gọn mã nội bộ khi thiếu mã lịch, giữ nguyên đường 
   expect(document.body.textContent).not.toContain(bookingId);
   expect(screen.getByRole('link', { name: 'Xem lịch đặt' })).toHaveAttribute('href', '/staff/bookings/' + bookingId);
 });
+
+test.each(['ADMIN', 'STAFF'])('only Admin can follow the pending refund from a service complaint (%s)', async role => {
+  const api = fixture({ ...item, proposal: { status: 'PENDING', amountVnd: 10000, evidenceRefs: [] } });
+  show(api, { role });
+  await screen.findByText('Khoản đề xuất đang chờ duyệt');
+  const link = screen.queryByRole('link', { name: 'Xem và duyệt đề xuất hoàn tiền' });
+  if (role === 'ADMIN') expect(link).toHaveAttribute('href', '/admin/refunds?complaint=' + item.id);
+  else expect(link).toBeNull();
+});

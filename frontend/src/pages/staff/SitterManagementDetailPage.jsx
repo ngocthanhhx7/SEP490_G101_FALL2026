@@ -1,3 +1,4 @@
+import { managementAreaLabel } from '../../utils/sitter-area-label.js';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -34,7 +35,7 @@ function ProfileContent({ data, api, refresh }) {
   const initialTab = new globalThis.URLSearchParams(location.search).get('tab');
   const [tab, setTab] = useState(['capability', 'schedule'].includes(initialTab) ? initialTab : 'overview'), [decision, setDecision] = useState(null), [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(null), operation = useRef(null);
-  const areaName = code => data.areaCatalog?.find(a => a.code === code)?.label ?? code;
+  const areaName = code => managementAreaLabel(code, data.areaCatalog?.find(a => a.code === code)?.label, data.archivedAreas);
   const areas = values => values?.length ? values.map(areaName).join(', ') : 'Chưa đăng ký';
   async function submit(event) {
     event.preventDefault();

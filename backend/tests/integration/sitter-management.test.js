@@ -626,3 +626,22 @@ test('Admin list and detail return active contract employeeCode or null without 
     await col('users').deleteMany({ _id: { $in: [codedId, missingId] } });
   }
 });
+
+test('closed communes have display labels but cannot be selected for new work', async () => {
+  const area = { code: 'COMMUNE_00004', label: 'Phường Ba Đình' };
+  const schedule = { _id: employee.user.id };
+  const original = await col('employeeavailabilities').findOne(schedule);
+  const ids = ['coverage-policy', area.code];
+  await col('serviceareas').insertMany([{ _id: ids[0] }, { _id: area.code, label: area.label, enabled: false, level: 'COMMUNE' }]);
+  try {
+    await col('employeeavailabilities').updateOne(schedule, { $set: { areas: [area.code] } });
+    for (const suffix of ['?search=Synthetic', '?view=staffList&search=Synthetic', '/reports', '/' + employee.user.id]) {
+      const { data } = (await request(app).get(root + suffix).set(headers(staff)).expect(200)).body;
+      expect({ suffix, labels: data.archivedAreas }).toEqual({ suffix, labels: [area] });
+      expect(data.areaCatalog ?? data.areas ?? []).not.toContainEqual(expect.objectContaining({ code: area.code }));
+    }
+  } finally {
+    await col('employeeavailabilities').updateOne(schedule, { $set: { areas: original.areas } });
+    await col('serviceareas').deleteMany({ _id: { $in: ids } });
+  }
+});
