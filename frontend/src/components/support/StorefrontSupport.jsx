@@ -32,6 +32,7 @@ export function StorefrontSupport() {
   const { pathname } = useLocation();
   const { contacts = {}, branches = [], aiAvailable } = useStorefrontDirectory();
   const dialog = useRef(null);
+  const closeButton = useRef(null);
   const launcher = useRef(null);
   const shortcutToggle = useRef(null);
   const log = useRef(null);
@@ -162,7 +163,7 @@ export function StorefrontSupport() {
         setHint('');
         setShortcutsOpen(false);
         dialog.current.showModal();
-        log.current.focus();
+        closeButton.current.focus({ preventScroll: true });
       }}>
       <img src={mascot} width={48} height={48} alt="" />
     </button>
@@ -172,7 +173,7 @@ export function StorefrontSupport() {
         <div><h2 id={heading}>Pô</h2><p>Trợ lý Corgi của PawWorld</p></div>
         <button type="button" aria-label="Cuộc trò chuyện mới" disabled={pending}
           onClick={reset}><RotateCcw size={19} aria-hidden="true" /></button>
-        <button type="button" aria-label="Đóng trợ lý Pô"
+        <button ref={closeButton} type="button" aria-label="Đóng trợ lý Pô"
           onClick={() => dialog.current.close()}><X size={22} aria-hidden="true" /></button>
       </header>
       <div className="pwc-support-log" ref={log} role="log" aria-label="Cuộc trò chuyện" tabIndex={0}>

@@ -21,13 +21,13 @@ export function answerConversation(message) {
 
 const contextual = {
   booking: [
-    [/^(?:con |vay )?(?:gia(?: bao nhieu)?|bao nhieu tien|chi phi(?: the nao| bao nhieu)?)(?: (?:vay|a))?$/,
+    [/^(?:con |vay )?(?:gia(?: bao nhieu| thi sao| the nao)?|bao nhieu tien|chi phi(?: the nao| bao nhieu| thi sao)?)(?: (?:vay|a))?$/,
       'Bạn mở dịch vụ mình chọn và xem phần giá. Khi đặt lịch, hệ thống hiển thị số tiền theo lựa chọn để bạn kiểm tra trước khi xác nhận.'],
     [/^(?:con |vay )?(?:can )?chuan bi (?:gi|nhung gi)(?: (?:vay|a))?$/,
       'Bạn mở chi tiết dịch vụ để xem yêu cầu chuẩn bị. Khi đặt lịch, hãy kiểm tra hồ sơ của bé và thêm lời dặn về thói quen chăm sóc nếu cần.']
   ],
   products: [
-    [/^(?:con |vay )?(?:gia(?: bao nhieu)?|bao nhieu tien)(?: (?:vay|a))?$/,
+    [/^(?:con |vay )?(?:gia(?: bao nhieu| thi sao| the nao)?|bao nhieu tien)(?: (?:vay|a))?$/,
       'Bạn mở trang chi tiết món đồ để xem giá và tình trạng hiện tại. Giỏ hàng hiển thị lại thông tin để bạn kiểm tra trước khi đặt.']
   ],
   orders: [

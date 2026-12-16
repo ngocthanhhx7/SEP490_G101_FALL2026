@@ -46,7 +46,10 @@ export function createSupportChat({ classify, directory, readCatalog }) {
       .split(' ').filter(word => vocabulary.has(word)).slice(0, 40);
     const topic = localTopic || (!conversational && useAi && keywords.length >= 2
       ? await classify?.(keywords, validPrevious) : null);
-    const selected = Object.hasOwn(topics, topic) ? topic : null;
+    // Keep explicit accessory shopping requests useful when classification is unavailable.
+    const accessoryRequest = /\b(?:mua|ban)\b/.test(normalized)
+      && /\b(?:day de dat (?:cun|cho|meo)|vong de deo co)\b/.test(normalized);
+    const selected = Object.hasOwn(topics, topic) ? topic : (accessoryRequest ? 'products' : null);
     if (selected === 'services') return answerServiceCatalog(readCatalog, normalized);
     const answer = selected ? topics[selected] : conversational || fallback;
     const branches = selected === 'location' ? (await directory.readPublic()).branches : [];
