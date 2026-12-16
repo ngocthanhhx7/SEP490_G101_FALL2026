@@ -50,3 +50,14 @@ test('returns binary PBF and rejects HTML provider errors with HTTP 200', async 
   await expect(createMapRenderService({ env, fetchImpl: async () => new Response('<html>Error</html>', { headers: { 'content-type': 'text/html' } }) }).resource(path))
     .rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
 });
+
+test('tile resources share cooldown and suppress standby credentials', async () => {
+  const standby = 'synthetic-standby';
+  const fetchImpl = jest.fn().mockResolvedValueOnce(new Response('locked', { status: 423 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(style)))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ...style, metadata: standby })));
+  const service = createMapRenderService({ env: { ...env, VIETMAP_TILEMAP_KEY_BACKUPS: standby }, fetchImpl });
+  expect((await service.resource(stylePath)).body.toString()).not.toContain(key);
+  await expect(service.resource(stylePath)).rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
+  expect(fetchImpl.mock.calls.map(([url]) => url.searchParams.get('apikey'))).toEqual([key, standby, standby]);
+});

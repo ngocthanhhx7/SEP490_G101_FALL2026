@@ -161,3 +161,20 @@ Ngay 30/10/2026: smoke local Vietmap that da dat Search v4 (5 goi y), Place v4
 cong khai tong hop de kiem tra; chua xac minh ghim co so, GPS thiet bi that hay
 nghiem thu provider tren VPS. Google bi REQUEST_DENIED lien quan billing; chu du
 an da chon Vietmap, khong can tiep tuc nap Google Billing cho luong nay.
+
+## Khóa dự phòng VietMap trên EC2
+
+Chỉ dùng các khóa được VietMap cấp quyền dự phòng, đúng dịch vụ. Trong
+`/opt/pawworldcare/shared/.env`, giữ hai biến chính hiện tại. Có thể thêm
+`VIETMAP_REST_API_KEY_BACKUPS` và `VIETMAP_TILEMAP_KEY_BACKUPS` độc lập;
+mỗi biến chứa một hoặc hai khóa phân cách bằng dấu phẩy, theo thứ tự ưu tiên.
+Để trống nếu không có. Không đưa khóa vào frontend, Git hoặc log. Áp dụng qua
+quy trình tạo lại container của release đã duyệt, không chỉ restart tiến trình.
+
+HTTP 423 có thể do hết lượt, sai loại khóa hoặc chưa bật API. Kiểm tra Console
+trước khi kết luận hết tiền. Hệ thống tạm bỏ qua khóa đó cho API tương ứng
+(mặc định 15 phút). HTTP 429 tạm dừng cả nhóm của API đó (mặc định 60 giây),
+không chuyển khóa. Ưu tiên Retry-After. Các khóa chung hạn mức tài khoản có thể
+cùng bị chặn. Kiểm tra Search, Place, Reverse, Matrix và bản đồ sau triển khai;
+không cố tình làm cạn hạn mức thật. Bỏ biến dự phòng và tạo lại container để
+quay về cấu hình một khóa. [Giới hạn VietMap](https://maps.vietmap.vn/docs/map-api/console/usage-limitation/).

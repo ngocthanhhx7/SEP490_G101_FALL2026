@@ -173,3 +173,6 @@
 @media (max-width: 420px) {
   .sitter-origin__fields { grid-template-columns: minmax(0,1fr); }
 }
+
+.sitter-origin__saved { max-height: min(30vh, 16rem); overflow-y: auto; padding-inline-start: 1.25rem; }
+.sitter-origin__saved li { padding-block: .375rem; overflow-wrap: anywhere; }

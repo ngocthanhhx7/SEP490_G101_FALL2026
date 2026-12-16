@@ -6,6 +6,13 @@ import { AddressSearch } from '../../components/common/AddressSearch.jsx';
 import { LocateFixed } from 'lucide-react';
 import { locateDevice } from '../../utils/device-location.js';
 
+const previewCount = 2;
+const errors = {
+  VERSION_CONFLICT: 'Hồ sơ đã đổi. Tải lại trước khi lưu.',
+  CONTRACT_REQUIRED: 'Khoảng giờ đã chọn cần nằm trong thời hạn hợp đồng. Hãy kiểm tra lại ngày và giờ.',
+  SERVICE_CAPABILITY_REQUIRED: 'Nhờ Admin xác minh năng lực nhận việc rồi tải lại dữ liệu.',
+  VALIDATION_FAILED: 'Chọn ngày trong 31 ngày tới, giờ về sau giờ đi và chưa qua giờ về.'
+};
 const localTime = value => new Date(value).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 
 export function SitterDayOriginForm({ api }) {
@@ -18,7 +25,7 @@ export function SitterDayOriginForm({ api }) {
   useEffect(() => () => { locationRequest.current++; }, []);
   async function useCurrentPosition() {
     const request = ++locationRequest.current;
-    setLocating(true); setLocationMessage('');
+    setMessage(''); setLocating(true); setLocationMessage('');
     try {
       const { coordinates: point } = await locateDevice();
       if (locationRequest.current !== request) return;
@@ -42,40 +49,46 @@ export function SitterDayOriginForm({ api }) {
     finally { pendingNames.current.delete(key); }
   }, [api]);
   useEffect(() => {
-    resource.data?.items.slice(0, 9).forEach(item => {
+    resource.data?.items.slice(0, previewCount).forEach(item => {
       if (!(item.coordinates?.join(',') in addressNames)) void lookupAddress(item);
     });
   }, [resource.data, addressNames, lookupAddress]);
-  function selectSavedOrigin(item) {
-    setDate(item.localDate); setCoordinates(item.coordinates);
+  function changePoint(point) {
+    setCoordinates(point); setLocationMessage(''); setMessage('');
+  }
+  function selectSavedOrigin(item, keepPoint = false) {
+    setDate(item.localDate);
+    if (keepPoint) setLocationMessage('Giữ ghim vừa chọn. Khi lưu, ghim này sẽ thay điểm đã lưu của ngày đó.');
+    else changePoint(item.coordinates);
     setFrom(localTime(item.availableFrom)); setUntil(localTime(item.availableUntil));
-    if (!addressNames[item.coordinates?.join(',')]) void lookupAddress(item);
+    if (!keepPoint && !addressNames[item.coordinates?.join(',')]) void lookupAddress(item);
   }
   async function save(event) {
     event.preventDefault();
-    if (locating || resolving || !coordinates) return;
+    if (busy || locating || resolving || !date || !coordinates) return;
     setBusy(true); setMessage('');
     operation.current ??= { key: globalThis.crypto.randomUUID(), body: { expectedVersion: resource.data.version, localDate: date, coordinates,
       availableFrom: `${date}T${from}:00+07:00`, availableUntil: `${date}T${until}:00+07:00` } };
     try { const result = await api.saveOrigin(operation.current.body, operation.current.key);
       if (result.pending || result.data?.version !== operation.current.body.expectedVersion + 1) throw new Error('Unknown outcome');
       operation.current = null; setMessage('Đã lưu điểm xuất phát. Hệ thống dùng để kiểm tra thời gian đi và về trước khi mời ca.'); resource.retry();
-    } catch (error) { setMessage(error.code === 'VERSION_CONFLICT' ? 'Hồ sơ đã đổi. Tải lại trước khi lưu.' : 'Chưa xác nhận được kết quả. Kiểm tra ngày, giờ, hợp đồng rồi thử lại.');
+    } catch (error) { setMessage(error.status === 429 ? 'Quá nhiều yêu cầu. Chờ một phút rồi thử lại.' : errors[error.code] || 'Chưa xác nhận được kết quả. Kiểm tra ngày, giờ, hợp đồng rồi thử lại.');
       if (error.status && error.status < 500) operation.current = null;
     } finally { setBusy(false); }
   }
   return <section className="sitter-availability__panel sitter-origin"><h2 id="sitter-origin-heading" tabIndex={-1}>Điểm xuất phát theo ngày</h2><p>Khai báo nơi bắt đầu và kết thúc ngày làm việc để hệ thống kiểm tra đường đi khi đề xuất ca. Không thay thế lịch rảnh đã đăng ký.</p>
     {resource.status === 'loading' && <p>Đang tải…</p>}{resource.status === 'error' && <Button variant="secondary" onClick={resource.retry}>Tải lại điểm xuất phát</Button>}
     {resource.data && !resource.data.capabilityReady && <p>Nhờ Admin xác minh năng lực nhận việc trước khi khai báo điểm xuất phát.</p>}
-    {resource.data?.capabilityReady && <><ul>{resource.data.items.map((item, index) => <li key={item.localDate}>{item.localDate} · {localTime(item.availableFrom)} – {localTime(item.availableUntil)} · Điểm xuất phát: {addressNames[item.coordinates?.join(',')] || (index >= 9 && addressNames[item.coordinates?.join(',')] === undefined ? 'Xem trên bản đồ để tải tên địa điểm' : addressNames[item.coordinates?.join(',')] === undefined && api.reverseAddress ? 'Đang tìm tên địa điểm…' : 'Chưa xác định được tên địa điểm')}{' '}
-      <Button type="button" variant="secondary" disabled={frozen || locating} onClick={() => selectSavedOrigin(item)}>Xem trên bản đồ</Button>
+    {resource.data?.capabilityReady && <><ul className="sitter-origin__saved">{resource.data.items.map((item, index) => <li key={item.localDate}>{item.localDate} · {localTime(item.availableFrom)} – {localTime(item.availableUntil)} · Điểm xuất phát: {addressNames[item.coordinates?.join(',')] || (index >= previewCount && addressNames[item.coordinates?.join(',')] === undefined ? 'Xem trên bản đồ để tải tên địa điểm' : addressNames[item.coordinates?.join(',')] === undefined && api.reverseAddress ? 'Đang tìm tên địa điểm…' : 'Chưa xác định được tên địa điểm')}{' '}
+      <Button type="button" variant="secondary" disabled={frozen || locating || resolving} onClick={() => selectSavedOrigin(item)}>Xem trên bản đồ</Button>
       </li>)}</ul>
-    <form onSubmit={save}><fieldset className="sitter-origin__fields" disabled={frozen || locating}><legend>Khai báo hoặc thay thế một ngày</legend>
-      <Input label="Ngày làm việc" type="date" required value={date} onChange={e => {
+    <form onSubmit={save}><fieldset className="sitter-origin__fields" disabled={frozen || locating}><legend>Khai báo hoặc thay thế một ngày trong 31 ngày kể từ hôm nay</legend>
+      <Input label="Ngày làm việc" type="date" min={resource.data.minDate} max={resource.data.maxDate} disabled={resolving} required value={date} onChange={e => {
         const selectedDate = e.target.value; setDate(selectedDate);
         const saved = resource.data.items.find(item => item.localDate === selectedDate);
-        if (saved) selectSavedOrigin(saved);
-        else { setCoordinates(date ? null : coordinates); setFrom('08:00'); setUntil('18:00'); }
+        setMessage('');
+        if (saved) selectSavedOrigin(saved, !date && Boolean(coordinates));
+        else { if (date) changePoint(null); setFrom('08:00'); setUntil('18:00'); }
       }} />
       <Input label="Có thể xuất phát từ" type="time" required value={from} onChange={e => setFrom(e.target.value)} />
       <Input label="Cần về điểm xuất phát trước" type="time" required value={until} onChange={e => setUntil(e.target.value)} />
@@ -84,12 +97,12 @@ export function SitterDayOriginForm({ api }) {
         <LocateFixed size={18} aria-hidden="true" /> {locating ? 'Đang xác định vị trí…' : 'Sử dụng vị trí hiện tại'}
       </Button>
       {locationMessage && <p role="status">{locationMessage}</p>}
-      <AddressSearch search={api.searchAddress} resolve={api.resolveAddress} disabled={frozen || locating}
-        onSelectionPending={state => setResolving(state === 'pending')} onSelect={item => setCoordinates(item.coordinates)} />
-      <VietmapView coordinates={coordinates} onSelect={setCoordinates} disabled={frozen || locating || resolving} label="Chọn điểm xuất phát trên bản đồ" />
+      <AddressSearch key={date} search={api.searchAddress} resolve={api.resolveAddress} disabled={frozen || locating}
+        onSelectionPending={state => setResolving(state === 'pending')} onSelect={item => changePoint(item.coordinates)} />
+      <VietmapView coordinates={coordinates} onSelect={changePoint} disabled={frozen || locating || resolving} label="Chọn điểm xuất phát trên bản đồ" />
       <p>{coordinates ? 'Đã chọn điểm trên bản đồ.' : 'Bấm bản đồ để chọn đúng điểm xuất phát của bạn.'}</p></div>
-    </fieldset><div className="sitter-workspace__controls"><Button type="submit" disabled={busy || locating || resolving || !coordinates}>{operation.current ? 'Kiểm tra lại thao tác' : 'Lưu điểm xuất phát'}</Button>
-    <Button variant="secondary" disabled={busy || locating} onClick={() => { operation.current = null; resource.retry(); }}>Tải lại dữ liệu</Button></div></form></>}
+    </fieldset><div className="sitter-workspace__controls"><Button type="submit" disabled={busy || locating || resolving || !date || !coordinates}>{operation.current ? 'Kiểm tra lại thao tác' : 'Lưu điểm xuất phát'}</Button>
+    <Button variant="secondary" type="button" disabled={busy || locating || resolving} onClick={() => { operation.current = null; setDate(''); changePoint(null); resource.retry(); }}>Tải lại dữ liệu</Button></div></form></>}
     {message && <p role="status">{message}</p>}
   </section>;
 }
