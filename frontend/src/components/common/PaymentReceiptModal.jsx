@@ -174,7 +174,7 @@ function ReceiptSheet({ doc, paperSize }) {
               <li key={ref.id}>
                 <div>
                   <strong>{ref.reason || 'Hoàn tiền dịch vụ'}</strong>
-                  <span>{ref.state} · {formatDateTime(ref.recordedAt)}</span>
+                  <span>{({ PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối', TRANSFER_PENDING: 'Chờ đối soát', PAID: 'Đã hoàn tiền', REFUNDED: 'Đã hoàn tiền', COMPLETED: 'Đã hoàn tất', CANCELLED: 'Đã hủy' })[ref.state] ?? 'Đang cập nhật'} · {formatDateTime(ref.recordedAt)}</span>
                 </div>
                 <strong>{formatMoneyVnd(ref.amountVnd)}</strong>
               </li>
@@ -194,7 +194,7 @@ function ReceiptSheet({ doc, paperSize }) {
       </section>
 
       <footer className="pwc-receipt-sheet__foot">
-        <p>Trạng thái thanh toán: {PAYMENT_STATUS_LABELS[summary.paymentStatus] || summary.paymentStatus}</p>
+        <p>Trạng thái thanh toán: {PAYMENT_STATUS_LABELS[summary.paymentStatus] || 'Đang cập nhật'}</p>
         <p>In lại phiếu thu chỉ phục vụ đối soát, không tạo giao dịch thanh toán mới.</p>
       </footer>
     </div>

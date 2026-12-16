@@ -1,3 +1,5 @@
+import { sitterAreaLabel } from '../../utils/sitter-area-label.js';
+import { visitLabel } from '../../utils/complaint-presentation.js';
 import { useCallback, useRef, useState } from 'react';
 import { Button, Input, Notice } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -54,7 +56,7 @@ export function SitterVisitDetailsPage({ visitId, api = sitterOperationsApi, cre
   if (resource.status === 'error' || !resource.data) return <section className="sitter-visit-details"><Notice state="error" title="Không tải được visit" action={<Button variant="secondary" onClick={resource.retry}>Tải lại</Button>}>Visit chưa được xác nhận.</Notice></section>;
   const visit = resource.data;
   return <section className="sitter-visit-details" aria-labelledby="sitter-visit-details-title">
-    <header><p className="sitter-visit-details__eyebrow">{visit.areaCode} · {visit.state}</p><h1 id="sitter-visit-details-title">{visit.serviceName}</h1>
+    <header><p className="sitter-visit-details__eyebrow">{sitterAreaLabel(visit)} · {visitLabel(visit.state)}</p><h1 id="sitter-visit-details-title">{visit.serviceName}</h1>
       <p><time dateTime={visit.startAt}>{time(visit.startAt)}</time> – <time dateTime={visit.endAt}>{time(visit.endAt)}</time></p></header>
     <section className="sitter-visit-details__card" aria-labelledby="sitter-visit-pets-title"><h2 id="sitter-visit-pets-title">Thông tin cần cho ca</h2><ul>{visit.pets.map(pet => <li key={pet.id}>{pet.name} · {pet.species}</li>)}</ul><p>Địa chỉ và ghi chú riêng không nằm trong phần chi tiết này.</p></section>
     <section className="sitter-visit-details__card" aria-labelledby="sitter-access-notes-title"><h2 id="sitter-access-notes-title">Ghi chú ra vào nhà</h2>

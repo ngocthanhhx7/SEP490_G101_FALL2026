@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Notice } from '../../components/ui/index.js';
@@ -94,11 +95,10 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
   useEffect(() => {
     if (focus) heading.current?.focus();
   }, [focus]);
-  const bookingCode = item.booking?.code;
+  const bookingCode = bookingDisplayCode(item.booking, item.bookingId) || null;
   const bookingTime = complaintVisitTime(item.booking);
   const visitTime = complaintVisitTime(item.visit);
   const bookingExtra = [item.booking?.serviceName, bookingTime].filter(Boolean).join(' · ');
-  const bookingRef = bookingCode ?? item.bookingId;
   const visitLabel = item.scope === 'ORDER' ? 'Chưa nhận được hàng' : item.scope === 'VISIT'
     ? [visitTime ? 'Buổi ' + visitTime : 'Buổi chăm sóc', item.visit?.sitterName].filter(Boolean).join(' · ')
     : bookingCode
@@ -118,11 +118,11 @@ function ComplaintDetail({ item, api, imageApi, isAdmin, getCsrfToken, onComplet
     <dl className="complaint-management__facts">
       <div><dt>Khách hàng</dt><dd>{[item.customer?.displayName, item.customer?.phone].filter(Boolean).join(' · ') || '—'}</dd></div>
       {item.scope === 'ORDER' ? <>
-        <div><dt>Đơn hàng</dt><dd><span className="complaint-management__code">{item.order?.code ?? item.orderId}</span></dd></div>
+        <div><dt>Đơn hàng</dt><dd><span className="complaint-management__code">{bookingDisplayCode(item.order, item.orderId)}</span></dd></div>
         <div><dt>Mã vận đơn</dt><dd>{item.order?.trackingCode ? <span className="complaint-management__code">{item.order.trackingCode}</span> : '—'}</dd></div>
         <div><dt>Xác nhận giao</dt><dd>{complaintDeadline(item.order?.deliveredAt) ?? '—'} · {item.order?.deliveredBy === 'SYSTEM' ? 'Hệ thống' : 'Nhân viên bán hàng'}</dd></div>
       </> : <div><dt>Lịch đặt</dt><dd>
-        {bookingRef ? <><span className="complaint-management__code">{bookingRef}</span>{bookingExtra ? ' · ' + bookingExtra : ''}</> : (bookingExtra || '—')}
+        {bookingCode ? <><span className="complaint-management__code">{bookingCode}</span>{bookingExtra ? ' · ' + bookingExtra : ''}</> : (bookingExtra || '—')}
       </dd></div>}
       <div><dt>Khiếu nại về</dt><dd>{visitLabel}</dd></div>
       <div><dt>Gửi lúc</dt><dd>{complaintDeadline(item.createdAt) ?? '—'}</dd></div>

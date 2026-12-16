@@ -76,7 +76,7 @@ function RequestCard({ row, api, disabled, refresh, onLock }) {
     try {
       const result = await api[submitted ? 'decide' : 'recordTransfer'](row.id, body, command.current.key);
       setNotice(
-        result.status === 'PAID' ? 'Đã ghi nhận bằng chứng chuyển khoản.' : `Đã ghi nhận: ${result.status}.`,
+        result.status === 'PAID' ? 'Đã ghi nhận bằng chứng chuyển khoản.' : `Đã ghi nhận: ${statusLabel[result.status] ?? 'Đã cập nhật'}.`,
       );
       command.current = null;
       refresh();
@@ -96,7 +96,7 @@ function RequestCard({ row, api, disabled, refresh, onLock }) {
       </p>
       <p>
         {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(row.amountVnd)} ·{' '}
-        {statusLabel[row.status] ?? row.status}
+        {statusLabel[row.status] ?? 'Đang cập nhật'}
       </p>
       {notice && <p role="status">{notice}</p>}
       {error && (
