@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { Star } from 'lucide-react';
 import { Button, Dialog } from '../ui/index.js';
 import { StarRatingDisplay } from '../product/ProductRatingStars.jsx';
@@ -122,7 +123,7 @@ export function ReviewDetailDrawer({ item, type = 'PRODUCT', open, onClose, canM
             <p className="pwc-q-muted">
               {isProduct
                 ? `${item.productCode} · Đơn ${item.orderCode}`
-                : `${item.serviceName} · ${item.bookingCode || item.bookingId}`}
+                : `${item.serviceName} · ${bookingDisplayCode({ bookingCode: item.bookingCode }, item.bookingId)}`}
             </p>
           </div>
           <div className="pwc-q-detail__stars">

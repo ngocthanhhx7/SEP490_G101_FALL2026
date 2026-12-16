@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from './visit-schedule-format.js';
 import { formatVietnamDateTime } from './calendar-date.js';
 import { MSG01 } from '../constants/common-messages.js';
 
@@ -26,8 +27,8 @@ export function complaintVisitTime(period) {
 }
 
 export function complaintSubject(item) {
-  if (item.scope === 'ORDER') return 'Đơn hàng ' + (item.order?.code ?? item.orderId);
-  if (item.scope === 'BOOKING') return 'Lịch đặt ' + (item.booking?.code ?? item.bookingId);
+  if (item.scope === 'ORDER') return 'Đơn hàng ' + (bookingDisplayCode(item.order, item.orderId));
+  if (item.scope === 'BOOKING') return 'Lịch đặt ' + (bookingDisplayCode(item.booking, item.bookingId));
   const start = formatVietnamDateTime(item.visit?.startAt);
   return start ? 'Buổi ' + start : 'Buổi chăm sóc';
 }

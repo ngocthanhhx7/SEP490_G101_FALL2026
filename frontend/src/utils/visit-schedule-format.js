@@ -77,7 +77,10 @@ export function vietnamWeekdayLabel(dateKey) {
 
 export function bookingDisplayCode(booking, fallbackId = '') {
   const explicit = booking?.bookingCode || booking?.code || booking?.reference;
-  if (typeof explicit === 'string' && explicit.trim()) return explicit.trim();
+  if (typeof explicit === 'string' && explicit.trim()) {
+    const code = explicit.trim();
+    return /^[a-f0-9]{24}$/i.test(code) ? `#${code.slice(-8).toUpperCase()}` : code;
+  }
   const rawId = booking?.id ?? fallbackId;
   return typeof rawId === 'string' && rawId ? `#${rawId.slice(-8).toUpperCase()}` : '';
 }

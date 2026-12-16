@@ -1,3 +1,4 @@
+import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Notice, Pagination } from '../ui/index.js';
 import { StarRatingDisplay } from '../product/ProductRatingStars.jsx';
@@ -467,7 +468,7 @@ export function SitterReviewsTablePanel({ fetchSitterReviews, canViewWithheld = 
                     <td data-label="Dịch vụ / Mã lịch">
                       <div>
                         <strong>{item.serviceName}</strong>
-                        <span className="pwc-ar-product-code">{item.bookingCode || item.bookingId}</span>
+                        <span className="pwc-ar-product-code">{bookingDisplayCode({ bookingCode: item.bookingCode }, item.bookingId)}</span>
                       </div>
                     </td>
                     <td data-label="Khách hàng">{item.customerName || item.reviewerLabel}</td>
