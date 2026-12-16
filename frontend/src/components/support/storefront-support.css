@@ -146,6 +146,7 @@
 .pwc-support-heading button:hover:enabled, .pwc-support-suggestions button:hover:enabled { background: var(--support-pale); }
 .pwc-support-consent { display: flex; align-items: center; gap: .4rem; min-height: 44px; font-size: .85rem; }
 @media (max-width: 768px) {
+  .pwc-support-input input { font-size: max(1rem, 16px); }
   .pwc-support-shortcuts { left: max(.5rem, env(safe-area-inset-left)); }
   .pwc-support-shortcuts .pwc-support-shortcut-toggle { display: inline-flex; grid-row: 1; }
   .pwc-support-shortcuts:not([data-expanded="true"]) .pwc-support-shortcut-links,
@@ -156,15 +157,19 @@
   .pwc-support .pwc-support-launcher { right: max(.5rem, env(safe-area-inset-right)); }
 }
 @media (max-width: 600px) {
-  .pwc-support-dialog { inset: auto 0 0; width: 100vw; height: min(680px, 96dvh); border-radius: 20px 20px 0 0; }
+  .pwc-support-dialog[open] { max-width: none; inset: auto 0 0; width: 100vw; height: min(680px, 96dvh); border-radius: 20px 20px 0 0; }
 }
 @media (max-height: 500px) {
   .pwc-support-suggestions { max-height: 90px; overflow: auto; }
   .pwc-support-shortcuts { gap: .25rem; }
 }
 
-/* Keep the conversation mounted across navigation; reserve floating controls for home and help. */
-.pwc-phone-app:not([data-route="M31"], [data-route="M04"], [data-route="M33"]) .pwc-support,
+/* Leave room for sticky booking actions on task screens. */
+.pwc-phone-app:not([data-tabs]):has(.booking-actions) .pwc-support {
+  --support-base: calc(5rem + env(safe-area-inset-bottom));
+}
+/* Only the extra contact shortcuts are limited to home and help. */
+.pwc-phone-app:not([data-route="M31"], [data-route="M04"], [data-route="M33"]) .pwc-support-shortcuts,
 .pwc-phone-app[data-keyboard] .pwc-support:not(:has(dialog[open])),
 .pwc-phone-app .pwc-support-hint {
   display: none;

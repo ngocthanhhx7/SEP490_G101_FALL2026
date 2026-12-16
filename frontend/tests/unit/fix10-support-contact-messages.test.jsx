@@ -39,6 +39,8 @@ test('UC-99 support assistant shows the updated greeting and exactly five sugges
       </MemoryRouter>
     );
     fireEvent.click(screen.getByRole('button', { name: 'Mở trợ lý Pô' }));
+    expect(screen.getByRole('button', { name: 'Đóng trợ lý Pô' })).toHaveFocus();
+    expect(screen.getByRole('log')).toHaveAttribute('tabindex', '0');
     const dialog = screen.getByRole('dialog');
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(dialog).toHaveTextContent('tìm dịch vụ, theo dõi đơn mua hàng hoặc xem địa chỉ cửa hàng');
