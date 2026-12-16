@@ -1,3 +1,4 @@
+import { profileAreaLabels } from '../../../utils/sitter-area-label.js';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Camera, Check, Clock3, HeartHandshake, Info, LifeBuoy, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -307,7 +308,7 @@ function PublishedProfile({ load }) {
       <p>{result.data.bio}</p>
       {result.data.areas?.length > 0 && (
         <p>
-          <strong>Khu vực giới thiệu:</strong> {result.data.areas.join(', ')}
+          <strong>Khu vực giới thiệu:</strong> {profileAreaLabels(result.data.areas).join(', ')}
         </p>
       )}
       {result.data.experience && <p><strong>Kinh nghiệm:</strong> {result.data.experience}</p>}

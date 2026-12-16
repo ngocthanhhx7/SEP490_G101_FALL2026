@@ -475,3 +475,13 @@ test.each([
   expect(screen.queryByText(/Mã hồ sơ:/)).not.toBeInTheDocument();
   expect(screen.queryByText(id)).not.toBeInTheDocument();
 });
+
+test('Staff sees archived names and no raw codes or closed options', async () => {
+  const api = fixture();
+  api.list.mockResolvedValue({ data: { ...staffData, archivedAreas: [{ code: 'COMMUNE_00004', label: 'Phường Ba Đình' }],
+    items: [{ ...staffRow, areas: ['COMMUNE_00004', 'COMMUNE_99999'] }] } });
+  mountStaff(api);
+  expect(await screen.findByText(/Phường Ba Đình.*đã ngừng nhận việc/)).toBeVisible();
+  expect(screen.queryByText(/COMMUNE_/)).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Phường Ba Đình' })).toBeNull();
+});

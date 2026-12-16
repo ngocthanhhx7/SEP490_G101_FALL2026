@@ -1,0 +1,20 @@
+.complaint-heading { display: grid; gap: 0.875rem; }
+.complaint-heading h1 { font: 700 var(--pwc-ws-h1-size)/var(--pwc-ws-h1-line) var(--pwc-font-body); margin: 0; }
+.complaint-heading p, .complaint-empty p { margin: 0; line-height: 1.5; }
+.complaint-heading nav { display: flex; flex-wrap: wrap; border-bottom: 1px solid #ded6eb; }
+.complaint-heading nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 700;
+  border-bottom: 3px solid transparent;
+}
+.complaint-heading nav a[aria-current], .complaint-heading nav a:hover {
+  color: var(--pwc-text-primary);
+  border-bottom-color: currentColor;
+}
+.complaint-empty { display: grid; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; }
+.complaint-management__columns > :only-child, .faulty-claims__grid > :only-child { grid-column: 1 / -1; }

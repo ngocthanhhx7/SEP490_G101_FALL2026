@@ -1,4 +1,6 @@
+import { ComplaintHeading, EmptyComplaints } from '../../components/common/ComplaintWorkspace.jsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { hasRole } from '../../utils/role-access.js';
 import { useSearchParams } from 'react-router-dom';
 import { Button, Notice, Pagination, Toast } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -78,12 +80,11 @@ function ClaimPhotos({ claimId, photoIds, api }) {
 
 export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   const { user, getCsrfToken } = useSession();
-  const isAdmin = user?.roles?.includes('ADMIN');
-  const isSaleStaff = user?.roles?.includes('SALE_STAFF');
+  const isAdmin = hasRole(user, 'ADMIN');
+  const isSaleStaff = hasRole(user, 'SALE_STAFF');
   const [params, setParams] = useSearchParams();
   const requestedClaimId = params.get('claim');
-  const initialTab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'WAITING_CHECK';
-  const [tab, setTab] = useState(initialTab);
+  const tab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : (isAdmin ? 'WAITING_ADMIN' : 'WAITING_CHECK');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(requestedClaimId || null);
   const [inspectionText, setInspectionText] = useState('');
@@ -135,7 +136,6 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   }, [selected?.id, selected?.version]);
 
   function changeTab(nextTab) {
-    setTab(nextTab);
     setPage(1);
     setSelectedId(null);
     const next = new globalThis.URLSearchParams(params);
@@ -146,7 +146,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
 
   async function handleInspect(event) {
     event.preventDefault();
-    if (!selected || busy) return;
+    if (!selected || busy || !isSaleStaff) return;
     if (!inspectionText.trim()) {
       setInspectionError(productMessage('MSG107'));
       return;
@@ -198,7 +198,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
   }
 
   async function handleExchangeSent() {
-    if (!selected || busy || !selected.canSendExchange) return;
+    if (!selected || busy || !isSaleStaff || !selected.canSendExchange) return;
     setBusy(true);
     setActionError('');
     try {
@@ -218,16 +218,11 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
     }
   }
 
-  const statusMeta = selected ? (STATUS_META[selected.status] ?? { label: selected.status, className: '' }) : null;
+  const statusMeta = selected ? (STATUS_META[selected.status] ?? { label: 'Đang cập nhật', className: '' }) : null;
 
   return (
     <main className="workspace-page faulty-claims" aria-labelledby="faulty-claims-title">
-      <header className="workspace-page-heading faulty-claims__header">
-        <div>
-          <h1 id="faulty-claims-title">Khiếu nại sản phẩm</h1>
-          <p>Tiếp nhận báo sản phẩm lỗi hoặc giao sai từ khách hàng, kiểm tra và quyết định đổi hàng, hoàn tiền hoặc từ chối.</p>
-        </div>
-      </header>
+      <ComplaintHeading id="faulty-claims-title" isAdmin={isAdmin} product />
       <Toast message={toastMessage} onClose={() => setToastMessage('')} />
 
       <div className="pwc-status-filters faulty-claims__tabs" role="tablist" aria-label="Trạng thái khiếu nại sản phẩm">
@@ -261,7 +256,9 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
         <div className="faulty-claims__grid">
           <section className="faulty-claims__panel" aria-label="Danh sách khiếu nại sản phẩm">
             {listResource.status !== 'success' || items.length === 0 ? (
-              <Notice state="empty" title="Chưa có khiếu nại nào trong mục này." />
+              listResource.status === 'success' && <EmptyComplaints tabs={TABS} current={tab} counts={counts} changeTab={changeTab}>
+                Chưa có khiếu nại nào trong mục này.
+              </EmptyComplaints>
             ) : (
               <table className="faulty-claims__table">
                 <thead>
@@ -330,7 +327,7 @@ export function FaultyProductClaimsPage({ api: suppliedApi } = {}) {
                 <dt>Số lượng báo lỗi</dt>
                 <dd>{selected.quantity} / {selected.orderedQuantity}</dd>
                 <dt>Vấn đề</dt>
-                <dd>{PROBLEM_LABELS[selected.problemType] ?? selected.problemType}</dd>
+                <dd>{PROBLEM_LABELS[selected.problemType] ?? 'Chưa xác định'}</dd>
                 <dt>Mô tả</dt>
                 <dd>{selected.description || 'Không có mô tả thêm'}</dd>
                 <dt>Đơn giá trên đơn</dt>

@@ -6,18 +6,6 @@
   gap: 1.25rem;
 }
 
-.faulty-claims__header {
-  margin-bottom: 0;
-}
-
-.faulty-claims__header h1 {
-  margin: 0 0 4px;
-  font-size: var(--pwc-ws-h1-size);
-  font-weight: 700;
-  line-height: var(--pwc-ws-h1-line);
-  color: var(--pwc-text-primary);
-}
-
 .faulty-claims__tabs {
   display: flex;
   flex-wrap: wrap;
@@ -52,11 +40,14 @@
 
 @media (max-width: 920px) {
   .faulty-claims__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .faulty-claims__panel {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
   background: var(--pwc-surface);
   border: 1px solid var(--pwc-border-subtle);
   border-radius: var(--pwc-ws-radius-card, 12px);
@@ -82,7 +73,7 @@
 
 .faulty-claims__facts {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: minmax(6rem, 34%) minmax(0, 1fr);
   gap: 0.45rem 0.75rem;
   margin: 0.75rem 0 1rem;
 }
