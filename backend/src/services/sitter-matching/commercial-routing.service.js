@@ -1,3 +1,4 @@
+import { vietmapPool } from '../maps/vietmap-pool.js';
 import { fail } from '../../validators/pet-care.validator.js';
 import { URLSearchParams } from 'node:url';
 import { createRoutingProvider, edgeKey, readRoutingBody } from './routing.service.js';
@@ -7,7 +8,8 @@ export function createConfiguredRoutingProvider({ env = {}, config = {}, clock =
   if (!['osrm', 'google', 'vietmap'].includes(kind)) throw new TypeError('Invalid MAPS_ROUTING_PROVIDER');
   if (kind === 'osrm') return createRoutingProvider({ baseUrl: config.ai?.routingUrl, bounds: config.ai?.routingBounds, clock, fetchImpl, timeoutMs });
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 8000) throw new TypeError('Invalid routing timeout');
-  const key = { google: env.GOOGLE_MAPS_SERVER_KEY, vietmap: env.VIETMAP_REST_API_KEY }[kind];
+  const pool = kind === 'vietmap' ? vietmapPool(env, 'VIETMAP_REST_API_KEY') : null;
+  const key = env.GOOGLE_MAPS_SERVER_KEY;
   const source = { google: 'GOOGLE_DRIVE_STATIC_ROAD_ETA', vietmap: 'VIETMAP_V4_CAR_STATIC_ROAD_ETA' }[kind];
   const keyFor = (a, b) => edgeKey(a, b, `${source}_V1`);
   const coverage = createRoutingProvider({ bounds: config.ai?.routingBounds });
@@ -19,14 +21,14 @@ export function createConfiguredRoutingProvider({ env = {}, config = {}, clock =
   return { source, edgeKey: keyFor, cacheTtlMs: 0, validatePoints,
     async matrix(points) {
       validatePoints(points);
-      if (typeof key !== 'string' || !key.trim()) fail('ROUTING_UNAVAILABLE', 'Routing credentials are not configured', 503);
+      if (pool ? !pool.configured : !key?.trim()) fail('ROUTING_UNAVAILABLE', 'Routing credentials are not configured', 503);
       const controller = new globalThis.AbortController();
       let timer;
       const request = async () => {
         let url, options;
         if (kind === 'vietmap') {
           url = new URL('https://maps.vietmap.vn/api/matrix/v4');
-          url.search = new URLSearchParams({ apikey: key, vehicle: 'car', sources: 'all', destinations: 'all', annotation: 'duration' });
+          url.search = new URLSearchParams({ vehicle: 'car', sources: 'all', destinations: 'all', annotation: 'duration' });
           points.forEach(([lng, lat]) => url.searchParams.append('point', `${lat},${lng}`));
           options = {};
         } else {
@@ -36,7 +38,8 @@ export function createConfiguredRoutingProvider({ env = {}, config = {}, clock =
             'X-Goog-FieldMask': 'originIndex,destinationIndex,status,condition,duration' },
           body: JSON.stringify({ origins: locations, destinations: locations, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }) };
         }
-        const response = await fetchImpl(url, { ...options, signal: controller.signal, redirect: 'error' });
+        const init = { ...options, signal: controller.signal, redirect: 'error' };
+        const response = pool ? await pool.fetch(url, init, fetchImpl) : await fetchImpl(url, init);
         if (!response.ok) throw new Error('Provider unavailable');
         const body = await readRoutingBody(response, controller.signal), map = new Map();
         const put = (i, j, seconds) => {

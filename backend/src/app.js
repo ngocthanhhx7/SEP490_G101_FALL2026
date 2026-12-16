@@ -79,10 +79,8 @@ export function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxyHops);
   app.use(requestId, helmet());
-  app.use(
-    rateLimit({
-      windowMs: config.rateLimitWindowMs,
-      limit: config.rateLimitMax,
+  const ipBudget = (windowMs, limit) => rateLimit({
+      windowMs, limit,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       skip: (req) => req.path === '/health' || (req.method === 'GET' && /^\/api\/v1\/products\/[0-9a-f]{24}\/photos\/[0-9a-f]{64}$/i.test(req.path)),
@@ -90,8 +88,13 @@ export function createApp({
         res
           .status(429)
           .json(errorPayload(req, 'RATE_LIMITED', 'Too many requests'))
-    })
-  );
+    });
+  const generalBudget = ipBudget(config.rateLimitWindowMs, config.rateLimitMax);
+  const renderBudget = ipBudget(60000, 600);
+  app.use((req, res, next) => {
+    const render = req.method === 'GET' && /^\/api\/v1\/maps\/render\/.+/i.test(req.path);
+    return (render ? renderBudget : generalBudget)(req, res, next);
+  });
   app.use(express.json({ limit: '64kb', strict: true }));
   const compensationProfile = storageProfile(env);
   const context = { config, connection, lifecycle, ports, clock, env };
