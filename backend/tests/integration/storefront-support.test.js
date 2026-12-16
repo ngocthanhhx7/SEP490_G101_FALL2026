@@ -164,6 +164,22 @@ test.each(['bạn có thể làm được gì nào', 'Bạn có thể làm gì c
   }
 );
 
+test.each(['Còn giá thì sao?', 'Giá thế nào ạ?', 'Vậy giá thì sao?'])('price follow-up keeps the current topic: %s', async message => {
+  const classify = jest.fn();
+  const chat = createSupportChat({ classify });
+  for (const [question, href, guidance] of [
+    ['Tôi muốn đặt dịch vụ', '/services', /kiểm tra trước khi xác nhận/],
+    ['Mua sản phẩm', '/products', /chi tiết món đồ/]
+  ]) {
+    const { topic } = await chat({ message: question });
+    const reply = await chat({ message, previousTopic: topic, useAi: true });
+    expect(reply).toMatchObject({ topic, actions: [{ href }] });
+    expect(reply.text).toMatch(guidance);
+  }
+  expect(classify).not.toHaveBeenCalled();
+  expect((await chat({ message })).topic).toBeNull();
+});
+
 test('substantive questions and contextual follow-ups receive grounded guidance', async () => {
   const chat = createSupportChat({});
   const booking = await chat({ message: 'Chào Pô, mình muốn đặt lịch tắm cho chó' });
@@ -192,6 +208,18 @@ test('carries a bounded topic and sends only allowlisted words when opted in', a
   const result = await chat({ message: 'Dây để dắt cún và vòng để đeo cổ có bán không?', useAi: true });
   expect(result.topic).toBe('products');
   expect(classify.mock.lastCall[0]).toEqual(expect.arrayContaining(['day', 'cun', 'vong', 'deo', 'co', 'ban']));
+});
+
+test('explicit leash and collar requests still open products without a provider result', async () => {
+  const classify = jest.fn(async () => null);
+  const chat = createSupportChat({ classify });
+  const message = 'Dây để dắt cún và vòng để đeo cổ có bán không?';
+  expect(await chat({ message, useAi: true })).toMatchObject({ topic: 'products', actions: [{ href: '/products' }] });
+  expect(classify).toHaveBeenCalledTimes(1);
+  expect((await chat({ message: 'Có bán dây để dắt chó không?' })).topic).toBe('products');
+  expect(classify).toHaveBeenCalledTimes(1);
+  expect((await chat({ message: 'Dây để dắt cún dài bao nhiêu?' })).topic).toBeNull();
+  expect((await chat({ message: 'Cún khó thở sau khi mua vòng để đeo cổ' })).topic).toBe('health');
 });
 
 test('Gemini is opt-in and reuses the configured server model and key when overrides are empty', async () => {
