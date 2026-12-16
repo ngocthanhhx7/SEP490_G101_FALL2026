@@ -1,3 +1,4 @@
+import { vietmapPool } from './vietmap-pool.js';
 import { exact, fail, point } from '../../validators/pet-care.validator.js';
 import { readRoutingBody } from '../sitter-matching/routing.service.js';
 import { URLSearchParams } from 'node:url';
@@ -6,7 +7,8 @@ export function createLocationSearchService({ env = {}, fetchImpl = globalThis.f
   const kind = env.MAPS_SEARCH_PROVIDER || 'vietmap';
   if (!['google', 'vietmap'].includes(kind)) throw new TypeError('Invalid MAPS_SEARCH_PROVIDER');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 8000) throw new TypeError('Invalid search timeout');
-  const key = { google: env.GOOGLE_MAPS_SERVER_KEY, vietmap: env.VIETMAP_REST_API_KEY }[kind];
+  const pool = kind === 'vietmap' ? vietmapPool(env, 'VIETMAP_REST_API_KEY') : null;
+  const key = env.GOOGLE_MAPS_SERVER_KEY;
   const provider = kind.toUpperCase();
   const label = value => {
     if (typeof value !== 'string' || !value.trim() || value.length > 500) throw new Error('Invalid address');
@@ -36,13 +38,14 @@ export function createLocationSearchService({ env = {}, fetchImpl = globalThis.f
     return { ...result, commune: label(ward), areaCode };
   }
   async function request(path, params) {
-    if (!key?.trim()) fail('MAPS_UNAVAILABLE', 'Address search is not configured', 503);
+    if (pool ? !pool.configured : !key?.trim()) fail('MAPS_UNAVAILABLE', 'Address search is not configured', 503);
     const controller = new globalThis.AbortController(); let timer;
     const work = async () => {
       const base = { google: 'https://maps.googleapis.com', vietmap: 'https://maps.vietmap.vn' }[kind];
       const url = new URL(path, base);
-      url.search = new URLSearchParams({ ...params, [kind === 'google' ? 'key' : 'apikey']: key });
-      const response = await fetchImpl(url, { signal: controller.signal, redirect: 'error' });
+      url.search = new URLSearchParams(pool ? params : { ...params, key });
+      const options = { signal: controller.signal, redirect: 'error' };
+      const response = pool ? await pool.fetch(url, options, fetchImpl) : await fetchImpl(url, options);
       if (!response.ok) throw new Error('Provider unavailable');
       return readRoutingBody(response, controller.signal);
     };

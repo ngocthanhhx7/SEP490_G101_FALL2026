@@ -1,8 +1,7 @@
 import { hasRole } from '../../utils/roles.js';
 import { Types } from 'mongoose';
 import { digest, fail } from '../../validators/pet-care.validator.js';
-import { sitterOriginInput } from '../../validators/sitter-origin.validator.js';
-import { schedulingDate } from './schedule-policy.service.js';
+import { originWindow, sitterOriginInput } from '../../validators/sitter-origin.validator.js';
 
 export function createSitterOriginService({ repository, clock = Date.now }) {
   const col = repository.col;
@@ -15,11 +14,14 @@ export function createSitterOriginService({ repository, clock = Date.now }) {
   return {
     async get(actor) {
       authorize(actor); const row = await current(actor.userId);
-      return { version: row?.version ?? 0, capabilityReady: Boolean(row), items: (row?.starts ?? []).filter(value => value.localDate >= schedulingDate(clock())).map(value => ({
+      const { minDate, maxDate } = originWindow(clock());
+      return { minDate, maxDate, version: row?.version ?? 0, capabilityReady: Boolean(row), items: (row?.starts ?? []).filter(value => value.localDate >= minDate && value.localDate <= maxDate)
+        .sort((a, b) => a.localDate.localeCompare(b.localDate)).map(value => ({
         localDate: value.localDate, coordinates: value.point?.coordinates, availableFrom: value.availableFrom, availableUntil: value.availableUntil })) };
     },
     async save(actor, body, key) {
-      authorize(actor); const input = sitterOriginInput(body, clock());
+      authorize(actor); const now = clock(), input = sitterOriginInput(body, now);
+      const { minDate, maxDate } = originWindow(now);
       if (typeof key !== 'string' || key.length < 8 || key.length > 200) fail('VALIDATION_FAILED', 'Operation key required');
       const commandId = digest([actor.userId, 'origin', key]), fingerprint = digest(input);
       return repository.runGuard({ sitterId: actor.userId, authEpoch: actor.authEpoch }, async session => {
@@ -29,8 +31,8 @@ export function createSitterOriginService({ repository, clock = Date.now }) {
         const row = await current(actor.userId, session);
         if (!row) fail('SERVICE_CAPABILITY_REQUIRED', 'Admin must verify capability first', 409);
         if ((row.version ?? 0) !== input.expectedVersion) fail('VERSION_CONFLICT', 'Reload origin', 409);
-        const starts = (row.starts ?? []).filter(value => value.localDate >= schedulingDate(clock()) && value.localDate !== input.localDate);
-        if (starts.length >= 31) fail('VALIDATION_FAILED', 'At most 31 daily origins');
+        const starts = (row.starts ?? []).filter(value => value.localDate >= minDate && value.localDate !== input.localDate);
+        if (starts.filter(value => value.localDate <= maxDate).length >= 31) fail('VALIDATION_FAILED', 'At most 31 daily origins');
         starts.push({ localDate: input.localDate, point: { type: 'Point', coordinates: input.coordinates }, availableFrom: new Date(input.availableFrom), availableUntil: new Date(input.availableUntil) });
         const changed = await col('aisitterprofiles').updateOne({ _id: row._id, ...(row.version === undefined ? { version: { $exists: false } } : { version: row.version }) },
           { $set: { starts }, $inc: { version: 1 } }, { session });

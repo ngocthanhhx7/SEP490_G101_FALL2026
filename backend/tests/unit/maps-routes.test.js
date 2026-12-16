@@ -1,3 +1,4 @@
+import { createApp } from '../../src/app.js';
 import { test, expect, jest } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
@@ -66,4 +67,15 @@ test('map rendering requires a session but no CSRF for read-only resources; keep
   await request(app).get(path).expect(401);
   await request(app).get(path).set('x-test-actor', 'a').expect(200).expect('Cache-Control', 'private, no-store');
   expect(renderService.resource).toHaveBeenCalledWith('/maps/styles/tm/style.json', expect.any(Object));
+});
+
+test('render traffic has its own IP budget while search shares the general limit', async () => {
+  const app = createApp({ config: { trustProxyHops: 0, rateLimitWindowMs: 60000,
+    rateLimitMax: 1, auth: { enabled: false } }, connection: {}, lifecycle: {}, env: {}, moduleFactories: [] });
+  const asset = '/api/v1/maps/render/maps/test';
+  await request(app).get(asset).expect(404);
+  await request(app).get(asset).expect(404);
+  await request(app).post('/api/v1/maps/search').expect(404);
+  await request(app).get('/api/v1/me').expect(429);
+  await request(app).get(asset).expect(404);
 });

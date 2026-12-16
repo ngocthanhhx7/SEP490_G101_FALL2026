@@ -3499,3 +3499,28 @@ test('UC-36 assigned-summary returns customerDisplayName and serviceAreaLabel on
     await connection.collection('pets').deleteMany({ _id: { $in: row.petIds } });
   }
 });
+
+test('daily origins preserve distant starts while replacing and adding within the Vietnam calendar window', async () => {
+  const owner = await employee(), url = '/api/v1/employee-scheduling/day-origins';
+  const profiles = connection.collection('aisitterprofiles'), query = { userId: new mongoose.Types.ObjectId(owner.userId) };
+  const distant = Array.from({ length: 10 }, (_, i) => {
+    const localDate = `2026-12-${String(i + 1).padStart(2, '0')}`;
+    return { localDate, point: { type: 'Point', coordinates: [105, 21] }, availableFrom: new Date(`${localDate}T01:00Z`), availableUntil: new Date(`${localDate}T10:00Z`) };
+  });
+  await profiles.updateOne(query, { $push: { starts: { $each: distant } } });
+  const read = async () => (await request(app).get(url).set('x-test-actor', owner.userId).expect(200)).body.data;
+  const data = await read();
+  expect(data).toMatchObject({ minDate: '2026-10-30', maxDate: '2026-11-29' });
+  expect(data.items).toHaveLength(30);
+  const save = (localDate, expectedVersion) => request(app).put(url).set('host', '127.0.0.1').set('origin', 'http://127.0.0.1').set('x-test-actor', owner.userId)
+    .set('X-CSRF-Token', 'synthetic-csrf').set('Idempotency-Key', `daily-${localDate}`).send({ expectedVersion, localDate, coordinates: [105.83, 21.01],
+      availableFrom: `${localDate}T01:00:00Z`, availableUntil: `${localDate}T11:00:00Z` });
+  await save('2026-11-02', data.version).expect(200);
+  await save('2026-11-29', data.version + 1).expect(200);
+  await save('2026-11-30', data.version + 2).expect(422);
+  const after = await read();
+  expect(after.items).toHaveLength(31);
+  expect(after.items.at(-1).localDate).toBe(after.maxDate);
+  expect(after.items.find(item => item.localDate === '2026-11-02').coordinates).toEqual([105.83, 21.01]);
+  expect((await profiles.findOne(query)).starts.filter(item => item.localDate > after.maxDate)).toEqual(distant);
+});

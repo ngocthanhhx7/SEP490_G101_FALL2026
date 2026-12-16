@@ -4,8 +4,8 @@
 fonts and sprites through authenticated read-only `/api/v1/maps/render/*` endpoints.
 It uses the separate backend `VIETMAP_TILEMAP_KEY`, rewrites resource URLs to the
 same origin, rejects arbitrary hosts/paths/query strings and caps body size/time.
-Rendering has a separate 600 requests/account/minute budget; the application IP
-limit also applies. Responses are private/no-store. Configure provider quotas too.
+Rendering has a separate 600 requests/account/minute budget; GET render assets use a dedicated
+600 requests/IP/minute limit instead of the general API budget. Responses are private/no-store. Configure provider quotas too.
 A missing Tilemap key does not disable Search/Place/Matrix.
 
 `location-search.service.js` owns bounded Google geocoding and Vietmap v4 search with
@@ -31,3 +31,10 @@ limited to ten per account per minute per application instance, in addition to t
 Multi-instance deployment needs a shared rate-limit store and provider account quotas.
 Server REST keys are never returned to the browser. See the
 [Google Maps / Vietmap setup guide](../../../../doc/deployment/google-goong-maps.md).
+
+`vietmap-pool.js` accepts up to two optional, comma-separated authorized standby keys
+per primary (`VIETMAP_REST_API_KEY_BACKUPS`, `VIETMAP_TILEMAP_KEY_BACKUPS`). A primary
+is required. HTTP 423 blocks that key for the affected API for 15 minutes by default;
+HTTP 429 pauses that API across keys for one minute by default. Retry-After takes
+precedence. Other failures do not rotate. Cooldowns are per process, within the
+original request deadline. See [Vietmap error codes](https://maps.vietmap.vn/docs/map-api/errors/).

@@ -154,3 +154,45 @@ test('malformed Vietmap results and negative durations fail closed', async () =>
   const service = createLocationSearchService({ env, fetchImpl: async () => response([{ display: 'Synthetic', ref_id: 'missing-prefix' }]) });
   await expect(service.search({ query: 'Hanoi' })).rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
 });
+
+test('423 switches only the affected REST endpoint; Matrix retains points and uses its own fallback', async () => {
+  const env = { MAPS_ROUTING_PROVIDER: 'vietmap', VIETMAP_REST_API_KEY: 'first', VIETMAP_REST_API_KEY_BACKUPS: ' first, second, second ' };
+  const keys = [];
+  const fetchImpl = async url => {
+    keys.push(url.searchParams.get('apikey'));
+    if (keys.at(-1) === 'first') return { status: 423 };
+    if (url.pathname.includes('matrix')) {
+      expect(url.searchParams.getAll('point')).toEqual(['21.01,105.85', '21.02,105.86']);
+      return response(matrixBody);
+    }
+    return response([]);
+  };
+  for (let i = 0; i < 2; i++) await createLocationSearchService({ env, fetchImpl }).search({ query: 'test' });
+  const provider = createConfiguredRoutingProvider({ env, fetchImpl });
+  const matrix = await cachedMatrix({ points, provider, Routing: {} });
+  expect(matrix(...points)).toBe(10);
+  expect(keys).toEqual(['first', 'second', 'second', 'first', 'second']);
+});
+
+test.each([400, 401, 403, 429, 500])('HTTP %i does not burn backup keys', async status => {
+  const env = { VIETMAP_REST_API_KEY: 'first', VIETMAP_REST_API_KEY_BACKUPS: 'second' };
+  const fetchImpl = jest.fn(async () => ({ status }));
+  const service = createLocationSearchService({ env, fetchImpl });
+  for (let i = 0; i < 2; i++) await expect(service.search({ query: 'test' })).rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
+  expect(fetchImpl).toHaveBeenCalledTimes(status === 429 ? 1 : 2);
+});
+
+test('exhaustion is bounded and the primary recovers after Retry-After', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(10000);
+  try {
+    const env = { VIETMAP_REST_API_KEY: 'first', VIETMAP_REST_API_KEY_BACKUPS: 'second,third,fourth' };
+    const fetchImpl = jest.fn(async () => ({ status: 423, headers: new Map([['retry-after', '10']]) }));
+    const service = createLocationSearchService({ env, fetchImpl });
+    for (let i = 0; i < 2; i++) await expect(service.search({ query: 'test' })).rejects.toMatchObject({ code: 'MAPS_UNAVAILABLE' });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    now.mockReturnValue(20001);
+    fetchImpl.mockResolvedValueOnce(response([]));
+    await service.search({ query: 'test' });
+    expect(fetchImpl.mock.calls[3][0].searchParams.get('apikey')).toBe('first');
+  } finally { now.mockRestore(); }
+});

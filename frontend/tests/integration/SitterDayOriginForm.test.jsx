@@ -75,19 +75,25 @@ test('saved origin does not present coordinates as an address when reverse looku
   expect(screen.queryByText(/21\.00000|105\.80000/)).not.toBeInTheDocument();
 });
 
-test('UC-29 requests GPS once only on explicit click, places the pin and requires a separate save', async () => {
+test.each([true, false])('UC-29 keeps an explicit GPS pin for a saved day (GPS first: %s)', async gpsFirst => {
   const previous = Object.getOwnPropertyDescriptor(globalThis.navigator, 'geolocation');
   const getCurrentPosition = jest.fn(resolve => resolve({ coords: { longitude: 105.84, latitude: 21.04, accuracy: 15 }, timestamp: Date.now() }));
   Object.defineProperty(globalThis.navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
   try {
-    const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, items: [] } }),
+    const api = { getOrigins: jest.fn().mockResolvedValue({ data: { version: 2, capabilityReady: true, minDate: '2026-12-01', maxDate: '2026-12-31',
+      items: [{ localDate: '2026-12-10', coordinates: [105.8, 21], availableFrom: '2026-12-10T02:00:00Z', availableUntil: '2026-12-10T11:00:00Z' }] } }),
       saveOrigin: jest.fn().mockResolvedValue({ data: { version: 3 } }) };
     render(<SitterDayOriginForm api={api} />);
     const locate = await screen.findByRole('button', { name: 'Sử dụng vị trí hiện tại' });
     expect(getCurrentPosition).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(/Ngày làm việc/), { target: { value: '2026-12-10' } });
+    const date = screen.getByLabelText(/Ngày làm việc/);
+    expect(date).toHaveAttribute('max', '2026-12-31');
+    const select = () => fireEvent.change(date, { target: { value: '2026-12-10' } });
+    if (!gpsFirst) select();
     fireEvent.click(locate);
     await waitFor(() => expect(screen.getByLabelText('Tâm bản đồ')).toHaveTextContent('105.84, 21.04'));
+    if (gpsFirst) select();
+    expect(screen.getByLabelText(/Có thể xuất phát từ/)).toHaveValue('09:00');
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     expect(api.saveOrigin).not.toHaveBeenCalled();
     fireEvent.submit(screen.getByRole('button', { name: 'Lưu điểm xuất phát' }).closest('form'));
