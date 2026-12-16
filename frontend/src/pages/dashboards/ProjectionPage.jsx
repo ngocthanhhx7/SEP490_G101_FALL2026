@@ -51,7 +51,7 @@ function ProjectionContent({ api, title, description, kind, targetId, searchable
         {item.startsAt && <p>Lịch chăm sóc: {time(item.startsAt)}</p>}
         {item.bio && <p>{item.bio}</p>}
         {item.areas && (renderAreas
-          ? <div className="pwc-projection__areas" key={'areas:' + data.asOf}><span>Khu vực:</span>{renderAreas(profileAreaLabels(item.areas))}</div>
+          ? <div className="pwc-projection__areas" key={'areas:' + data.asOf}><span>Khu vực:</span>{renderAreas(item.areas)}</div>
           : <p>Khu vực: {profileAreaLabels(item.areas).join(', ')}</p>)}
         {item.reviewCount !== undefined && (RatingDetails ? <RatingDetails key={data.asOf} item={item} /> : <p>{item.reviewsAvailable === false ? 'Chưa có dữ liệu đánh giá đã xác minh' : item.reviewCount > 0 ? `${item.rating} / 5 (${item.reviewCount} đánh giá)` : 'Chưa có đánh giá'}</p>)}
         {kind === 'earnings' && <>
