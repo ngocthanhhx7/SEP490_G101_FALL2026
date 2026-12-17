@@ -10,6 +10,8 @@ navigation links are constructed by `utils/maps.js`, never from provider-control
 `VisitTravel.jsx` renders scoped foreground location sharing and manual travel/arrival status.
 GPS starts on explicit employee action and stops on panel cleanup. Customer and employee
 pages share the component and `services/visit-travel-api.js`. Travel cannot complete care/payment.
+DogWalkPanel owns foreground GPS and automatic refresh during a walk. VietmapView uses
+walk-marker.js for reduced-motion-aware transitions and an ephemeral trail of sampled points.
 
 ## AvatarMenu
 

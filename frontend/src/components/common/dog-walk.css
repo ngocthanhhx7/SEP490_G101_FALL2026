@@ -1,0 +1,19 @@
+.walk-gps { display: grid; gap: 12px; min-width: 0; font: 700 14px/1.5 var(--pwc-font-body); color: #3d2854; }
+.walk-gps .walk-gps__status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.walk-gps__status strong { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; color: #734411; background: #fff2ce; border-radius: 18px; }
+.walk-gps__status[data-live="true"] strong { color: #116043; background: #e4f7ee; }
+.walk-gps__status span { font-size: 13px; color: #64566d; }
+.walk-gps > p { margin: 0; }
+.walk-gps > button.pwc-button { min-height: 48px; width: 100%; border-radius: 24px; }
+.walk-gps .pwc-vietmap__canvas { border-radius: 16px; height: clamp(260px, 43dvh, 420px); }
+.walk-marker { width: 46px; height: 46px; padding: 2px; border-radius: 50%; background: #542785; border: 3px solid white; box-shadow: 0 0 0 6px #7337ac33, 0 4px 8px #32145150; }
+.walk-marker svg { fill: none; stroke: white; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.walk-marker path:last-child { stroke: #ffdb7c; }
+@media (prefers-reduced-motion: no-preference) {
+  .walk-marker.is-moving path:nth-child(2) { transform-origin: 12px 24px; animation: walk-step .32s ease-in-out infinite alternate; }
+}
+@keyframes walk-step { to { transform: scaleX(.24); } }
+
+.walk-gps .pwc-vietmap__overlay { position: static; margin: 10px 0 0; box-shadow: none; }
+.walk-gps .vietmapgl-ctrl-group button { width: 48px; height: 48px; }
+.walk-gps .vietmapgl-ctrl-attrib-button::after { content: ''; position: absolute; inset: -10px; }

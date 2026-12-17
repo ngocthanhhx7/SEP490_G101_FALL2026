@@ -101,7 +101,7 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   const candidateIsCurrent = (candidatePath.replace(/\/+$/, '').toLowerCase() || '/') === path
     && candidateSearch === search;
   const back = candidateIsCurrent ? (fallback === path ? null : fallback) : candidate;
-  const showTabs = enabled && route.kind !== 'task';
+  const showTabs = enabled && (route.kind !== 'task' || route.id === 'N02');
   const count = Number.isInteger(unreadCount) && unreadCount > 0 ? unreadCount : 0;
 
   useEffect(() => {
