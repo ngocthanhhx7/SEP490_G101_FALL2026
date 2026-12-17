@@ -29,8 +29,8 @@ window and while travel is enabled. Coordinates require explicit employee sharin
 Live Dog Walk tracking (UC-46) uses the same travel gate and private route middleware.
 The assigned sitter explicitly starts sharing after recorded check-in. Only the active
 sitter assigned to the visit and the booking's customer can read that walk. Non-walk services and
-closed visits have no live view. This is foreground GPS, sampled at most every 15 seconds
-after the first sample. Customers see a stale-location message (MSG146) when no recent
+closed visits have no live view. This is foreground GPS, sampled every five seconds while sharing. Visible customer views poll every three seconds.
+The line connects recent samples in view memory only and resets on session changes or stale GPS. Customers see a stale-location message (MSG146) when no recent
 location is available. The tracker links to the incident form for the same visit when
 the incident runtime is enabled.
 

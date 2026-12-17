@@ -24,7 +24,7 @@ const METHOD_LABELS = Object.freeze({
 });
 
 const WORKFLOW_LABELS = Object.freeze({
-  GROOMING: 'Spa / Grooming tại cửa hàng',
+  GROOMING: 'Chăm sóc tại cửa hàng',
   VISIT_BASED: 'Chăm sóc theo buổi',
   PRODUCT_SALE: 'Bán sản phẩm'
 });

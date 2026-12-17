@@ -9,7 +9,7 @@ import './billing-documents.css';
 
 const SOURCE_LABELS = Object.freeze({
   BOOKING: 'Dịch vụ theo buổi',
-  GROOMING: 'Spa / Grooming',
+  GROOMING: 'Chăm sóc tại cửa hàng',
   PRODUCT_ORDER: 'Đơn hàng sản phẩm'
 });
 
@@ -199,7 +199,7 @@ export function BillingDocumentsPage({ api: customApi = null }) {
           >
             <option value="ALL">Tất cả nguồn</option>
             <option value="BOOKING">Dịch vụ theo buổi</option>
-            <option value="GROOMING">Spa / Grooming tại cửa hàng</option>
+            <option value="GROOMING">Chăm sóc tại cửa hàng</option>
             {allowProductOrder && <option value="PRODUCT_ORDER">Đơn hàng sản phẩm</option>}
           </select>
         </div>

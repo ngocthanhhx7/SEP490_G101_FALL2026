@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Notice } from '../../components/ui/index.js';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, Check, RefreshCw } from 'lucide-react';
+import { Bell, Check } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { LockScreenNotifications } from './LockScreenNotifications.jsx';
 import { isNotificationIntentPath, notificationTarget } from '../../utils/notifications.js';
@@ -108,7 +108,17 @@ export function NotificationsPage({ api }) {
     },
     [api, cursor, requestKey, unreadOnly]
   );
-  const resource = useApiResource(load);
+  const resource = useApiResource(load, { keepPreviousData: true });
+  const reload = resource.retry;
+  useEffect(() => {
+    const resume = () => { if (!document.hidden && !cursor && !busyId && !markingAll) reload(); };
+    const timer = globalThis.setInterval(resume, 30000);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      globalThis.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [reload, cursor, busyId, markingAll]);
   useEffect(() => { setUnreadCount(resource.data?.unreadCount ?? null); }, [resource.data]);
   useEffect(() => {
     if (
@@ -192,9 +202,7 @@ export function NotificationsPage({ api }) {
               <Check size={16} aria-hidden="true" /> Đánh dấu đã đọc tất cả
             </Button>
           )}
-          <Button variant="secondary" onClick={retry}>
-            <RefreshCw size={16} aria-hidden="true" /> Tải lại
-          </Button>
+
         </div>
       </header>
       {intentId && <div role="status">

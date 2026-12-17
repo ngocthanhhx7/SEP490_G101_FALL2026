@@ -697,7 +697,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
     ...((completedReceipt.allocations ?? []).map(a => ({
       sourceType: a.kind === 'GROOMING' ? 'GROOMING' : 'BOOKING',
       sourceId: a.id,
-      label: a.code || (a.kind === 'GROOMING' ? 'Lịch spa' : 'Lịch chăm sóc')
+      label: a.code || (a.kind === 'GROOMING' ? 'Lịch tại cửa hàng' : 'Lịch chăm sóc')
     }))),
     ...(!(completedReceipt.allocations?.length) && Array.isArray(completedReceipt.bookingIds)
       ? completedReceipt.bookingIds.map((bid, idx) => ({
@@ -709,7 +709,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
       ? [{
         sourceType: 'GROOMING',
         sourceId: completedReceipt.appointmentId,
-        label: completedReceipt.appointmentCode || 'Lịch spa tại cửa hàng'
+        label: completedReceipt.appointmentCode || 'Lịch chăm sóc tại cửa hàng'
       }] : [])
   ] : [];
   return <section className="pwc-shop counter-booking-page" aria-labelledby="counter-booking-title">
@@ -839,7 +839,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
             return <div className="cb-service-row" key={service.id}>
               <div><strong>{service.name}</strong><div className="cb-service-tags">{service.locations.map(location =>
                 <span className="cb-chip" key={location}>{COUNTER_BOOKING_LOCATION_LABELS[location]}</span>)}
-                <span className="cb-chip cb-chip--workflow">{service.spa ? 'Spa cửa hàng' : 'Theo buổi'}</span></div></div>
+                <span className="cb-chip cb-chip--workflow">{service.spa ? 'Chăm sóc tại cửa hàng' : 'Theo buổi'}</span></div></div>
               <b>{counterBookingCurrency(service.priceVnd)}<small className="cb-unit-suffix">{Number.isSafeInteger(service.priceVnd) ? unitSuffix : ''}</small></b>
               <button className={included ? 'cb-added-button' : 'cb-add-button'} type="button"
                 disabled={included || !chosenPets.length || cart.length >= 20}
@@ -861,7 +861,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
               <p className="cb-empty-small">
                 {chosenPets.length === 0
                   ? 'Chọn khách hàng, thú cưng và thêm dịch vụ để chọn lịch hẹn phù hợp.'
-                  : 'Chỉ cần chọn khung giờ cửa hàng khi giỏ có dịch vụ spa / tại cửa hàng.'}
+                  : 'Chỉ cần chọn khung giờ cửa hàng khi giỏ có dịch vụ chăm sóc tại cửa hàng.'}
               </p>
             ) : (
               <>
@@ -873,7 +873,7 @@ export function CounterBookingPage({ api, initialDate = counterBookingLocalDate(
           </div>
           {spaPets.length > 0 && !slotVerified && <p className="cb-slot-unverified">Chưa xác minh được khung giờ với máy chủ, chưa thể đặt lịch.</p>}
           {spaPets.map(row => <fieldset key={row.petId} disabled={busy} className="cb-cart-line-detail">
-            <legend>Câu hỏi spa · {pets.find(pet => pet.id === row.petId)?.name}</legend>
+            <legend>Câu hỏi chăm sóc · {pets.find(pet => pet.id === row.petId)?.name}</legend>
             <label>Có cắn hoặc cào khi bị giữ không?
               <select value={groomingAnswers[row.petId]?.biteOrScratch ?? ''} onChange={event => {
                 const value = event.target.value;

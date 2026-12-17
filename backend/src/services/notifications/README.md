@@ -32,3 +32,5 @@ resolves the current verified contact, and uses the existing SMTP adapter. It
 retries definite transient failures and preserves an unknown acknowledgement
 for an expired send lease. The inbox API continues to return only its public
 notification fields.
+
+Web Push follows the same explicit device opt-in for all active sessions, including seeded accounts. Only generic reminders and eligible opaque receipt IDs may reach the lock screen. Email, SMS and payment isolation remain separate.

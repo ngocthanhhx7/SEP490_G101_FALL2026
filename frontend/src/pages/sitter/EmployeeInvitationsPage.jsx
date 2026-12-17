@@ -1,3 +1,4 @@
+import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { Link } from 'react-router-dom';
 import { CursorPagination } from '../../components/ui/Pagination.jsx';
 import { useCallback, useEffect, useState } from 'react';
@@ -106,7 +107,7 @@ export function EmployeeInvitationsPage({
       items: []
     }
   }), [api, historyOpen, historyCursor]);
-  const resource = useApiResource(load),
+  const resource = useApiResource(load, { keepPreviousData: true }),
     assignments = useApiResource(assignmentsLoad),
     assignmentAreas = useApiResource(assignmentAreasLoad),
     history = useApiResource(historyLoad);
@@ -279,6 +280,21 @@ export function EmployeeInvitationsPage({
     label: 'Trạng thái',
     render: row => <OperationsBadge>{row.state === 'PENDING' && !row.canRespond ? 'Hết hạn' : states[row.state] ?? 'Đang cập nhật'}</OperationsBadge>
   }];
+  const phone = usePhoneApp();
+  const [accepted, setAccepted] = useState(false);
+  const refreshOffers = resource.retry;
+  useEffect(() => {
+    if (!phone || accepted || selected || decliningOffer || locked) return;
+    const refresh = () => {
+      if (!document.hidden && !document.querySelector('.employee-invitations :focus')) refreshOffers();
+    };
+    const timer = globalThis.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      globalThis.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [phone, accepted, selected, decliningOffer, locked, refreshOffers]);
   const offerRows = (resource.data?.items ?? []).filter(row => row.state === 'PENDING');
   const active = selected?.kind === 'linkedOffer' ? linkedOffer.data ?? null : selected?.kind === 'linked' ? linked.data ? { ...linked.data, id: linked.data.visitId } : null
     : (selected && (selected.kind === 'assignment' ? assignments.data?.items : selected.kind === 'history' ? history.data?.items : resource.data?.items)?.find(row => row.id === selected.row.id)) ?? selected?.row;
@@ -288,14 +304,19 @@ export function EmployeeInvitationsPage({
     {selected?.kind === 'linkedOffer' && linkedOffer.status === 'loading' && <p role="status">Đang tải lời mời…</p>}
     {selected?.kind === 'linkedOffer' && ['error','forbidden','empty'].includes(linkedOffer.status) &&
       <p role="alert">Không tìm được lời mời này. <Button onClick={linkedOffer.retry}>Thử lại</Button> <Button onClick={onCloseOffer}>Xem danh sách</Button></p>}
-    <header><div><h1 data-duplicate-title>Lời mời nhận việc</h1><p>Xem ca và hạn phản hồi trước khi nhận việc.</p></div><Button variant="ghost" aria-label="Tải lại lời mời" className="sitter-workspace__refresh" onClick={() => {
+    {!phone && <header><div><h1 data-duplicate-title>Lời mời nhận việc</h1><p>Xem ca và hạn phản hồi trước khi nhận việc.</p></div><Button variant="ghost" aria-label="Tải lại lời mời" className="sitter-workspace__refresh" onClick={() => {
         resource.retry();
         assignments.retry();
         if (historyOpen) history.retry();
-      }}><RefreshCw size={18} aria-hidden="true" /><span>Tải lại</span></Button></header>
+      }}><RefreshCw size={18} aria-hidden="true" /><span>Tải lại</span></Button></header>}
+    {phone && <div className="offer-switch" role="group" aria-label="Danh sách ca">
+      <button type="button" aria-pressed={!accepted} onClick={() => setAccepted(false)}>Chờ phản hồi</button>
+      <button type="button" aria-pressed={accepted} onClick={() => setAccepted(true)}>Ca đã nhận</button>
+    </div>}
     {!active && <Toast message={toastMessage} onClose={dismissToast} />}
     {commandMessage && <p role="status">{commandMessage}</p>}{command.pending && <Button disabled={command.busy} onClick={command.retry}>Kiểm tra lại yêu cầu</Button>}
-    <h2>Lời mời đang chờ</h2><ListStatus resource={resource} name="lời mời" />
+    {(!phone || !accepted) && <>
+    {!phone && <h2>Lời mời đang chờ</h2>}<ListStatus resource={resource} name="lời mời" />
     {['success', 'empty'].includes(resource.status) && !offerRows.length && <CompactEmpty icon={ClipboardList} title="Chưa có lời mời đang chờ">
       Lời mời mới sẽ xuất hiện ở đây khi bạn được mời nhận ca.
     </CompactEmpty>}
@@ -324,7 +345,10 @@ export function EmployeeInvitationsPage({
       </div>
     }]} />}
     {pager(resource, offerPages, setOfferPages, 'lời mời')}
-    <h2>Ca đã nhận</h2><CompactRow icon={CalendarDays} to="/sitter/schedule">Xem lịch ca làm</CompactRow>
+    </>}
+    {(!phone || accepted) && <>
+    {!phone && <h2>Ca đã nhận</h2>}<CompactRow icon={CalendarDays} to="/sitter/schedule">Xem lịch ca làm</CompactRow>
+    <details className="accepted-filter" open={!phone}><summary>Bộ lọc ca đã nhận</summary>
     <form className="employee-invitations__filters" aria-label="Lọc ca đã nhận" onSubmit={event => event.preventDefault()}>
       <label>Từ ngày<input type="date" value={assignmentFilters.fromDate} max={assignmentFilters.toDate || undefined}
         onChange={event => updateAssignmentFilter('fromDate', event.target.value)} /></label>
@@ -343,7 +367,7 @@ export function EmployeeInvitationsPage({
         setAssignmentPages([]);
         setAssignmentFilters({ fromDate: '', toDate: '', areaCode: '', state: '' });
       }}>Xóa lọc</Button>
-    </form>
+    </form></details>
     {withdrawalResult && <p role="status">{withdrawalResult}</p>}<ListStatus resource={assignments} name="ca đã nhận" />
     {['success', 'empty'].includes(assignments.status) && !assignments.data?.items?.length && <p className="sitter-workspace__empty-note">Chưa có ca đã nhận.</p>}
     {assignments.status === 'success' && assignments.data?.items?.length > 0 && <OperationsTable label="Ca đã nhận" rows={assignments.data?.items ?? []} empty="Chưa có ca đã nhận." columns={[...baseColumns, {
@@ -358,6 +382,7 @@ export function EmployeeInvitationsPage({
         }}>Rút khỏi buổi</Button>}</div>
     }]} />}
     {pager(assignments, assignmentPages, setAssignmentPages, 'ca')}
+    </>}
     <details onToggle={event => setHistoryOpen(event.currentTarget.open)}><summary>Lịch sử lời mời</summary>
       {historyOpen && <><ListStatus resource={history} name="lịch sử lời mời" />
         {['success', 'empty'].includes(history.status) && <OperationsTable label="Lịch sử lời mời" rows={(history.data?.items ?? []).filter(row => row.state !== 'PENDING')} empty="Chưa có lịch sử lời mời ở trang này." columns={[...baseColumns, {

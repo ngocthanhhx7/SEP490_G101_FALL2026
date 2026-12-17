@@ -535,6 +535,12 @@ function Tracker({ bookingId, visitId }) {
             )}
           </section>
 
+          {actions.walkLocation?.available === true && (
+            <Panel title="Theo dõi đi dạo">
+              <VisitTravel api={dogWalkApi} visitId={visit.id} available dogWalk />
+            </Panel>
+          )}
+
           <div className="visit-tracker-tabs" role="tablist" aria-label="Thông tin theo dõi buổi">
             {tabs.map((tab, idx) => {
               const Icon = tab.icon;
@@ -717,12 +723,6 @@ function Tracker({ bookingId, visitId }) {
           )}
 
           {actions.travel === true && <VisitTravel api={travelApi} visitId={visit.id} available />}
-          {actions.walkLocation?.available === true && (
-            <Panel title="Theo dõi đi dạo">
-              <VisitTravel api={dogWalkApi} visitId={visit.id} available dogWalk />
-            </Panel>
-          )}
-
           <Panel title="Thông tin buổi" className="visit-tracker-desktop-facts">
             {visitFactsDl}
             {customerNote && (

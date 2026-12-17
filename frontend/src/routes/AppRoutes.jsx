@@ -604,7 +604,7 @@ const navigationByRole = {
   ],
   PET_SITTER: [
     ['Công việc của tôi', '/sitter', 'Công việc'],
-    ['Công việc spa', '/sitter/grooming-work', 'Công việc'],
+    ['Chăm sóc tại cửa hàng', '/sitter/grooming-work', 'Công việc'],
     ['Lời mời nhận việc', '/sitter/invitations', 'Công việc'],
     ['Ca làm', '/sitter/schedule', 'Công việc'],
     ['Giờ nhận việc', '/sitter/availability', 'Công việc'],

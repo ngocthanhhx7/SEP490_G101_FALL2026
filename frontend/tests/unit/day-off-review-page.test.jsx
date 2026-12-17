@@ -36,7 +36,7 @@ test('UC-79 Staff can review the affected visit and grooming appointment and rej
   expect(await screen.findByText('Đơn nghỉ 10/12/2026 – 12/12/2026')).toBeVisible();
   expect(await screen.findByText('Trông thú cưng', { exact: false })).toBeVisible();
   expect(screen.getByText(/GR-0001/)).toBeVisible();
-  const spaLink = screen.getByRole('link', { name: 'Staff xử lý spa' });
+  const spaLink = screen.getByRole('link', { name: 'Xử lý lịch tại cửa hàng' });
   expect(spaLink).toHaveClass('pwc-action-link');
   expect(spaLink).toHaveAttribute('href', '/staff/grooming?code=GR-0001');
   fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));

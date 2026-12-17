@@ -473,7 +473,7 @@ function ShopServicesDirectory({ service, services, state }) {
     <section className="pwc-detail-section pwc-shop-services-panel" aria-labelledby="pwc-shop-services-title">
       <div className="pwc-section-heading-row">
         <h2 id="pwc-shop-services-title">Dịch vụ tại cửa hàng</h2>
-        <span className="pwc-section-sub">Chuyển nhanh giữa các dịch vụ spa &amp; chăm sóc tại trung tâm</span>
+        <span className="pwc-section-sub">Chuyển nhanh giữa các dịch vụ chăm sóc tại trung tâm</span>
       </div>
       <ul className="pwc-shop-services-grid">
         {shopServices.map(item => {

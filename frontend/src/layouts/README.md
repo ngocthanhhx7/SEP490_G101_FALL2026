@@ -37,3 +37,5 @@ tài khoản nằm bên phải. Workspace dùng cùng mốc chiều cao an toàn
 drawer và nền phủ. Màn PWA có thanh quay lại/tiêu đề theo metadata riêng.
 
 When `collapsibleNavigation` and `searchableNavigation` are enabled (Admin shell), `RoleDashboardLayout` renders a standalone overview destination (`Tổng quan`), accordion group sections (one expanded at a time, auto-expanding the active route's group), explicit group icons, a desktop collapse toggle to an Icon Rail (`68px`) persisted locally, and a live feature search bar (`utils/navigation-search.js`) supporting keyboard navigation and diacritic-insensitive matching.
+
+MobileAppShell keeps schedule navigation accessible on the sitter visit (N02). Leaving the visit stops foreground walk sharing.

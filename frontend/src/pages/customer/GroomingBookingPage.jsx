@@ -42,7 +42,7 @@ function Booked({ appointment, onAnother }) {
 
 function confirmationReason(flow, pickup, unpaid, noShowBlocked) {
   if (noShowBlocked) return null;
-  if (unpaid) return 'Thanh toán lịch spa còn nợ tại cửa hàng.';
+  if (unpaid) return 'Thanh toán khoản còn nợ cho lịch chăm sóc tại cửa hàng.';
   if (flow.busy) return 'Vui lòng chờ hệ thống xử lý yêu cầu.';
   if (flow.orderIssue === 'service') return 'Chọn dịch vụ cho từng thú cưng.';
   if (flow.orderIssue === 'questions') return 'Trả lời đủ câu hỏi cho từng thú cưng.';

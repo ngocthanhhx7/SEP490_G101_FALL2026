@@ -4,3 +4,5 @@ UC-78 shows the owner's current visit and saved execution milestones in a three-
 UC-87/UC-72: Booking Details can open the assigned sitter's existing profile
 disclosure. A fresh owner-scoped read shows at most ten recent ratings (stars,
 date and optional comment), without reviewer names or private identifiers.
+
+The live dog walk panel stays above all three tabs and only mounts with the walk capability.

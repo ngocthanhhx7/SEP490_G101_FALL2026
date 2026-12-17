@@ -433,7 +433,7 @@ test('ST3-25 / UC-96 shows MSG21 when customer has an unpaid grooming appointmen
   fireEvent.click(screen.getAllByRole('button', { name: '+ Thêm' })[0]);
   fireEvent.change(screen.getByRole('combobox', { name: /Có cắn hoặc cào khi bị giữ không/ }), { target: { value: 'NO' } });
   fireEvent.change(screen.getByRole('combobox', { name: /Có bệnh da hoặc vết thương không/ }), { target: { value: 'NO' } });
-  expect(await screen.findByText('Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.')).toBeVisible();
+  expect(await screen.findByText('Bạn còn khoản chưa thanh toán cho lịch chăm sóc tại cửa hàng. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.')).toBeVisible();
 });
 
 test('CounterBookingPage uses noValidate and inline MSG01 on phone lookup, new customer, and add pet forms', async () => {

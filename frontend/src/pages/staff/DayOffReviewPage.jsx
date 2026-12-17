@@ -105,7 +105,7 @@ export function DayOffReviewPage({ api }) {
         command.current = null;
         setUncertain(false);
         setError(failure?.code === 'WITHDRAWAL_REQUIRED'
-        ? 'MSG69: Có buổi chăm sóc hoặc lịch spa dưới 12 giờ / đã check-in. Staff phải xử lý lịch đó trước khi duyệt.'
+        ? 'MSG69: Có buổi chăm sóc hoặc lịch chăm sóc tại cửa hàng dưới 12 giờ / đã check-in. Staff phải xử lý lịch đó trước khi duyệt.'
         : failure?.status === 409 ? 'Dữ liệu đơn hoặc lịch đã thay đổi. Tải lại và kiểm tra trước khi quyết định.'
           : 'Không thể lưu quyết định. Vui lòng thử lại.');
       }
@@ -130,7 +130,7 @@ export function DayOffReviewPage({ api }) {
     {list.status === 'success' && <section className="day-off-review__table">
       {list.items.length === 0 ? <p>Chưa có đơn nghỉ ở trạng thái này.</p> : <table>
         <thead><tr><th>Pet Sitter</th><th>Hợp đồng</th><th>Ngày nghỉ</th><th>Lý do</th>
-          <th>Ca bị ảnh hưởng</th><th>Lịch spa</th><th>Gửi lúc</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
+          <th>Ca bị ảnh hưởng</th><th>Lịch tại cửa hàng</th><th>Gửi lúc</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
         <tbody>{list.items.map(item => <tr key={item.id}>
           <td>{item.sitterName}</td><td>{item.contractType ? employmentLabel({ employmentType: item.contractType }) : '—'}</td>
           <td>{formatDayOffDate(item.startDate)} – {formatDayOffDate(item.endDate)}</td><td>{item.reason}</td>
@@ -170,21 +170,21 @@ export function DayOffReviewPage({ api }) {
           {visit.handoverAcceptedAt && <span>Xác nhận lúc: {localDateTime(visit.handoverAcceptedAt)}</span>}
         </>}
       </li>)}</ul> : <p>{detail.data.legacyVisitHistory ? 'Không tìm thấy ca trong nhật ký cũ.' : 'Không có ca đã nhận.'}</p>}
-      <h3>Lịch spa tại cửa hàng</h3>
+      <h3>Lịch chăm sóc tại cửa hàng</h3>
       {detail.data.grooming.length ? <ul>{detail.data.grooming.map(item => <li key={item.id}>
         {item.code} – {localDateTime(item.startAt)}
         <ul>{item.affectedPets.map((pet, index) => <li key={pet.id ?? index}>{pet.name} · {GROOMING_PET_STATUS_LABELS[pet.status] ?? 'Chưa xác minh'}
           {detail.data.state === 'APPROVED' && <> · Người thay thế: {pet.replacementSitterName || 'Chưa xác nhận'}</>}
         </li>)}</ul>
         {item.checkedIn && ' (đã check-in)'}
-        {' '}<Link className="pwc-action-link" to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Staff xử lý spa</Link>
-      </li>)}</ul> : <p>Không có lịch spa bị ảnh hưởng.</p>}
+        {' '}<Link className="pwc-action-link" to={`/staff/grooming?code=${encodeURIComponent(item.code)}`}>Xử lý lịch tại cửa hàng</Link>
+      </li>)}</ul> : <p>Không có lịch chăm sóc tại cửa hàng bị ảnh hưởng.</p>}
       {detail.data.state === 'APPROVED' && detail.data.grooming.length > 0 &&
         <p>Staff cần theo dõi những thú này khi check-in: bố trí Pet Sitter có kỹ năng grooming, hoặc gọi khách rồi tự hủy miễn phí từng thú chưa có người nhận. Phần việc này không diễn ra tự động khi duyệt đơn nghỉ.</p>}
       {detail.data.staffNote && <p><strong>Ghi chú Staff:</strong> {detail.data.staffNote}</p>}
       {detail.data.state === 'PENDING' && <div className="day-off-review__actions">
         <p>Các buổi chăm sóc bị ảnh hưởng sẽ được đưa lại hàng đợi điều phối để tìm người thay thế theo quy định hiện hành.</p>
-        {detail.data.withdrawalRequired && <p role="alert">MSG69: Một buổi chăm sóc hoặc lịch spa trong ngày nghỉ bắt đầu dưới 12 giờ hoặc đã check-in. Phải xử lý lịch đó trước khi duyệt.</p>}
+        {detail.data.withdrawalRequired && <p role="alert">MSG69: Một buổi chăm sóc hoặc lịch chăm sóc tại cửa hàng trong ngày nghỉ bắt đầu dưới 12 giờ hoặc đã check-in. Phải xử lý lịch đó trước khi duyệt.</p>}
         <label>Ghi chú Staff (bắt buộc khi từ chối)
           <textarea value={note} maxLength={1000} rows={3} disabled={busy || uncertain}
             onChange={event => setNote(event.target.value)} />

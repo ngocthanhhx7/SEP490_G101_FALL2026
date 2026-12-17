@@ -646,6 +646,7 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
     }
   };
 
+  const showWalk = row.walkLocationAvailable === true && row.state === 'IN_PROGRESS' && !expired;
   return (
     <section className="visit-execution" aria-label="Thực hiện ca chăm sóc">
       <Toast message={toastMessage} onClose={() => setToastMessage('')} />
@@ -680,13 +681,15 @@ export function VisitExecution({ api, visitId, onChanged, reloadSignal = 0, onSu
         </div>
         <div className="visit-execution__status-row">
           <h4 className="visit-execution__state-heading">{states[row.state] ?? 'Cần kiểm tra trạng thái ca'}</h4>
-          <Button variant="ghost" disabled={locked} onClick={resource.retry}>
-            Tải lại tiến độ
-          </Button>
+          {!showWalk && (
+            <Button variant="ghost" disabled={locked} onClick={resource.retry}>
+              Tải lại tiến độ
+            </Button>
+          )}
         </div>
       </div>
 
-      {row.walkLocationAvailable === true && row.state === 'IN_PROGRESS' && !expired && (
+      {showWalk && (
         <VisitTravel api={api.dogWalk} visitId={visitId} employee available dogWalk />
       )}
       {row.completionAttention === 'COMPLETION_REVIEW_REQUIRED' && (

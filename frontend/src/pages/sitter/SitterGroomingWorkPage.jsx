@@ -17,11 +17,11 @@ function errorCopy(failure) {
   if (failure?.code === 'VERSION_CONFLICT') return 'Lịch hẹn đã thay đổi. Đang tải lại danh sách mới nhất.';
   if (failure?.code === 'FORBIDDEN') return 'Bé này không còn được giao cho bạn.';
   if (failure?.code === 'GROOMING_NOTE_NOT_ALLOWED') return 'Không thể thêm ghi chú sau khi lịch đã trả thú hoặc đã đóng.';
-  if (failure?.code === 'GROOMING_NOTE_LIMIT_REACHED') return 'Mỗi thú cưng chỉ được thêm tối đa 5 ghi chú trong một lịch spa.';
+  if (failure?.code === 'GROOMING_NOTE_LIMIT_REACHED') return 'Mỗi thú cưng chỉ được thêm tối đa 5 ghi chú trong một lịch tại cửa hàng.';
   if (failure?.code === 'IDEMPOTENCY_CONFLICT') return 'Khoá gửi lại ghi chú đã được dùng cho nội dung khác. Vui lòng thử lại.';
   if (failure?.code === 'GROOMING_INVALID_PET_STATE') return 'Trạng thái của bé đã thay đổi. Vui lòng kiểm tra lại.';
   if (failure?.status === 422) return MSG01;
-  return 'Chưa cập nhật được công việc spa. Vui lòng thử lại.';
+  return 'Chưa cập nhật được ca chăm sóc tại cửa hàng. Vui lòng thử lại.';
 }
 
 export function SitterGroomingWorkPage({ api }) {
@@ -144,12 +144,12 @@ export function SitterGroomingWorkPage({ api }) {
   return <main className="grooming-work">
     <header className="grooming-work__header">
       <div>
-        <h1>Công việc spa tại cửa hàng</h1>
+        <h1 data-duplicate-title>Chăm sóc tại cửa hàng</h1>
         <p className="grooming-work__subtitle">
           Theo dõi các bé được giao trong ca tại cửa hàng, cập nhật tiến độ và ghi chú hồ sơ thú cưng.
         </p>
       </div>
-      <div className="grooming-work__date-controls" aria-label="Chọn ngày xem công việc spa">
+      <div className="grooming-work__date-controls" aria-label="Chọn ngày xem ca chăm sóc tại cửa hàng">
         <button
           type="button"
           className="grooming-work__nav-btn"
@@ -216,7 +216,7 @@ export function SitterGroomingWorkPage({ api }) {
     )}
     {state.status === 'error' && (
       <p role="alert" className="grooming-work__empty">
-        Chưa tải được công việc spa.{' '}
+        Chưa tải được ca chăm sóc tại cửa hàng.{' '}
         <button type="button" className="grooming-work__secondary-btn" onClick={loadWork}>Thử lại</button>
       </p>
     )}

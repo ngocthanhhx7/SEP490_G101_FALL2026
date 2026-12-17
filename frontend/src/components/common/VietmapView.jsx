@@ -1,3 +1,4 @@
+import { createWalker, moveWalker } from './walk-marker.js';
 import { useEffect, useRef, useState } from 'react';
 import { loadVietmap, loadVietmapStyle, mapRequest } from '../../services/vietmap-display.js';
 import { Button } from '../ui/index.js';
@@ -8,6 +9,7 @@ const hanoiCenter = [105.85, 21.03];
 
 export function VietmapView({
   coordinates,
+  walk = false,
   homeCoordinates = null,
   overlayMessage = '',
   overlayMessageCode = undefined,
@@ -17,6 +19,7 @@ export function VietmapView({
   loadSdk = loadVietmap,
   loadStyle = loadVietmapStyle
 }) {
+  const trail = useRef([]);
   const container = useRef(null), map = useRef(null), marker = useRef(null), homeMarker = useRef(null), latest = useRef({});
   const [error, setError] = useState(false), [ready, setReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -44,17 +47,36 @@ export function VietmapView({
       map.current = instance;
       instance.touchZoomRotate?.disableRotation();
       instance.addControl(new sdk.NavigationControl({ showCompass: false }), 'top-right');
-      marker.current = new sdk.Marker({ color: '#c33f52', draggable: Boolean(latest.current.onSelect) && !latest.current.disabled });
+      marker.current = new sdk.Marker(walk ? { element: createWalker() } : { color: '#c33f52', draggable: Boolean(latest.current.onSelect) && !latest.current.disabled });
       if (valid(latest.current.coordinates)) marker.current.setLngLat(latest.current.coordinates).addTo(instance);
       homeMarker.current = new sdk.Marker({ color: '#4c2a85', draggable: false });
       if (valid(latest.current.homeCoordinates)) homeMarker.current.setLngLat(latest.current.homeCoordinates).addTo(instance);
       marker.current.on('dragend', () => { const point = marker.current.getLngLat(); select([point.lng, point.lat]); });
       instance.on('click', event => select([event.lngLat.lng, event.lngLat.lat]));
-      instance.on('load', () => { if (!cancelled) { setReady(true); setError(false); instance.resize(); } });
+      instance.on('load', () => {
+        if (cancelled) return;
+        setReady(true);
+        setError(false);
+        instance.resize();
+        // Vietmap opens compact attribution by default. Use its own toggle once.
+        if (walk) {
+          const info = container.current?.querySelector('.vietmapgl-ctrl-attrib-button');
+          info?.setAttribute('aria-label', 'Nguồn bản đồ');
+          if (info?.closest('.vietmapgl-compact-show')) info.click();
+        }
+      });
       instance.on('error', () => { if (!cancelled) setError(true); });
     }).catch(() => { if (!cancelled) setError(true); });
-    return () => { cancelled = true; instance?.remove(); map.current = null; marker.current = null; homeMarker.current = null; };
-  }, [loadSdk, loadStyle, attempt]);
+    return () => { cancelled = true; trail.current = []; instance?.remove(); map.current = null; marker.current = null; homeMarker.current = null; };
+  }, [loadSdk, loadStyle, attempt, walk]);
+  useEffect(() => {
+    if (!walk || !error || ready || attempt >= 3) return;
+    const timer = globalThis.setTimeout(() => {
+      setError(false);
+      setAttempt(value => value + 1);
+    }, 2000 * 2 ** attempt);
+    return () => globalThis.clearTimeout(timer);
+  }, [walk, error, ready, attempt]);
   const longitude = coordinates?.[0], latitude = coordinates?.[1];
   const homeLongitude = homeCoordinates?.[0], homeLatitude = homeCoordinates?.[1];
   useEffect(() => {
@@ -65,6 +87,7 @@ export function VietmapView({
       else homeMarker.current.remove();
     }
     if (valid([longitude, latitude])) {
+      if (walk && ready) return moveWalker(map.current, marker.current, trail.current, [longitude, latitude]);
       marker.current.setLngLat([longitude, latitude]).addTo(map.current);
       map.current.easeTo({ center: [longitude, latitude], zoom: Math.max(map.current.getZoom?.() ?? 11, 15), duration: 300 });
     } else {
@@ -73,7 +96,7 @@ export function VietmapView({
         map.current.easeTo({ center: [homeLongitude, homeLatitude], zoom: Math.max(map.current.getZoom?.() ?? 11, 15), duration: 300 });
       }
     }
-  }, [longitude, latitude, homeLongitude, homeLatitude, disabled, onSelect, ready]);
+  }, [longitude, latitude, homeLongitude, homeLatitude, disabled, onSelect, ready, walk]);
   return <div className="pwc-vietmap" data-failed={error && !ready ? true : undefined}>
     <div ref={container} className="pwc-vietmap__canvas" role="region" aria-label={label} />
     {overlayMessage && (
@@ -81,6 +104,6 @@ export function VietmapView({
         {overlayMessage}
       </p>
     )}
-    {error ? <div className="pwc-vietmap__status"><p role="status">Chưa tải được bản đồ Vietmap.</p><Button variant="secondary" onClick={() => { setError(false); setReady(false); setAttempt(value => value + 1); }}>Thử tải bản đồ</Button></div> : !ready && <p role="status">Đang tải bản đồ…</p>}
+    {error && walk && !ready && attempt < 3 ? <p role="status">Đang kết nối lại bản đồ…</p> : error ? <div className="pwc-vietmap__status"><p role="status">Chưa tải được bản đồ Vietmap.</p><Button variant="secondary" onClick={() => { setError(false); setReady(false); setAttempt(value => value + 1); }}>Thử tải bản đồ</Button></div> : !ready && <p role="status">Đang tải bản đồ…</p>}
   </div>;
 }

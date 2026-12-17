@@ -204,3 +204,26 @@ test('collapses enabled device settings and preserves the option to turn push of
     restoreWorker();
   }
 });
+
+test('foreground recheck offers reconnection when the server loses the device', async () => {
+  const saved = ['Notification', 'serviceWorker'].map((key, i) => {
+    const target = i ? globalThis.navigator : window;
+    const before = Object.getOwnPropertyDescriptor(target, key);
+    Object.defineProperty(target, key, { configurable: true, value: i ? new globalThis.EventTarget() : { permission: 'granted' } });
+    return () => before ? Object.defineProperty(target, key, before) : Reflect.deleteProperty(target, key);
+  });
+  try {
+    let subscribed = true;
+    const device = { toJSON: () => ({ endpoint: 'synthetic' }) };
+    activePushRegistration.mockResolvedValue({ pushManager: { getSubscription: async () => device, subscribe: async () => device } });
+    const api = { list: async () => ({ data: [], meta: {} }), pushStatus: async () => ({ data: { enabled: true, subscribed } }),
+      subscribe: jest.fn(async () => { subscribed = true; }) };
+    render(<NotificationsPage api={api} />);
+    await screen.findByText('Cài đặt thông báo thiết bị');
+    subscribed = false;
+    fireEvent(document, new globalThis.Event('visibilitychange'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối lại' }));
+    await screen.findByText('Cài đặt thông báo thiết bị');
+    expect(api.subscribe).toHaveBeenCalledWith({ endpoint: 'synthetic' });
+  } finally { saved.forEach(restore => restore()); }
+});

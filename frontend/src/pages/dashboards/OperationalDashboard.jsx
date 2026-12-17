@@ -11,7 +11,7 @@ import '../../styles/workspaces.css';
 
 const config = {
   admin: { title: 'Tổng quan quản trị', links: [['Điều phối ca', '/staff/dispatch', CalendarDays], ['Hồ sơ ứng tuyển', '/admin/sitter-applications', ClipboardList], ['Quản lý người dùng', '/admin/users', Users], ['Lương nhân viên', '/admin/payroll', Wallet]] },
-  staff: { title: 'Tổng quan điều phối', links: [['Điều phối ca', '/staff/dispatch', CalendarDays], ['Lịch spa tại cửa hàng', '/staff/grooming', Scissors], ['Người chăm sóc', '/staff/sitters', Users], ['Duyệt hồ sơ công khai', '/staff/sitter-profiles', ClipboardList]] },
+  staff: { title: 'Tổng quan điều phối', links: [['Điều phối ca', '/staff/dispatch', CalendarDays], ['Lịch chăm sóc tại cửa hàng', '/staff/grooming', Scissors], ['Người chăm sóc', '/staff/sitters', Users], ['Duyệt hồ sơ công khai', '/staff/sitter-profiles', ClipboardList]] },
   sitter: { title: 'Công việc của tôi', links: [
     ['Lời mời nhận việc', '/sitter/invitations', ClipboardList],
     ['Lịch làm việc', '/sitter/availability', CalendarDays],

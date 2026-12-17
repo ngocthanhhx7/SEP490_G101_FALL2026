@@ -8,7 +8,7 @@ export function GroomingCancelDialog({ appointment, busy, onConfirm, onClose }) 
     open
     intent="destructive"
     dismissible={!busy}
-    title="Huỷ lịch spa"
+    title="Huỷ lịch chăm sóc tại cửa hàng"
     description={msg157(localDate, startLocalTime)}
     onClose={onClose}
     footer={<>

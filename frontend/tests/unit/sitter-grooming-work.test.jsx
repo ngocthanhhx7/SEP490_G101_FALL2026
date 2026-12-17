@@ -33,7 +33,7 @@ test('SitterShopShiftBanner shows today shop shift, assigned pet count and link 
   expect(await screen.findByText(/Ca tại cửa hàng hôm nay/)).toBeVisible();
   expect(screen.getByText(/Ca 08:00–12:00/)).toBeVisible();
   expect(screen.getByText(/2 bé được giao/)).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Mở công việc spa' })).toHaveAttribute('href', '/sitter/grooming-work');
+  expect(screen.getByRole('link', { name: 'Xem ca chăm sóc' })).toHaveAttribute('href', '/sitter/grooming-work');
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
@@ -53,7 +53,7 @@ test('IT-N13 (IT-PSD-03): SitterShopShiftBanner shows empty state when part-time
   );
   expect(await screen.findByRole('heading', { name: 'Ca ở cửa hàng' })).toBeVisible();
   expect(screen.getByText('Không có ca ở cửa hàng')).toBeVisible();
-  expect(screen.queryByRole('link', { name: 'Mở công việc spa' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Xem ca chăm sóc' })).not.toBeInTheDocument();
   expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);
 });
 
@@ -249,6 +249,6 @@ test('UC-91 PR690 [P2]: locks Save note while submitting, reuses clientNoteId on
 test('mobile route metadata registers /sitter/grooming-work under schedule tab', () => {
   const route = mobileRoute('/sitter/grooming-work', 'PET_SITTER');
   expect(route?.path).toBe('/sitter/grooming-work');
-  expect(route?.title).toBe('Công việc spa');
+  expect(route?.title).toBe('Chăm sóc tại cửa hàng');
   expect(route?.tab).toBe('schedule');
 });
