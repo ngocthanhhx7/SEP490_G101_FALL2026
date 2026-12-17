@@ -25,6 +25,7 @@ export function NotificationToast() {
     const timer = window.setTimeout(dismissToast, 8000);
     return () => window.clearTimeout(timer);
   }, [toast, paused, dismissToast]);
+  if (location.pathname.replace(/\/+$/, '') === '/account/notifications') return null;
   return <div className="pwc-notification-toast-region" style={{ top }} aria-live="polite" aria-atomic="true">
     {toast && <article className="pwc-notification-toast" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false); }}>

@@ -182,7 +182,7 @@ test('MSG21 is shown when grooming options report an unpaid appointment', async 
   show(api);
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.'
+    'Bạn còn khoản chưa thanh toán cho lịch chăm sóc tại cửa hàng. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.'
   );
   expect(confirmButton()).toBeDisabled();
 });
@@ -194,7 +194,7 @@ test('MSG21 is shown when the grooming confirmation detects an unpaid appointmen
   fireEvent.click(confirmButton());
 
   expect(await screen.findByText(
-    'Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.'
+    'Bạn còn khoản chưa thanh toán cho lịch chăm sóc tại cửa hàng. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.'
   )).toBeVisible();
 });
 

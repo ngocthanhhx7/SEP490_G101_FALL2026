@@ -88,7 +88,7 @@ afterAll(async () => {
   await replica?.stop();
 });
 
-test('cohort isolation blocks PayOS/email/push for fixtures while real accounts and historical records operate normally', async () => {
+test('cohort isolation blocks PayOS/email but preserves opted-in Web Push for fixtures while real accounts and historical records operate normally', async () => {
   const realCustomerId = oid();
   const fixtureCustomerId = oid();
   const realAdminId = oid();
@@ -294,7 +294,9 @@ test('cohort isolation blocks PayOS/email/push for fixtures while real accounts 
   });
   await webPush.runBatch();
   expect(pushSpy).not.toHaveBeenCalled();
-  expect((await col('authsessions').findOne({ sessionId: 'sess-fix-1' })).webPush).toBeUndefined();
+  expect((await col('authsessions').findOne({ sessionId: 'sess-fix-1' })).webPush).toMatchObject({
+    subscriptionId: 'sub-1', nextAt: new Date(BASE_TIME + 60000)
+  });
 
   // 6. Customer tier excludes COURSEWORK_SIMULATION_ONLY payments/orders
   const tierRepo = createMongoCustomerTierRepository(connection);

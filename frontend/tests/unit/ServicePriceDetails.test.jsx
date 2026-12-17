@@ -18,7 +18,7 @@ test('home details display approved surcharge conditions, multi-visit and tier r
   expect(screen.getByText('1% / buổi')).toBeVisible();
   expect(screen.getByText('10%')).toBeVisible();
   expect(screen.getByText('5%')).toBeVisible();
-  expect(screen.getByText(/lịch spa chưa thanh toán đủ/)).toBeVisible();
+  expect(screen.getByText(/lịch chăm sóc tại cửa hàng chưa thanh toán đủ/)).toBeVisible();
   expect(screen.queryByText('Giá tại cửa hàng theo kích thước thú cưng')).not.toBeInTheDocument();
 });
 test('shop details show size prices, pickup fee and payment without home combo', () => {

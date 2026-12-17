@@ -112,3 +112,23 @@ test('registration can move an owned browser endpoint and revoke or disable the 
   expect((await webPush.status(actor(other))).subscribed).toBe(false);
   await request(app).get(enabledUrl).set(headers(other)).expect(401);
 });
+
+test('seeded accounts retain their opted-in subscription and receive a generic reminder', async () => {
+  const id = new mongoose.Types.ObjectId(owner.user.id);
+  const users = connection.collection('users');
+  await users.updateOne({ _id: id }, { $set: { fixtureKey: 'push-test' } });
+  try {
+    const subscription = device('seeded');
+    await request(app).post(subscriptionsUrl).set(headers(owner)).send({ subscription }).expect(201);
+    time += 1000;
+    await Notification.create({ _id: 'seeded', recipientId: owner.user.id, role: 'CUSTOMER',
+      createdAt: new Date(time), title: 'Synthetic title', message: 'Private detail' });
+    time += 10000;
+    await webPush.runBatch();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0].slice(0, 2)).toEqual([subscription, '{}']);
+    expect((await webPush.status(actor(owner))).subscribed).toBe(true);
+  } finally {
+    await users.updateOne({ _id: id }, { $unset: { fixtureKey: 1 } });
+  }
+});

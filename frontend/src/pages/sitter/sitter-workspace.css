@@ -177,3 +177,24 @@
   .employee-invitations .sitter-offer-card__details { width: 100%; padding-inline: .15rem; border-radius: 0; border-bottom: 1px solid #e8def0; }
   .sitter-offer-actions > .pwc-button { flex: 1 1 6rem; justify-content: center; }
 }
+
+.offer-switch { display: grid; grid-template-columns: 1fr 1fr; background: #ede8f5; padding: 4px; border-radius: 16px; }
+.offer-switch button { border: 0; border-radius: 12px; background: transparent; font: 800 15px var(--pwc-font-body); color: #594769; min-height: 48px; }
+.offer-switch button[aria-pressed=true] { background: white; color: #502885; box-shadow: 0 1px 4px #35165720; }
+.employee-invitations > details > summary { min-height: 48px; padding: 13px 4px; color: #512778; font-weight: 800; cursor: pointer; }
+@media (min-width: 769px) { .accepted-filter > summary { display: none; } }
+@media (max-width: 768px) {
+  .employee-invitations > details { background: white; border: 1px solid #e4deec; border-radius: 14px; padding: 0 12px; }
+  .employee-invitations .employee-invitations__filters { display: grid; grid-template-columns: minmax(0,1fr); padding-bottom: 12px; }
+  .employee-invitations .employee-invitations__filters :is(input,select,label) { min-width: 0; width: 100%; max-width: 100%; }
+  .employee-invitations .employee-invitations__filters :is(input,select) { min-height: 48px; font-size: 16px; }
+  .employee-invitations .employee-invitations__filters select { appearance: none; -webkit-appearance: none; -moz-appearance: none; }
+  .employee-invitations .employee-invitations__filters select::-ms-expand { display: none; }
+  .sitter-today .sitter-overview { display: grid; gap: 0; border-radius: 16px; background: white; overflow: hidden; }
+  .sitter-today .sitter-overview > section { padding: 14px; border: 0; border-radius: 0; border-bottom: 1px solid #eeeaf3; }
+  .sitter-today .sitter-overview > section > p { margin: 4px 0 0; font-size: 14px; }
+}
+
+.pwc-phone-app .employee-invitations .offer-switch { margin-block: 12px; }
+.pwc-phone-app .employee-invitations > details > summary { border: 0; }
+.pwc-phone-app .employee-invitations .ops-table tbody td { font-size: 15px; }

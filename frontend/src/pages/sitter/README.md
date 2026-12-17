@@ -82,3 +82,5 @@ already configured days. The existing save command validates the draft.
 `SitterSchedule.jsx` shows waiting offers from My Assignments and the signed-in sitter's Vietnam-day schedule on desktop and mobile. Links open the specific invitation or visit. Selection and ordering live in `utils/sitter-dashboard.js`.
 
 VisitExecution exposes DogWalkPanel for eligible in-progress walks. The sitter must explicitly start GPS sharing.
+
+Mobile invitations separate pending offers from accepted visits and collapse assignment filters.

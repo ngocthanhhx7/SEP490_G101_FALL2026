@@ -57,7 +57,7 @@ export function SitterShopShiftBanner({ api: suppliedApi = null }) {
         : <p><strong>{totalPets} bé được giao</strong> tại cửa hàng</p>}
     </div>
     <Link className="sitter-shop-shift-banner__link" to="/sitter/grooming-work">
-      Mở công việc spa
+      Xem ca chăm sóc
     </Link>
   </section>;
 }

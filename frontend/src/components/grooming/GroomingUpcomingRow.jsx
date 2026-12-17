@@ -12,7 +12,7 @@ function summarizeGrooming(appointment) {
   const petNames = appointment.pets.map(pet => pet.name).filter(Boolean);
   const serviceNames = [...new Set(appointment.pets.flatMap(pet => pet.services.map(service => service.name)).filter(Boolean))];
   return {
-    serviceLabel: serviceNames.length ? serviceNames.join(', ') : 'Dịch vụ spa tại cửa hàng',
+    serviceLabel: serviceNames.length ? serviceNames.join(', ') : 'Chăm sóc tại cửa hàng',
     petLabel: petNames.join(', '),
     timeLabel: formatAppointmentTime(appointment.slot),
     statusLabel: GROOMING_STATUS_LABELS[appointment.status] ?? appointment.status
