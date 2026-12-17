@@ -31,7 +31,7 @@ function safeErrorText(error) {
   if (error?.code === 'STAFF_REVIEW_REQUIRED') return 'Có quá nhiều ca bị ảnh hưởng. Vui lòng liên hệ nhân viên để kiểm tra trước.';
   if (error?.code === 'VERSION_CONFLICT') return 'Lịch đã thay đổi. Tải lại dữ liệu trước khi gửi yêu cầu mới.';
   if (error?.code === 'INVALID_STATE') return 'Khoảng ngày này đã có một yêu cầu đang xử lý.';
-  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'Có buổi chăm sóc hoặc lịch spa sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca chăm sóc hoặc nhờ nhân viên xử lý spa trước khi gửi đơn.';
+  if (error?.code === 'WITHDRAWAL_REQUIRED') return 'Có buổi chăm sóc hoặc lịch tại cửa hàng sắp bắt đầu trong vòng 12 giờ hoặc đã check-in. Hãy rút ca chăm sóc hoặc nhờ nhân viên xử lý lịch tại cửa hàng trước khi gửi đơn.';
   if (error?.code === 'VALIDATION_FAILED') return 'Thông tin đơn không hợp lệ. Kiểm tra ngày và lý do nghỉ.';
   if (error?.status === 403) return 'Tài khoản hiện không có quyền gửi yêu cầu ngày nghỉ.';
   return 'Không thể gửi yêu cầu lúc này. Hãy kiểm tra thông tin và thử lại.';
@@ -261,7 +261,7 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
           <p>Yêu cầu đang chờ nhân viên duyệt. Lịch hiện có được giữ nguyên cho đến khi có quyết định.</p>
         </Notice>
         {(submission.result.conflicts?.count > 0 || submission.result.grooming?.count > 0) && <Notice state="warning" title="Có công việc trong những ngày nghỉ">
-          <p>{submission.result.conflicts?.count ?? 0}{submission.result.conflicts?.hasMore ? '+' : ''} buổi chăm sóc và {submission.result.grooming?.count ?? 0} lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.</p>
+          <p>{submission.result.conflicts?.count ?? 0}{submission.result.conflicts?.hasMore ? '+' : ''} buổi chăm sóc và {submission.result.grooming?.count ?? 0} lịch tại cửa hàng cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.</p>
         </Notice>}
       </div>
       : submission.status === 'error'
@@ -320,10 +320,10 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
       <section className="day-off-request__affected" aria-label="Các buổi trong những ngày này">
         <h3>Các buổi trong những ngày này</h3>
         {affected.status === 'invalid' && <p>Nhập khoảng ngày hợp lệ theo định dạng dd/mm/yyyy để xem lịch bị ảnh hưởng.</p>}
-        {affected.status === 'loading' && <p>Đang kiểm tra lịch chăm sóc và lịch spa…</p>}
-        {affected.status === 'error' && <p role="alert">Không tải được lịch chăm sóc và spa. Vui lòng chọn lại ngày hoặc tải lại trang.</p>}
+        {affected.status === 'loading' && <p>Đang kiểm tra lịch chăm sóc và lịch tại cửa hàng…</p>}
+        {affected.status === 'error' && <p role="alert">Không tải được lịch chăm sóc và lịch tại cửa hàng. Vui lòng chọn lại ngày hoặc tải lại trang.</p>}
         {affected.status === 'success' && affected.visits.length === 0 && affected.grooming.length === 0 &&
-          <p>Không có buổi chăm sóc hay lịch spa bị ảnh hưởng.</p>}
+          <p>Không có buổi chăm sóc hay lịch tại cửa hàng bị ảnh hưởng.</p>}
         {affected.status === 'success' && affected.visits.length > 0 && <ul>
           {affected.visits.map(visit => <li key={visit.id}>
             Chăm sóc: {visit.serviceName} — {new Date(visit.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
@@ -332,13 +332,13 @@ export function DayOffRequestPanel({ api, now = new Date(), idempotencyKeyFactor
         </ul>}
         {affected.status === 'success' && affected.grooming.length > 0 && <ul>
           {affected.grooming.map(appointment => <li key={appointment.id}>
-            Spa {appointment.code} — {new Date(appointment.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
+            Tại cửa hàng {appointment.code} — {new Date(appointment.startAt).toLocaleString('vi-VN', { timeZone: SERVICE_TIME_ZONE })}
             {': '}{appointment.pets.map(pet => pet.name).join(', ')}
             {appointment.checkedIn && ' (đã check-in)'}
           </li>)}
         </ul>}
-        {affected.withdrawalRequired && <p role="alert">Có buổi chăm sóc hoặc lịch spa bắt đầu trong chưa đầy 12 giờ hoặc đã check-in.
-          Vui lòng rút ca chăm sóc; với spa, hãy liên hệ nhân viên để phân công người khác hoặc hủy miễn phí trước khi xin nghỉ.</p>}
+        {affected.withdrawalRequired && <p role="alert">Có buổi chăm sóc hoặc lịch tại cửa hàng bắt đầu trong chưa đầy 12 giờ hoặc đã check-in.
+          Vui lòng rút ca chăm sóc; với lịch tại cửa hàng, hãy liên hệ nhân viên để phân công người khác hoặc hủy miễn phí trước khi xin nghỉ.</p>}
       </section>
       <Button type="submit" loading={loading} loadingLabel="Đang gửi yêu cầu…"
         disabled={freezeForm || !['success', 'invalid'].includes(affected.status) || affected.withdrawalRequired ||

@@ -149,7 +149,7 @@ test('shows only the number of confirmed visit conflicts, without exposing custo
   fillValidDates();
   fireEvent.submit(document.querySelector('form'));
 
-  expect(await screen.findByText('2 buổi chăm sóc và 0 lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
+  expect(await screen.findByText('2 buổi chăm sóc và 0 lịch tại cửa hàng cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
   expect(screen.queryByText(VISIT_ID)).not.toBeInTheDocument();
   expect(screen.queryByText('Private Customer Name')).not.toBeInTheDocument();
   expect(screen.queryByText('Private home address')).not.toBeInTheDocument();
@@ -165,7 +165,7 @@ test('marks a bounded conflict count as a lower bound when more visits exist', a
   fillValidDates();
   fireEvent.submit(document.querySelector('form'));
 
-  expect(await screen.findByText('101+ buổi chăm sóc và 0 lịch spa cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
+  expect(await screen.findByText('101+ buổi chăm sóc và 0 lịch tại cửa hàng cần nhân viên xử lý. Thông tin khách hàng không hiển thị ở đây.')).toBeVisible();
 });
 
 test('retries an unacknowledged command with the same idempotency key', async () => {
@@ -194,7 +194,7 @@ test('UC-79 shows both visit and spa pets in the affected-work box', async () =>
   });
   renderPanel({ previewAffectedVisits });
   await screen.findByText('Chưa có yêu cầu ngày nghỉ');
-  expect(await screen.findByText(/Spa GR-1234/)).toBeVisible();
+  expect(await screen.findByText(/Tại cửa hàng GR-1234/)).toBeVisible();
   expect(screen.getByText(/Bông/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeEnabled();
 });
@@ -208,7 +208,7 @@ test('UC-79 disables sending and explains the restriction when spa is checked in
   });
   const { api } = renderPanel({ previewAffectedVisits });
   await screen.findByText('Chưa có yêu cầu ngày nghỉ');
-  expect(await screen.findByText(/Có buổi chăm sóc hoặc lịch spa/)).toBeVisible();
+  expect(await screen.findByText(/Có buổi chăm sóc hoặc lịch tại cửa hàng/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Gửi yêu cầu ngày nghỉ' })).toBeDisabled();
   expect(api.submitDayOffRequest).not.toHaveBeenCalled();
 });

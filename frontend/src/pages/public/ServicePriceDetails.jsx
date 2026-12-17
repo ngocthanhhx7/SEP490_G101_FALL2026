@@ -70,7 +70,7 @@ function TierRates({ rates }) {
         ))}
       </div>
     ) : <p>Chưa có bảng ưu đãi hạng được phê duyệt để hiển thị.</p>}
-    <p className="pwc-price-footnote">Hệ thống tự áp dụng ưu đãi theo hạng và điều kiện của khách hàng khi báo giá. Khách còn lịch spa chưa thanh toán đủ hoặc chỉ được thanh toán trước khi mua hàng không được hưởng ưu đãi trong thời gian bị hạn chế.</p>
+    <p className="pwc-price-footnote">Hệ thống tự áp dụng ưu đãi theo hạng và điều kiện của khách hàng khi báo giá. Khách còn lịch chăm sóc tại cửa hàng chưa thanh toán đủ hoặc chỉ được thanh toán trước khi mua hàng không được hưởng ưu đãi trong thời gian bị hạn chế.</p>
   </div>;
 }
 function VisitRates({ pricing }) {

@@ -177,7 +177,7 @@ describe('UC-60 Leader review: QR lifecycle', () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
     expect(screen.getByRole('status')).toHaveTextContent('Đang tạo mã…');
-    expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+    expect(screen.queryByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Huỷ mã VietQR' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Trả thú và đóng lịch hẹn' })).toBeDisabled();
@@ -408,12 +408,12 @@ test('UC-60 VietQR displays total including tip and invalidates stale QR when ti
   // Initial load hydrates Tip = 20000 from the existing PENDING VietQR -> QR shows 150.000 đ (gồm tip 20.000 đ) and QR image is visible immediately.
   expect(await screen.findByLabelText(/Tip \(/)).toHaveValue('20000');
   fireEvent.click(screen.getByRole('tab', { name: 'VietQR' }));
-  expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+  expect(await screen.findByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeVisible();
   expect(screen.getByText(/Số tiền thanh toán: 150\.000 đ \(gồm tip 20\.000 đ\)/)).toBeVisible();
 
   // Change Tip to 30000 -> old QR image & link MUST hide immediately; staff must regenerate for 160.000 đ.
   fireEvent.change(screen.getByLabelText(/Tip \(/), { target: { value: '30000' } });
-  expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+  expect(screen.queryByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Mở trang thanh toán VietQR' })).toBeNull();
   expect(screen.getByRole('status')).toHaveTextContent(/Không dùng mã cũ/);
 
@@ -795,7 +795,7 @@ test('IT-N21 (IT-FE22-UC60-05): failed activeVietQr auto-opens VietQR tab with v
   // Retry VietQR creates a new code.
   fireEvent.click(screen.getByRole('button', { name: 'Thử tạo lại mã VietQR' }));
   await waitFor(() => expect(api.createVietQrPayment).toHaveBeenCalledTimes(1));
-  expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+  expect(await screen.findByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeVisible();
 
   // Switching to cash stays on cash tab.
   fireEvent.click(screen.getByRole('button', { name: 'Đổi sang tiền mặt' }));
@@ -840,7 +840,7 @@ test('IT-N21 (IT-FE22-UC60-05): cancelled payOS return hides stale QR, shows sin
   expect(alerts[0]).toHaveTextContent(
     'Thanh toán VietQR không thành công. Vui lòng thử lại hoặc đổi sang tiền mặt.'
   );
-  expect(screen.queryByAltText('Mã VietQR thanh toán spa')).toBeNull();
+  expect(screen.queryByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Đổi sang tiền mặt' }));
   expect(onClearCancel).toHaveBeenCalledTimes(1);
@@ -1332,7 +1332,7 @@ describe('UC-60 Report 3 (12/12): MSG209, single-pet pretick, and 5-second VietQ
         { expectedVersion: 4, amountVnd: 60000, tipVnd: 0 },
         expect.any(String)
       ));
-      expect(await screen.findByAltText('Mã VietQR thanh toán spa')).toBeVisible();
+      expect(await screen.findByAltText('Mã VietQR thanh toán tại cửa hàng')).toBeVisible();
       expect(screen.getByText(/Số tiền thanh toán: 60\.000 đ/)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^Tạo mã VietQR/ })).toBeNull();
       expect(container.textContent).not.toMatch(/\b(GBR-\d+|UC-\d+|MSG\d+)\b/);

@@ -49,3 +49,19 @@
 }
 .notification-device-settings > .pwc-button { margin-block: .25rem .5rem; }
 .notification-device-settings [role="alert"] { color: var(--pwc-error); }
+
+@media (max-width: 768px) {
+  .pwc-phone-app .notifications-page { padding: 12px 16px 24px; gap: 12px; }
+  .notifications-page__header > div:first-child { display: none; }
+  .notifications-page .notifications-page__actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; }
+  .notifications-page .notifications-page__actions .pwc-button { width: auto; padding: 8px; font-size: 14px; min-height: 44px; }
+  .notifications-page .notification-device-settings { padding: 0 14px; background: #f2edf9; border-radius: 14px; }
+  .notification-device-settings summary { min-height: 48px; padding-block: 13px; font-weight: 800; color: #522e79; }
+  .notification-device-settings p { margin: 0; font-size: 14px; }
+  .notifications-page .notification-card { padding: 14px; gap: 6px; border-radius: 14px; }
+  .notifications-page .notification-card--unread { border-inline-start: 4px solid #7043a1; }
+  .notifications-page .notification-card__heading { display: grid; grid-template-columns: 1fr auto; align-items: start; }
+  .notifications-page .notification-card h2 { font-size: 16px; line-height: 1.4; }
+  .notifications-page .notification-card p { font-size: 14px; line-height: 1.5; }
+  .notifications-page .notification-card > button { width: auto; justify-self: end; min-height: 44px; font-size: 14px; }
+}

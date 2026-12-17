@@ -636,7 +636,7 @@ test('ST-BKG-14: a refused service area is explained when the booking is confirm
   expect(await screen.findByRole('alert')).toHaveTextContent('Rất tiếc, chúng tôi chưa phục vụ địa chỉ này.');
 });
 
-const debtText = 'Bạn còn khoản chưa thanh toán cho lịch spa. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.';
+const debtText = 'Bạn còn khoản chưa thanh toán cho lịch chăm sóc tại cửa hàng. Vui lòng thanh toán tại cửa hàng trước khi đặt lịch mới.';
 
 test('ST-BKG-14: unpaid grooming is shown above the form and the booking cannot be confirmed', async () => {
   const api = fixture();

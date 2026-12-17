@@ -412,3 +412,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 768px) {
+  .pwc-phone-app .grooming-work { padding: 16px; }
+  .grooming-work .grooming-work__date-controls { display: grid; grid-template-columns: 48px minmax(0,1fr) 48px; width: 100%; }
+  .grooming-work .grooming-work__date-field { min-width: 0; min-height: 48px; }
+  .grooming-work .grooming-work__date-pretty { font-size: 14px; padding: 0 3px; }
+  .grooming-work .grooming-work__nav-btn { width: 48px; height: 48px; }
+  .grooming-work .grooming-work__today-btn { grid-column: 1/-1; min-height: 48px; }
+  .sitter-shop-shift-banner .sitter-shop-shift-banner__link { width: 100%; text-align: center; justify-content: center; min-height: 48px; }
+}

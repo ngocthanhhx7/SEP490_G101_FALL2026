@@ -124,7 +124,7 @@ function GroomingVietQrBox({
     {expired
       ? <p className="staff-grooming-resolution__hint">Mã VietQR đã hết hạn. Bấm kiểm tra hoặc tạo lại mã mới.</p>
       : qrImage?.code === intent.qrCode && (
-        <img className="staff-grooming__vietqr-img" src={qrImage.src} alt="Mã VietQR thanh toán spa" />
+        <img className="staff-grooming__vietqr-img" src={qrImage.src} alt="Mã VietQR thanh toán tại cửa hàng" />
       )}
     {safeUrl && !expired && (
       <a className="staff-grooming__vietqr-link" href={safeUrl} target="_blank" rel="noopener noreferrer">
