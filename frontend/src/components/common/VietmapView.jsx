@@ -53,7 +53,18 @@ export function VietmapView({
       if (valid(latest.current.homeCoordinates)) homeMarker.current.setLngLat(latest.current.homeCoordinates).addTo(instance);
       marker.current.on('dragend', () => { const point = marker.current.getLngLat(); select([point.lng, point.lat]); });
       instance.on('click', event => select([event.lngLat.lng, event.lngLat.lat]));
-      instance.on('load', () => { if (!cancelled) { setReady(true); setError(false); instance.resize(); } });
+      instance.on('load', () => {
+        if (cancelled) return;
+        setReady(true);
+        setError(false);
+        instance.resize();
+        // Vietmap opens compact attribution by default. Use its own toggle once.
+        if (walk) {
+          const info = container.current?.querySelector('.vietmapgl-ctrl-attrib-button');
+          info?.setAttribute('aria-label', 'Nguồn bản đồ');
+          if (info?.closest('.vietmapgl-compact-show')) info.click();
+        }
+      });
       instance.on('error', () => { if (!cancelled) setError(true); });
     }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; trail.current = []; instance?.remove(); map.current = null; marker.current = null; homeMarker.current = null; };
