@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LocateFixed, MapPin, Navigation, Pause, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/index.js';
-import { MSG146 } from '../../constants/common-messages.js';
+import { DogWalkPanel } from './DogWalkPanel.jsx';
 import { VietmapView } from './VietmapView.jsx';
 import { locateDevice as locate } from '../../utils/device-location.js';
 
@@ -11,7 +11,7 @@ const routeNames = { GOOGLE_DRIVE_STATIC_ROAD_ETA: 'Google Maps · Ô tô',
 const errorText = error => error?.code === 'TRAVEL_WINDOW_CLOSED' ? 'Ngoài thời gian di chuyển của ca.' :
   error?.code === 'VERSION_CONFLICT' ? 'Trạng thái đã đổi. Vui lòng tải lại.' :
     error?.code === 'LOCATION_STALE' ? 'Chưa có vị trí mới để tính ETA.' : 'Chưa cập nhật được vị trí hoặc tuyến đường.';
-function TravelPanel({ api, visitId, employee, dogWalk }) {
+function TravelPanel({ api, visitId, employee }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [eta, setEta] = useState(null), [active, setActive] = useState(null);
   const sequence = useRef(0), live = useRef(null), mounted = useRef(true);
   const [now, setNow] = useState(Date.now);
@@ -38,7 +38,7 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
     if (!active) return;
     let inflight = false;
     const timer = globalThis.setInterval(async () => {
-      if (inflight || (dogWalk && document.hidden) || live.current?.sessionId !== active.sessionId) return;
+      if (inflight || live.current?.sessionId !== active.sessionId) return;
       inflight = true;
       try {
         const position = await locate();
@@ -54,7 +54,7 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
       } finally { inflight = false; }
     }, 15000);
     return () => globalThis.clearInterval(timer);
-  }, [active, api, dogWalk, visitId]);
+  }, [active, api, visitId]);
   const command = async action => {
     if (busy || !data) return;
     const ticket = ++sequence.current; setBusy(true); setError(''); setEta(null);
@@ -84,40 +84,28 @@ function TravelPanel({ api, visitId, employee, dogWalk }) {
     finally { if (mounted.current) setBusy(false); }
   };
   const fresh = data?.sharing && data?.fresh && data.location && now - Date.parse(data.location.observedAt) <= 90000;
-  if (dogWalk && data?.available === false) return null;
   return <div className="pwc-visit-travel">
     {!data && !error && <p role="status">Đang tải hành trình…</p>}
     {data && <><p>{states[data.state] || data.state}</p>
-      {dogWalk && employee && <p>Khách của buổi này có thể xem vị trí hiện tại khi bạn bật chia sẻ.</p>}
       {data.sharing && fresh && <p>Cập nhật {new Date(data.location.observedAt).toLocaleTimeString('vi-VN')} · Sai số {Math.round(data.location.accuracyMeters)} m</p>}
-      {!dogWalk && !fresh && data.sharing && <p role="status">Chưa có vị trí mới.</p>}
-      {dogWalk && !employee ? (
-        <VietmapView
-          coordinates={fresh ? data.location.coordinates : null}
-          homeCoordinates={data.homeCoordinates ?? null}
-          overlayMessage={!fresh ? MSG146 : ''}
-          overlayMessageCode={!fresh ? 'MSG146' : undefined}
-          label="Vị trí hiện tại của người chăm sóc khi đi dạo"
-        />
-      ) : (
-        fresh && !dogWalk && <VietmapView coordinates={data.location.coordinates} label="Vị trí nhân viên trên Vietmap" />
-      )}
+      {!fresh && data.sharing && <p role="status">Chưa có vị trí mới.</p>}
+      {fresh && <VietmapView coordinates={data.location.coordinates} label="Vị trí nhân viên trên Vietmap" />}
       {employee && data.available && <div className="employee-scheduling__actions">
         <Button disabled={busy || Boolean(active)} onClick={() => command('START')}><LocateFixed size={16} />Chia sẻ vị trí</Button>
         <Button variant="secondary" disabled={busy || !data.sharing} onClick={() => command('STOP')}><Pause size={16} />Dừng chia sẻ</Button>
-        {!dogWalk && <Button variant="secondary" disabled={busy || data.state !== 'EN_ROUTE'} onClick={() => command('ARRIVED')}><MapPin size={16} />Đã đến</Button>}
+        <Button variant="secondary" disabled={busy || data.state !== 'EN_ROUTE'} onClick={() => command('ARRIVED')}><MapPin size={16} />Đã đến</Button>
       </div>}
-      {!dogWalk && <Button variant="secondary" disabled={busy || !fresh} onClick={estimate}><Navigation size={16} />Ước tính giờ đến</Button>}
+      <Button variant="secondary" disabled={busy || !fresh} onClick={estimate}><Navigation size={16} />Ước tính giờ đến</Button>
     </>}
     {eta && fresh && Date.parse(eta.observedAt) === Date.parse(data.location.observedAt) && <p role="status">Khoảng {Math.ceil(eta.minutes)} phút · {routeNames[eta.source] || 'Tuyến đường đã kiểm tra'}</p>}
     {error && <p role="alert">{error}</p>}
     <Button variant="ghost" title="Tải lại hành trình" aria-label="Tải lại hành trình" disabled={busy} onClick={refresh}><RefreshCw size={16} /></Button>
   </div>;
 }
-function TravelDisclosure({ api, visitId, employee, dogWalk }) {
-  const [open, setOpen] = useState(Boolean(dogWalk && !employee));
-  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{dogWalk ? 'Xem vị trí đi dạo' : 'Hành trình đến điểm chăm sóc'}</summary>
-    {open && <TravelPanel api={api} visitId={visitId} employee={employee} dogWalk={dogWalk} />}
+function TravelDisclosure({ api, visitId, employee }) {
+  const [open, setOpen] = useState(false);
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>Hành trình đến điểm chăm sóc</summary>
+    {open && <TravelPanel api={api} visitId={visitId} employee={employee} />}
   </details>;
 }
 
@@ -144,5 +132,6 @@ export function VisitTravel({ api, visitId, employee = false, startAt, endAt, av
   }, [closesAt, hasAvailability, hasTravel, opensAt]);
   const now = Date.now();
   const inWindow = available ?? (now >= opensAt && now < closesAt);
-  return hasTravel && inWindow ? <TravelDisclosure key={visitId} api={api} visitId={visitId} employee={employee} dogWalk={dogWalk} /> : null;
+  if (dogWalk && hasTravel && inWindow) return <DogWalkPanel key={visitId} api={api} visitId={visitId} employee={employee} />;
+  return hasTravel && inWindow ? <TravelDisclosure key={visitId} api={api} visitId={visitId} employee={employee} /> : null;
 }
