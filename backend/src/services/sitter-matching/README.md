@@ -30,3 +30,10 @@ continues through its existing operational feasibility checks.
 The matching runtime reads only the approved ranking policy. Admin can view its version and weights. Legacy model records are retained for research and rollback investigation.
 
 Customer-facing recommendation requests reject Customers with an owned COMPLETED care visit. This does not change the operational invitation ranker or its authoritative eligibility gates. The owner’s products, uncompleted visits and other owners’ visits do not establish completed care history.
+
+## Offline M2 comparison
+
+`m2-replay.js` adapts an isolated decision snapshot, `m2-schedule.js` evaluates
+schedule stress and independent capacity probes, and `m2-scoring.js` validates
+and scores experimental weights. Only the [offline scripts](../../../scripts/m2/README.md)
+use this pipeline. See [formulas and limits](../../../../doc/testing/m2-matching.md).

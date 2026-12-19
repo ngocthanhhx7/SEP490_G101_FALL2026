@@ -10,13 +10,14 @@ export const SCHEDULE_RULES = Object.freeze({
   maxContinuousMinutes: 240,
   minimumBreakMinutes: 30
 });
+const dayFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
 export function localDay(at) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date(at));
+  return dayFormatter.format(new Date(at));
 }
 export function localMinute(at) {
   const date = new Date(at + 7 * 3600000);
@@ -46,7 +47,7 @@ const pad = (eta) =>
     SCHEDULE_RULES.travelBufferMinutes,
     Math.ceil(eta * SCHEDULE_RULES.travelBufferRatio)
   );
-async function timeline(items, origin, endPoint, matrix) {
+export async function timeline(items, origin, endPoint, matrix) {
   let busy = 0,
     service = 0,
     continuous = 0,
@@ -90,6 +91,18 @@ async function timeline(items, origin, endPoint, matrix) {
     return { reason: 'DAILY_CAPACITY' };
   return { busyMinutes: busy, routeMinutes: route, serviceMinutes: service };
 }
+export function scheduledItems(blocks) {
+  return blocks
+    .map((b) => ({
+      id: String(b._id),
+      start: new Date(b.startAt).getTime(),
+      end: new Date(b.endAt).getTime(),
+      point: pt(b),
+      endPoint: b.endPoint?.coordinates,
+      kind: b.kind
+    }))
+    .sort((a, b) => a.start - b.start);
+}
 export function precheckInsertion({ profile, blocks, slot }) {
   const originRecord = profile.starts?.find(
     (x) => x.localDate === slot.localDate
@@ -130,16 +143,7 @@ export function precheckInsertion({ profile, blocks, slot }) {
     localMinute(finish.start - 1) + 1 > window.endMinute
   )
     return { eligible: false, reason: 'DAY_BOUNDS_INVALID' };
-  const existing = blocks
-    .map((b) => ({
-      id: String(b._id),
-      start: new Date(b.startAt).getTime(),
-      end: new Date(b.endAt).getTime(),
-      point: pt(b),
-      endPoint: b.endPoint?.coordinates,
-      kind: b.kind
-    }))
-    .sort((a, b) => a.start - b.start);
+  const existing = scheduledItems(blocks);
   for (let i = 0; i < existing.length; i++)
     if (
       !Number.isFinite(existing[i].start) ||
