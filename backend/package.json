@@ -18,7 +18,9 @@
     "seed:admin": "node --env-file-if-exists=.env scripts/seeds/admin.js",
     "seed:products": "node --env-file-if-exists=.env scripts/seeds/product-sales.js",
     "demo:council": "node scripts/council-demo/start.js",
-    "check:architecture": "node scripts/check-architecture.js"
+    "check:architecture": "node scripts/check-architecture.js",
+    "matching:replay": "node scripts/m2/replay.js",
+    "matching:simulate": "node scripts/m2/simulate.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1152.0",
