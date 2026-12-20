@@ -109,6 +109,7 @@ export function matchingModels(connection) {
     },
     SitterRankingPolicy: {
       fields: {
+        algorithm: { type: String, enum: ['M2-survey-v2-89'] },
         version: { ...integer(1), required: true },
         status: {
           type: String,
@@ -125,7 +126,9 @@ export function matchingModels(connection) {
             travel: Number,
             quality: Number,
             reliability: Number,
-            workload: Number
+            workload: Number,
+            robustness: Number,
+            capacityRetention: Number
           }),
           required: true
         },

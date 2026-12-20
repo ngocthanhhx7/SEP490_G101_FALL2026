@@ -5,10 +5,9 @@ import {
   id,
   instant,
   number,
-  weights,
   digest
 } from '../../validators/pet-care.validator.js';
-import { scoreSitter } from './scoring.service.js';
+import { createRankingSession, M2_ERRORS } from './m2-runtime.js';
 import {
   planInsertion,
   requiredPoints,
@@ -75,7 +74,7 @@ export function createAiService({
         409
       );
     const { policy } = await repository.ranking();
-    weights(policy.weights);
+    const session = createRankingSession({ policy, context, slot });
     const {
       profiles,
       users,
@@ -220,11 +219,8 @@ export function createAiService({
             context,
             statisticsSnapshot
           );
-          const score = scoreSitter({
-            ...statistics,
-            extraTravelMinutes: plan.extraTravelMinutes,
-            busyMinutes: plan.busyMinutes,
-            weights: policy.weights
+          const score = await session.score({
+            statistics, plan, profile, blocks: ownedBlocks, matrix, serviceEndPoint
           });
           if (score.rawScore < 60) {
             reject('BELOW_AUTOMATIC_THRESHOLD');
@@ -248,6 +244,7 @@ export function createAiService({
         } catch (error) {
           if (
             [
+              ...M2_ERRORS,
               'ROUTING_UNAVAILABLE',
               'ROUTING_LIMIT',
               'STATISTICS_LIMIT',
@@ -261,9 +258,13 @@ export function createAiService({
         }
       }
     }
-    await Promise.all(
-      Array.from({ length: Math.min(4, profiles.length) }, () => worker())
-    );
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, profiles.length) }, worker));
+    } finally {
+      await session.close();
+    }
+    const incomplete = M2_ERRORS.some(code => exclusions[code]);
+    if (exclusions.M2_TIMEOUT || exclusions.M2_BUSY) eligible.length = 0;
     eligible.sort(
       (a, b) =>
         b.rawScore - a.rawScore ||
@@ -277,7 +278,7 @@ export function createAiService({
         ...row,
         rank: index + 1
       }));
-    const status =
+    const status = incomplete ? 'SEARCH_INCOMPLETE' :
       selected.length >= 5
         ? 'READY_FOR_OFFER_SHORTLIST'
         : exclusions.ROUTING_UNAVAILABLE
@@ -286,7 +287,7 @@ export function createAiService({
             ? 'SEARCH_INCOMPLETE'
             : 'INSUFFICIENT_ELIGIBLE_SITTERS';
     const result = {
-      featureVersion: 'PWC_MATCH_FEATURES_V1',
+      featureVersion: session.version,
       capturedAt: new Date(clock()).toISOString(),
       status,
       minimumRequested: 5,

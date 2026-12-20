@@ -1,8 +1,9 @@
 import { ApiError } from './api-client.js';
+import { LEGACY_FACTORS, M2_ALGORITHM, M2_FACTORS } from '../utils/ranking-factors.js';
 
-const factors = ['fit', 'travel', 'quality', 'reliability', 'workload'];
-
-function validateWeightsMap(weights) {
+function validateWeightsMap(weights, algorithm) {
+  const factors = algorithm === M2_ALGORITHM ? M2_FACTORS : LEGACY_FACTORS;
+  if (!weights || Object.keys(weights).length !== factors.length) throw new ApiError('INVALID_RESPONSE');
   const values = factors.map((factor) => weights?.[factor]);
   if (
     values.some((weight) => !Number.isFinite(weight) || weight < 0 || weight > 100) ||
@@ -24,7 +25,7 @@ export function createSitterRankingPolicyApi(request) {
       ) {
         throw new ApiError('INVALID_RESPONSE');
       }
-      validateWeightsMap(data.policyWeights);
+      validateWeightsMap(data.policyWeights, data.algorithm);
       return result;
     },
     async analytics({ days = '30', signal } = {}) {

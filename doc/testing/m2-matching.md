@@ -1,6 +1,6 @@
 # Đối chiếu điểm người chăm sóc M2
 
-**Chỉ dùng ngoại tuyến.** Trong `backend/`, chạy `npm run matching:replay` để xem PWC và thêm `-- --shadow` để tính M2 cạnh PWC. Bỏ cờ để tắt. Chạy `npm run --silent matching:simulate -- 32` cho hai kịch bản mời. Xem [kết quả và giới hạn](m2-simulation.md) và [runner](../../backend/scripts/m2/README.md). Không cần cấu hình môi trường.
+**Phạm vi của runner là ngoại tuyến.** Bản vận hành sau quyết định ngày 20/12 dùng [M2 và quy trình chuyển đổi](m2-live.md). Các mô tả v1 bên dưới ghi lại mốc đối chứng ban đầu. Trong `backend/`, chạy `npm run matching:replay` để xem PWC và thêm `-- --shadow` để tính M2 cạnh PWC. Bỏ cờ để tắt. Chạy `npm run --silent matching:simulate -- 32` cho hai kịch bản mời. Xem [kết quả và giới hạn](m2-simulation.md) và [runner](../../backend/scripts/m2/README.md). Không cần cấu hình môi trường.
 
 ## Phạm vi và đường gọi
 

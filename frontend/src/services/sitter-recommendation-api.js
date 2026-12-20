@@ -1,3 +1,4 @@
+import { matchesFactors, M2_FACTORS } from '../utils/ranking-factors.js';
 import { ApiError, createApiClient } from './api-client.js';
 import { normalizePublicCatalog } from './public-catalog-api.js';
 
@@ -43,7 +44,10 @@ export function createSitterRecommendationApi({ request = createApiClient() } = 
         if (!ID.test(item.sitterId ?? '') || typeof item.displayName !== 'string'
           || !Number.isFinite(item.score) || item.score < 0 || item.score > 100
           || !['ESTABLISHED', 'LIMITED_HISTORY'].includes(item.confidence)
-          || !Array.isArray(item.breakdown) || item.breakdown.length !== 5
+          || !Array.isArray(item.breakdown)
+          || (result.featureVersion === 'PWC_MATCH_FEATURES_V2'
+            ? !matchesFactors(item.breakdown, M2_FACTORS)
+            : item.breakdown.length !== 5)
           || item.breakdown.some(line => typeof line.explanation !== 'string' || !Number.isFinite(line.points))
           || !Number.isFinite(item.plan?.extraTravelMinutes)) invalid();
       }
