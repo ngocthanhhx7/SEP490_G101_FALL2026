@@ -1,3 +1,4 @@
+import { rankingKeys } from '../../../utils/ranking-factors.js';
 import { useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/index.js';
 import {
@@ -17,22 +18,17 @@ export function DispatchAnalysisTab({ active, previewData }) {
   const autoDiag = active?.diagnostics ?? null;
   const manualDiag = previewData?.diagnostics ?? null;
   const evaluation = previewData?.evaluation ?? null;
-  const baseWeights = useMemo(() => ({
-    fit: Number(evaluation?.weights?.fit ?? DEFAULT_WEIGHTS.fit),
-    travel: Number(evaluation?.weights?.travel ?? DEFAULT_WEIGHTS.travel),
-    quality: Number(evaluation?.weights?.quality ?? DEFAULT_WEIGHTS.quality),
-    reliability: Number(evaluation?.weights?.reliability ?? DEFAULT_WEIGHTS.reliability),
-    workload: Number(evaluation?.weights?.workload ?? DEFAULT_WEIGHTS.workload)
-  }), [evaluation]);
-
-  const [simWeights, setSimWeights] = useState(baseWeights);
+  const baseWeights = useMemo(() => evaluation?.weights ?? DEFAULT_WEIGHTS, [evaluation]);
+  const keys = rankingKeys(baseWeights);
+  const [draft, setDraft] = useState(null);
+  const simWeights = draft?.base === baseWeights ? draft.weights : baseWeights;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const pool = useMemo(() => {
     const list = [...(previewData?.items ?? [])];
     if (previewData?.designatedSitter) list.unshift(previewData.designatedSitter);
     return list;
   }, [previewData]);
-  const hasScored = pool.some(item => item.ranking?.status === 'SCORED' && item.ranking?.breakdown?.length === 5);
+  const hasScored = pool.some(item => item.ranking?.status === 'SCORED' && item.ranking?.breakdown?.length === keys.length);
   const simulation = useMemo(() => simulateWeightedScores(pool, simWeights), [pool, simWeights]);
   const dispatchReviewAtText = formatDispatchDateTime(active?.dispatchReviewAt);
   const evaluatedAtText = formatDispatchDateTime(evaluation?.evaluatedAt);
@@ -99,8 +95,8 @@ export function DispatchAnalysisTab({ active, previewData }) {
           <p>Kiểm tra hợp đồng, năng lực dịch vụ/thú cưng, khu vực, ngày nghỉ và trùng lịch. Chưa đạt thì loại khỏi danh sách chọn, không tính điểm.</p>
         </div>
         <div className="ddw-pipeline-step">
-          <strong>2. Chấm điểm 5 tiêu chí có giải thích</strong>
-          <p>Dùng chính sách trọng số cố định đã duyệt ({evaluation?.policyVersion ? `Chính sách v${evaluation.policyVersion}` : '30/25/20/15/10'}), không dùng mô hình ML huấn luyện, không áp ngưỡng cứng 60 điểm trong điều phối.</p>
+          <strong>2. Chấm điểm {evaluation?.weights ? keys.length + ' tiêu chí ' : ''}có giải thích</strong>
+          <p>Dùng chính sách trọng số cố định đã duyệt ({evaluation?.policyVersion ? `Chính sách v${evaluation.policyVersion}` : 'chưa có phiên bản'}), không dùng mô hình ML huấn luyện, không áp ngưỡng cứng 60 điểm trong điều phối.</p>
         </div>
         <div className="ddw-pipeline-step">
           <strong>3. Hành động theo hợp đồng</strong>
@@ -114,7 +110,7 @@ export function DispatchAnalysisTab({ active, previewData }) {
       )}
     </section>
 
-    <section className="ddw-panel" aria-label="Nâng cao">
+    {evaluation?.weights && <section className="ddw-panel" aria-label="Nâng cao">
       <button
         type="button"
         className="ddw-btn-toggle ddw-calc-toggle"
@@ -129,28 +125,28 @@ export function DispatchAnalysisTab({ active, previewData }) {
           <div className="ddw-score-panel__head">
             <div>
               <p className="ddw-candidate-sub">
-                Thay đổi trọng số tạm thời dựa trên giá trị chuẩn hóa do hệ thống tính để kiểm chứng độ nhạy xếp hạng (không lưu chính sách). Tổng 5 trọng số phải bằng 100%.
+                Thay đổi trọng số tạm thời dựa trên giá trị chuẩn hóa do hệ thống tính để kiểm chứng độ nhạy xếp hạng (không lưu chính sách). Tổng {keys.length} trọng số phải bằng 100%.
               </p>
             </div>
-            <Button variant="secondary" onClick={() => setSimWeights(baseWeights)}>Khôi phục mặc định</Button>
+            <Button variant="secondary" onClick={() => setDraft(null)}>Khôi phục mặc định</Button>
           </div>
           <div className="ddw-sim-weights">
-            {Object.entries(FACTOR_METADATA).map(([key, meta]) => (
+            {keys.map(key => (
               <label key={key}>
-                <span>{meta.shortLabel} (%)</span>
+                <span>{FACTOR_METADATA[key].shortLabel} (%)</span>
                 <input
                   type="number"
                   min="0"
                   max="100"
-                  step="1"
+                  step="any"
                   value={simWeights[key]}
-                  onChange={event => setSimWeights(prev => ({ ...prev, [key]: Number(event.target.value) || 0 }))}
+                  onChange={event => setDraft({ base: baseWeights, weights: { ...simWeights, [key]: Number(event.target.value) || 0 } })}
                 />
               </label>
             ))}
           </div>
           <p className="ddw-candidate-sub">
-            Tổng trọng số hiện tại: <strong>{simulation.totalWeight}%</strong>{' '}
+            Tổng trọng số hiện tại: <strong>{Number(simulation.totalWeight.toFixed(6))}%</strong>{' '}
             {simulation.validTotal ? '(Hợp lệ)' : '— cần tổng đúng bằng 100% để mô phỏng điểm'}
           </p>
           {!hasScored ? (
@@ -183,6 +179,6 @@ export function DispatchAnalysisTab({ active, previewData }) {
           )}
         </div>
       )}
-    </section>
+    </section>}
   </div>;
 }

@@ -6,6 +6,7 @@ import { createVisitWithdrawalService, hasPendingWithdrawal } from './visit-with
 import { handoverPending, urgentReplacement } from '../care/visit-handover-policy.service.js';
 import { Types } from 'mongoose';
 import { AppError } from '../../utils/app-error.js';
+import { M2_FEATURE_VERSION, M2_KEYS } from '../sitter-matching/m2-policy.js';
 import { roundBreakdownToTotal } from '../../utils/score-breakdown.js';
 import { DEMO_WORK_AREAS } from '../../constants/demo-work-areas.js';
 import { createSitterOfferService } from '../sitter-offer.service.js';
@@ -131,6 +132,7 @@ function buildRankedEvaluations({ ids, ranked, scoresBySitterId, snapshot, weigh
     prevRank = rank;
     ranks.set(entry.sitterId, rank);
   });
+  const keys = snapshot?.version === M2_FEATURE_VERSION ? M2_KEYS : RANKING_FACTORS;
   const featureMap = new Map(snapshot?.candidates?.map(row => [row.sitterId, row.features]) ?? []);
   const map = Object.fromEntries(ids.map(sitterId => {
     const rawScore = scoresBySitterId[sitterId];
@@ -144,10 +146,10 @@ function buildRankedEvaluations({ ids, ranked, scoresBySitterId, snapshot, weigh
     }
     const features = featureMap.get(sitterId);
     const shownPoints = features && validWeights
-      ? roundBreakdownToTotal(RANKING_FACTORS.map(key => features[key] * weights[key]), rawScore, RANKING_FACTORS.map(key => weights[key]))
+      ? roundBreakdownToTotal(keys.map(key => features[key] * weights[key]), rawScore, keys.map(key => weights[key]))
       : [];
     const breakdown = features && validWeights
-      ? RANKING_FACTORS.map((key, index) => ({
+      ? keys.map((key, index) => ({
         key,
         normalized: features[key],
         weight: weights[key],
@@ -517,8 +519,9 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
       ]);
       const ids = Array.isArray(ranked) ? ranked : ranked?.sitterIds;
       if (Array.isArray(ids) && ids.length === allowed.length && new Set(ids).size === allowed.length && ids.every(value => allowed.includes(value))) {
-        const snapshot = ranked.featureSnapshot, keys = RANKING_FACTORS;
-        const captured = snapshot?.version === 'PWC_MATCH_FEATURES_V1' && Number.isFinite(Date.parse(snapshot.decisionAt)) && Date.parse(snapshot.decisionAt) <= clock() &&
+        const snapshot = ranked.featureSnapshot;
+        const keys = snapshot?.version === M2_FEATURE_VERSION ? M2_KEYS : RANKING_FACTORS;
+        const captured = [M2_FEATURE_VERSION, 'PWC_MATCH_FEATURES_V1'].includes(snapshot?.version) && Number.isFinite(Date.parse(snapshot.decisionAt)) && Date.parse(snapshot.decisionAt) <= clock() &&
           Date.parse(snapshot.slotStartAt) === visit.startAt.getTime() && Date.parse(snapshot.slotEndAt) === visit.endAt.getTime() &&
           Array.isArray(snapshot.candidates) && snapshot.candidates.length <= ids.length && new Set(snapshot.candidates.map(row => row.sitterId)).size === snapshot.candidates.length &&
           snapshot.candidates.every(row => ids.includes(row.sitterId) && Object.keys(row.features ?? {}).length === keys.length && keys.every(key =>
@@ -528,8 +531,8 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
           return Number.isFinite(score) && score >= 0 && score <= 100 ? [[sitterId, score]] : [];
         }));
         const weights = ranked?.weights;
-        const validWeights = keys.every(key => Number.isFinite(weights?.[key]) && weights[key] >= 0)
-          && keys.reduce((total, key) => total + weights[key], 0) === 100;
+        const validWeights = Object.keys(weights ?? {}).length === keys.length && keys.every(key => Number.isFinite(weights?.[key]) && weights[key] >= 0)
+          && Math.abs(keys.reduce((total, key) => total + weights[key], 0) - 100) < 1e-9;
         const { evaluationsBySitterId, policyVersion, evalAt } = buildRankedEvaluations({
           ids,
           ranked,
@@ -588,9 +591,10 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     };
   }
   function breakdownForScore(factors, weights, score) {
-    const shownPoints = roundBreakdownToTotal(RANKING_FACTORS.map(key => factors[key] * weights[key]), score,
-      RANKING_FACTORS.map(key => weights[key]));
-    return RANKING_FACTORS.map((key, index) => ({ key, points: shownPoints[index], maximum: weights[key] }));
+    const keys = Object.hasOwn(weights, 'capacityRetention') ? M2_KEYS : RANKING_FACTORS;
+    const shownPoints = roundBreakdownToTotal(keys.map(key => factors[key] * weights[key]), score,
+      keys.map(key => weights[key]));
+    return keys.map((key, index) => ({ key, points: shownPoints[index], maximum: weights[key] }));
   }
   function rankingForVisit(visit, ranking, available, selected, at, minimumRequested = AUTOMATIC_BATCH_SIZE) {
     const selectedIds = new Set(selected);
@@ -598,6 +602,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
     const evals = ranking.evaluationsBySitterId ?? ranking.rankingMeta?.evaluationsBySitterId;
     return { at, startAt: visit.startAt, endAt: visit.endAt, areaCode: visit.areaCode,
       minimumRequested, eligibleCount: available.length,
+      ...(ranking.featureSnapshot?.version === M2_FEATURE_VERSION ? { featureVersion: M2_FEATURE_VERSION } : {}),
       invitedCount: selected.length,
       policyVersion: ranking.rankingMeta?.policyVersion ?? ranking.policyVersion ?? ranking.featureSnapshot?.policyVersion ?? null,
       candidates: available.map((sitterId, index) => {

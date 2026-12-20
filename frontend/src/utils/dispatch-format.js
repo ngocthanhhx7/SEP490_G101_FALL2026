@@ -1,3 +1,4 @@
+import { rankingKeys, matchesFactors } from './ranking-factors.js';
 const labels = {
   ACTION_CHANGED: 'Điều kiện giao ca đã thay đổi. Hãy kiểm tra lại danh sách rồi xác nhận.',
   VERSION_CONFLICT: 'Dữ liệu đã thay đổi. Hãy kiểm tra lại danh sách.',
@@ -32,6 +33,9 @@ const labels = {
 export const dispatchReason = code => labels[code] ?? 'Cần kiểm tra điều kiện nhận ca';
 
 const UNAVAILABLE_REASONS = {
+  M2_UNAVAILABLE: 'Chưa đủ dữ liệu lịch và tuyến đường để tính điểm M2',
+  M2_BUSY: 'Bộ tính điểm M2 đang bận. Vui lòng tải lại danh sách.',
+  M2_TIMEOUT: 'Hết thời gian tính điểm M2. Vui lòng tải lại danh sách.',
   ...labels,
   ROUTE_UNAVAILABLE: 'Chưa xác minh được tuyến đường di chuyển giữa các điểm',
   ROUTING_UNAVAILABLE: 'Dịch vụ định tuyến OSRM hiện chưa phản hồi tuyến đường hợp lệ',
@@ -114,6 +118,18 @@ export const FACTOR_METADATA = Object.freeze({
     shortLabel: 'Độ tin cậy',
     formula: '(0,6 × (19 + hoàn thành) / (20 + hoàn thành + lỗi) + 0,4 × (9 + đúng giờ) / (10 + đúng giờ + trễ)) × trọng số'
   },
+  robustness: {
+    key: 'robustness',
+    label: 'Độ bền của lịch',
+    shortLabel: 'Độ bền của lịch',
+    formula: 'Số tình huống lịch còn khả thi / 3 × trọng số (đi lại tăng 40%, mỗi ca tăng 10 phút, hoặc cả hai)'
+  },
+  capacityRetention: {
+    key: 'capacityRetention',
+    label: 'Khả năng nhận thêm ca',
+    shortLabel: 'Nhận thêm ca',
+    formula: 'exp(−5 × max(0, số ca mẫu khả thi trước − số ca mẫu khả thi sau) / 32) × trọng số'
+  },
   workload: {
     key: 'workload',
     label: 'Khối lượng công việc',
@@ -192,21 +208,28 @@ export function formatFactorInputs(key, inputs) {
     case 'workload':
       return [
         `Tổng phút bận trong ngày sau khi chèn buổi: ${inputs.busyMinutes ?? 0} / 480 phút`,
-        'Bao gồm thời gian phục vụ, di chuyển, đệm, chờ và nghỉ theo lịch trong ngày'
+        'Bao gồm thời gian phục vụ, di chuyển, đệm, bàn giao và nghỉ theo lịch trong ngày'
       ];
     default:
       return [];
   }
 }
 
+export function factorFormula(key, m2) {
+  if (m2 && key === 'fit') return '((211 × min(1, lượt cùng dịch vụ và loài / 20) + 129 × min(1, lượt chăm thú cưng ít quen nhất / 5)) / 340) × trọng số';
+  if (m2 && key === 'reliability') return '((203 × (19 + hoàn thành) / (20 + hoàn thành + lỗi) + 141 × (9 + đúng giờ) / (10 + đúng giờ + trễ)) / 344) × trọng số';
+  return FACTOR_METADATA[key]?.formula;
+}
+
 export function simulateWeightedScores(candidates, customWeights) {
-  const keys = Object.keys(FACTOR_METADATA);
+  const keys = rankingKeys(customWeights);
   const totalWeight = keys.reduce((sum, key) => sum + (Number(customWeights?.[key]) || 0), 0);
-  const validTotal = Math.abs(totalWeight - 100) < 1e-6 && keys.every(key => Number.isFinite(Number(customWeights?.[key])) && Number(customWeights[key]) >= 0);
+  const validTotal = Object.keys(customWeights ?? {}).length === keys.length && Math.abs(totalWeight - 100) < 1e-6 && keys.every(key => Number.isFinite(Number(customWeights?.[key])) && Number(customWeights[key]) >= 0);
   const scoredRows = [];
   for (const item of candidates ?? []) {
     const ranking = item.ranking;
-    if (ranking?.status !== 'SCORED' || !Array.isArray(ranking.breakdown) || ranking.breakdown.length !== keys.length) {
+    if (ranking?.status !== 'SCORED' || !matchesFactors(ranking.breakdown, keys)
+        || ranking.breakdown.some(line => !Number.isFinite(line.normalized) || line.normalized < 0 || line.normalized > 1)) {
       scoredRows.push({
         sitterId: item.sitterId,
         displayName: item.displayName,

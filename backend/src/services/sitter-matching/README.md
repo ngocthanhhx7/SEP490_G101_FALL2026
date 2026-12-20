@@ -31,9 +31,15 @@ The matching runtime reads only the approved ranking policy. Admin can view its 
 
 Customer-facing recommendation requests reject Customers with an owned COMPLETED care visit. This does not change the operational invitation ranker or its authoritative eligibility gates. The owner’s products, uncompleted visits and other owners’ visits do not establish completed care history.
 
+## M2 ranking
+
+`m2-runtime.js` isolates schedule probes from the request thread. `m2-policy.js`
+validates fixed weights. `m2-rollout.js` controls activation and retirement for
+existing databases. See [deployment and rollback](../../../../doc/testing/m2-live.md).
+
 ## Offline M2 comparison
 
 `m2-replay.js` adapts an isolated decision snapshot, `m2-schedule.js` evaluates
 schedule stress and independent capacity probes, and `m2-scoring.js` validates
-and scores experimental weights. Only the [offline scripts](../../../scripts/m2/README.md)
-use this pipeline. See [formulas and limits](../../../../doc/testing/m2-matching.md).
+and scores the approved survey formula and experimental controls. The [offline scripts](../../../scripts/m2/README.md)
+use synthetic demand for comparisons. See [formulas and limits](../../../../doc/testing/m2-matching.md).

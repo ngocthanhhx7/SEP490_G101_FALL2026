@@ -7,6 +7,8 @@ const factorLabel = {
   quality: 'Chất lượng',
   reliability: 'Độ tin cậy',
   workload: 'Khối lượng công việc',
+  robustness: 'Độ bền của lịch',
+  capacityRetention: 'Khả năng nhận thêm ca',
 };
 
 const offerLabel = {

@@ -1,3 +1,4 @@
+import { M2_FEATURE_VERSION, M2_KEYS } from '../sitter-matching/m2-policy.js';
 import { fail } from '../../validators/pet-care.validator.js';
 
 // A MATCH is an advisory reference; checkout and dispatch retain their own gates.
@@ -19,8 +20,8 @@ export async function assertMatchSelection({ DecisionSnapshot, actor, row, selec
   const reference = { candidateIds: result.candidates.map(value => value.sitterId) };
   // Persist only actual decision-time values. Legacy decisions cannot be backfilled
   // from today's statistics after their original MATCH cache has expired.
-  const keys = ['fit', 'travel', 'quality', 'reliability', 'workload'];
-  if (result.featureVersion === 'PWC_MATCH_FEATURES_V1' && Number.isFinite(Date.parse(result.capturedAt)) && Date.parse(result.capturedAt) <= at.getTime()) {
+  const keys = result.featureVersion === M2_FEATURE_VERSION ? M2_KEYS : ['fit', 'travel', 'quality', 'reliability', 'workload'];
+  if ([M2_FEATURE_VERSION, 'PWC_MATCH_FEATURES_V1'].includes(result.featureVersion) && Number.isFinite(Date.parse(result.capturedAt)) && Date.parse(result.capturedAt) <= at.getTime()) {
     const candidates = result.candidates.map(candidate => ({ sitterId: candidate.sitterId,
       features: Object.fromEntries((candidate.breakdown ?? []).map(line => [line.key, line.normalized])) }));
     if (candidates.every(candidate => Object.keys(candidate.features).length === keys.length && keys.every(key =>

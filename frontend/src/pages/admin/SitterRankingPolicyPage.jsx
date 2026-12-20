@@ -12,6 +12,7 @@ import {
   SimulationTab,
   WeightsAndFormulaTab
 } from './sitter-ranking/RankingTabs.jsx';
+import { M2_ALGORITHM } from '../../utils/ranking-factors.js';
 import '../../styles/ai-models.css';
 
 const TABS = [
@@ -37,7 +38,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
   const [days, setDays] = useState('30');
 
   const loadStatus = useCallback(({ signal }) => api.status({ signal }), [api]);
-  const resource = useApiResource(loadStatus);
+  const resource = useApiResource(loadStatus, { keepPreviousData: true });
 
   const [analyticsState, setAnalyticsState] = useState({ status: 'idle', data: null });
   const [policiesState, setPoliciesState] = useState({ status: 'idle', data: null });
@@ -170,29 +171,34 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
     }
   }
 
+  const m2 = resource.data?.algorithm === M2_ALGORITHM;
+  const readOnly = m2 || !resource.data;
+  const tabs = readOnly ? TABS.filter(([id]) => !['weights', 'simulate'].includes(id)) : TABS;
+  const selected = tabs.some(([id]) => id === activeTab) ? activeTab : 'overview';
+
   return (
     <section className="workspace-page ai-models">
       <header className="workspace-page-heading">
         <div>
           <h1>Phân tích &amp; xếp hạng Pet Sitter</h1>
           <p className="ai-models__muted">
-            Quản trị công thức gợi ý 5 thành phần, theo dõi hiệu quả điều phối thực tế và mô phỏng chính sách trước khi phê duyệt.
+            {m2 ? 'M2 dùng 7 trọng số cố định. Theo dõi kết quả điều phối và chất lượng dữ liệu tại đây.' : 'Theo dõi công thức gợi ý và hiệu quả điều phối thực tế.'}
           </p>
         </div>
-        <Button variant="secondary" disabled={resource.status === 'loading'} onClick={resource.retry}>
+        <Button variant="secondary" disabled={resource.status === 'loading' || resource.refreshing} onClick={resource.retry}>
           <RefreshCw size={16} aria-hidden="true" />
           Tải lại
         </Button>
       </header>
 
       <div role="tablist" aria-label="Phân hệ xếp hạng Pet Sitter" className="pwc-nav-tabs ai-models__tabs">
-        {TABS.map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
-            aria-selected={activeTab === id}
-            className={`pwc-nav-tab ai-models__tab${activeTab === id ? ' is-active' : ''}`}
+            aria-selected={selected === id}
+            className={`pwc-nav-tab ai-models__tab${selected === id ? ' is-active' : ''}`}
             onClick={() => setActiveTab(id)}
           >
             {label}
@@ -203,7 +209,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
       {resource.status === 'loading' && <p role="status">Đang đọc bộ trọng số…</p>}
       {['error', 'forbidden'].includes(resource.status) && <p role="alert">Chưa đọc được bộ trọng số hiện hành.</p>}
 
-      {activeTab === 'overview' && (
+      {selected === 'overview' && (
         <OverviewAndAnalyticsTab
           mode="overview"
           statusData={resource.data}
@@ -214,7 +220,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
         />
       )}
 
-      {activeTab === 'analytics' && (
+      {selected === 'analytics' && (
         <OverviewAndAnalyticsTab
           mode="analytics"
           statusData={null}
@@ -225,7 +231,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
         />
       )}
 
-      {activeTab === 'weights' && (
+      {selected === 'weights' && (
         <WeightsAndFormulaTab
           draftWeights={draftWeights}
           onWeightChange={(key, val) => setDraftWeights((prev) => ({ ...prev, [key]: Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 0 }))}
@@ -243,7 +249,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
         />
       )}
 
-      {activeTab === 'simulate' && (
+      {selected === 'simulate' && (
         <SimulationTab
           simState={simState}
           onRunSimulation={handleRunSimulation}
@@ -255,12 +261,13 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
         />
       )}
 
-      {activeTab === 'quality' && (
+      {selected === 'quality' && (
         <DataQualityTab analyticsState={analyticsState} onRetryAnalytics={() => fetchAnalytics()} />
       )}
 
-      {activeTab === 'history' && (
+      {selected === 'history' && (
         <PolicyHistoryTab
+          readOnly={readOnly}
           policiesState={policiesState}
           onRetryPolicies={() => fetchPolicies()}
           onApproveDraft={handleApproveDraft}

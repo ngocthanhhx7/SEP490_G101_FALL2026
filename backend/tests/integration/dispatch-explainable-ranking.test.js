@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { newSurveyPolicy } from '../../src/services/sitter-matching/m2-policy.js';
 import mongoose from 'mongoose';
 import express from 'express';
 import request from 'supertest';
@@ -378,5 +379,31 @@ describe('Dispatch Explainable Ranking integration (ADMIN & STAFF)', () => {
       rank: null,
       unavailableReason: 'RANKER_UNAVAILABLE'
     });
+  });
+  test('M2 preview and simultaneous invitation retain seven points and private feature evidence', async () => {
+    const start = '2026-11-04T02:00:00Z';
+    const area = 'DISTRICT_HOAN_KIEM';
+    const person = await createSitter({ name: 'M2 eligible', area });
+    const row = await createVisit({ start, area });
+    // Same departure and destination avoid requiring a live provider at the invitation gate.
+    await connection.collection('visits').updateOne({ _id: row._id }, { $set: { 'snapshots.point': sitterOriginPoint } });
+    await matching.SitterRankingPolicy.create(newSurveyPolicy(3, new Date(clock())));
+    const preview = await request(app).get(`/test/candidates/${row._id}?startAt=${start}&mode=MANUAL`)
+      .set('x-test-actor', staff.userId).expect(200);
+    const selected = preview.body.data.items.find(item => item.sitterId === person.userId);
+    expect(selected.ranking).toMatchObject({ status: 'SCORED', policyVersion: 3 });
+    expect(selected.ranking.breakdown).toHaveLength(7);
+    expect(selected.ranking.breakdown.reduce((n, line) => n + line.points, 0)).toBeCloseTo(selected.ranking.score, 9);
+    const invited = await request(app).post(`/test/invite/${row._id}`).set('x-test-actor', staff.userId)
+      .set('idempotency-key', 'm2-invite-' + row._id).send({ expectedVersion: 0 });
+    expect(invited.body.error).toBeUndefined();
+    expect(invited.status).toBe(200);
+    const saved = await connection.collection('visits').findOne({ _id: row._id });
+    expect(saved.dispatchRanking.featureVersion).toBe('PWC_MATCH_FEATURES_V2');
+    expect(saved.dispatchRanking.candidates[0].breakdown).toHaveLength(7);
+    expect(saved.sitterId).toBeNull();
+    const offer = await connection.collection('employeevisitoffers').findOne({ visitId: row._id, sitterId: person.userId });
+    expect(offer.state).toBe('PENDING');
+    expect(Object.keys(offer.featureSnapshot.features)).toHaveLength(7);
   });
 });

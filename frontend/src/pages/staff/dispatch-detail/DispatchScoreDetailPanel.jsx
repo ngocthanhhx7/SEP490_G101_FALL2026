@@ -3,6 +3,7 @@ import { Button } from '../../../components/ui/index.js';
 import {
   CONFIDENCE_LABELS,
   FACTOR_METADATA,
+  factorFormula,
   MODE_LABELS,
   RANKING_STATUS_LABELS,
   dispatchActionLabel,
@@ -35,7 +36,7 @@ export function DispatchScoreDetailPanel({
   const [expandedFactors, setExpandedFactors] = useState(() => ({}));
   if (!candidate) {
     return <aside className="ddw-score-panel" aria-label="Chi tiết đánh giá người chăm sóc">
-      <p>Chọn một người chăm sóc ở danh sách để xem đánh giá 5 tiêu chí và lý do điều kiện.</p>
+      <p>Chọn một người chăm sóc ở danh sách để xem đánh giá từng tiêu chí và lý do điều kiện.</p>
     </aside>;
   }
   const ranking = candidate.ranking ?? {};
@@ -100,7 +101,7 @@ export function DispatchScoreDetailPanel({
     )}
 
     {isScored && Array.isArray(ranking.breakdown) && ranking.breakdown.length > 0 ? (
-      <ul className="ddw-factor-list" aria-label="Bảng phân tích 5 tiêu chí">
+      <ul className="ddw-factor-list" aria-label={`Bảng phân tích ${ranking.breakdown.length} tiêu chí`}>
         {ranking.breakdown.map(factor => {
           const meta = FACTOR_METADATA[factor.key] ?? { label: factor.key, formula: '' };
           const maxWeight = Number(factor.weight ?? factor.maximum ?? 0);
@@ -178,11 +179,12 @@ export function DispatchScoreDetailPanel({
           </p>
 
           {isScored && Array.isArray(ranking.breakdown) && ranking.breakdown.length > 0 && (
-            <ul className="ddw-factor-list" aria-label="Thông số kỹ thuật 5 tiêu chí">
+            <ul className="ddw-factor-list" aria-label={`Thông số kỹ thuật ${ranking.breakdown.length} tiêu chí`}>
               {ranking.breakdown.map(factor => {
                 const meta = FACTOR_METADATA[factor.key] ?? { label: factor.key, formula: '' };
                 const maxWeight = Number(factor.weight ?? factor.maximum ?? 0);
                 const open = Boolean(expandedFactors[factor.key]);
+                const formula = factorFormula(factor.key, ranking.breakdown.length === 7);
                 const inputRows = formatFactorInputs(factor.key, ranking.inputs);
                 const statsAsOfText = formatDispatchDateTime(ranking.inputs?.statisticsAsOf);
                 return <li key={factor.key} className="ddw-factor-card">
@@ -197,7 +199,7 @@ export function DispatchScoreDetailPanel({
                     </button>
                   </div>
                   {open && <div className="ddw-factor-details">
-                    {meta.formula && <div><strong>Công thức:</strong> {meta.formula}</div>}
+                    {formula && <div><strong>Công thức:</strong> {formula}</div>}
                     {factor.explanation && <div><strong>Giải thích hệ thống:</strong> {factor.explanation}</div>}
                     {inputRows.length > 0 && <ul>
                       {inputRows.map((line, idx) => <li key={idx}>{line}</li>)}
