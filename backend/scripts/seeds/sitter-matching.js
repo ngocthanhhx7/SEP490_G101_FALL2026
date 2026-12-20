@@ -5,7 +5,7 @@ import { referenceCatalogSource } from '../../src/models/reference-catalog-sourc
 import { provisionReferenceCatalogStorage } from '../../src/services/reference-catalog-storage.service.js';
 import { matchingModels } from '../../src/models/sitter-matching.model.js';
 import { petCareModels } from '../../src/models/pet-care.model.js';
-import { DEFAULT_WEIGHTS } from '../../src/services/sitter-matching/scoring.service.js';
+import { newSurveyPolicy } from '../../src/services/sitter-matching/m2-policy.js';
 const dog = [
   ['dog-mixed', 'Chó lai / chưa xác định'],
   ['dog-poodle', 'Poodle'],
@@ -114,25 +114,11 @@ else {
           { $setOnInsert: { ...trait, active: true } },
           { upsert: true, session }
         );
-      const now = new Date();
-      await models.SitterRankingPolicy.updateOne(
-        { version: 1 },
-        {
-          $setOnInsert: {
-            version: 1,
-            status: 'APPROVED',
-            effectiveAt: now,
-            approvedAt: now,
-            approvalSource: 'USER_REQUEST_2026_10_24',
-            weights: DEFAULT_WEIGHTS,
-            reason:
-              'Triển khai bộ quy tắc 30/25/20/15/10 đã yêu cầu; chỉ đề xuất, không tự phân công hoặc quyết định tiền.'
-          }
-        },
-        { upsert: true, session }
-      );
+      // Bootstrap only. Existing deployments require the guarded rollout and a compatible runtime.
+      const existing = await models.SitterRankingPolicy.findOne().sort({ version: -1 }).session(session).lean();
+      if (!existing) await models.SitterRankingPolicy.create([newSurveyPolicy(2, new Date())], { session });
       return {
-        rankingPolicyVersion: 1,
+        rankingPolicyVersion: existing?.version ?? 2,
         breedCount: await models.PetBreed.countDocuments().session(session),
         traitCount: await models.PetTrait.countDocuments().session(session),
         customerPetsCreated: 0,

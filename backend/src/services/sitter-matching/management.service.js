@@ -28,6 +28,10 @@ const canRestorePolicy = (policy, now) => policy.status === 'APPROVED'
 
 export function createAiManagement({ repository, clock = Date.now }) {
   const { models, connection } = repository;
+  async function requireLegacyPolicy() {
+    if (await models.SitterRankingPolicy.exists({ algorithm: { $exists: true }, status: 'APPROVED' }))
+      fail('POLICY_STATE_CONFLICT', 'M2 uses fixed weights and requires full schedule evidence', 409);
+  }
   return {
     async ranking(actor, body) {
       exact(
@@ -38,6 +42,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
       number(body.version, 1, 1000000, true);
       instant(body.effectiveAt);
       text(body.reason, 2000);
+      await requireLegacyPolicy();
       weights(body.weights);
       if (!['DRAFT', 'APPROVED'].includes(body.status))
         fail('VALIDATION_FAILED', 'Invalid policy status');
@@ -325,7 +330,8 @@ export function createAiManagement({ repository, clock = Date.now }) {
     async rankingStatus(actor) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
       const { policy } = await repository.ranking();
-      return { rankingSource: 'EXPLAINABLE_RULES', policyVersion: policy.version, policyWeights: policy.weights };
+      return { rankingSource: 'EXPLAINABLE_RULES', policyVersion: policy.version, policyWeights: policy.weights,
+        ...(policy.algorithm ? { algorithm: policy.algorithm } : {}) };
     },
     async listRankingPolicies(actor) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
@@ -349,7 +355,8 @@ export function createAiManagement({ repository, clock = Date.now }) {
           approvedBy: doc.approvedBy ? String(doc.approvedBy) : null,
           approvedAt: doc.approvedAt ?? null,
           approvalSource: doc.approvalSource ?? null,
-          canRollback: canRestorePolicy(doc, new Date(clock())) && doc.version !== activePolicy?.version,
+          ...(doc.algorithm ? { algorithm: doc.algorithm } : {}),
+          canRollback: !activePolicy?.algorithm && !doc.algorithm && canRestorePolicy(doc, new Date(clock())) && doc.version !== activePolicy?.version,
           weights: doc.weights,
           reason: doc.reason
         }))
@@ -357,6 +364,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
     },
     async approveRankingPolicy(actor, rawVersion, body = {}) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      await requireLegacyPolicy();
       const version = Number(rawVersion);
       number(version, 1, 1000000, true);
       exact(body ?? {}, ['effectiveAt'], []);
@@ -383,6 +391,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
     },
     async rollbackRankingPolicy(actor, rawTargetVersion, body = {}) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
+      await requireLegacyPolicy();
       const targetVersion = Number(rawTargetVersion);
       number(targetVersion, 1, 1000000, true);
       exact(body, ['reason', 'effectiveAt'], ['reason']);
@@ -391,7 +400,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
       const effectiveAt = body.effectiveAt !== undefined ? new Date(instant(body.effectiveAt)) : now;
       const target = await models.SitterRankingPolicy.findOne({ version: targetVersion }).lean();
       if (!target) fail('RESOURCE_NOT_FOUND', 'Target ranking policy version not found', 404);
-      if (!canRestorePolicy(target, now))
+      if (target.algorithm || !canRestorePolicy(target, now))
         fail('POLICY_STATE_CONFLICT', 'Only approved and effective policies can be restored', 409);
       if (effectiveAt < now) fail('POLICY_STATE_CONFLICT', 'A restored policy cannot take effect in the past', 409);
       const latest = await models.SitterRankingPolicy.findOne({}).sort({ version: -1 }).select('version').lean();
@@ -414,6 +423,7 @@ export function createAiManagement({ repository, clock = Date.now }) {
     async simulateRanking(actor, body = {}) {
       if (actor?.state !== 'ACTIVE' || !actor.roles?.includes('ADMIN')) fail('FORBIDDEN', 'Admin required', 403);
       exact(body, ['weights', 'extraTravelMinutes', 'busyMinutes', 'historyCounts', 'customCandidate'], ['weights']);
+      await requireLegacyPolicy();
       return simulateRankingPolicy({ connection, repository, clock, body });
     },
     async rankingAnalytics(actor, query = {}) {

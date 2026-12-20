@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import { createServer } from 'node:http';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { rolloutM2 } from '../../src/services/sitter-matching/m2-rollout.js';
+import { createAiRepository } from '../../src/services/sitter-matching/matching.repository.js';
+import { M2_WEIGHTS } from '../../src/services/sitter-matching/m2-policy.js';
 import mongoose from 'mongoose';
 import express from 'express';
 import request from 'supertest';
@@ -167,6 +170,34 @@ describe('Phase 3 Sitter Ranking Analytics, Simulation & Policy Lifecycle', () =
     expect(completionKpi).toMatchObject({ numerator: 22, denominator: 22, value: 100 });
     const onTimeKpi = data.kpis.find((k) => k.id === 'onTimeRate');
     expect(onTimeKpi).toMatchObject({ numerator: 16, denominator: 22 });
+  });
+
+  test('M2 cutover, read-only controls, rollback, retry and exact version validation', async () => {
+    const admin = await authHeadersFor('admin');
+    const clock = () => BASE_NOW;
+    const repository = createAiRepository(connection, clock);
+    const run = (action, expectedVersion = 1) => rolloutM2(connection, { action, expectedVersion, clock });
+    expect(await run('check')).toMatchObject({ state: 'DRY_RUN', version: 2 });
+    expect((await repository.ranking()).policy.version).toBe(1);
+    await expect(run('activate', 3)).rejects.toThrow('POLICY_CHANGED');
+    expect(await run('activate')).toMatchObject({ state: 'ACTIVATED', version: 2 });
+    expect(await run('activate')).toMatchObject({ state: 'ACTIVE', version: 2 });
+    expect((await repository.ranking()).policy.weights).toEqual(M2_WEIGHTS);
+    const history = await request(base).get('/api/v1/ai/admin/ranking-policies').set(admin).expect(200);
+    expect(history.body.data.items.every(item => !item.canRollback)).toBe(true);
+    await request(base).post('/api/v1/ai/admin/ranking-policies/simulate').set(admin)
+      .send({ weights: M2_WEIGHTS }).expect(409);
+    expect(await run('retire')).toMatchObject({ state: 'RETIRED' });
+    expect((await repository.ranking()).policy.version).toBe(1);
+    expect(await run('activate', 2)).toMatchObject({ state: 'ACTIVATED', version: 3 });
+    // A legacy approval racing the cutover cannot displace M2 or create a second active M2.
+    const { weights } = await models.SitterRankingPolicy.findOne({ version: 1 }).lean();
+    await models.SitterRankingPolicy.create({ version: 4, status: 'APPROVED', weights,
+      approvedAt: new Date(clock()), effectiveAt: new Date(clock()), approvalSource: 'TEST', reason: 'Late legacy request' });
+    expect((await repository.ranking()).policy.version).toBe(3);
+    await expect(run('activate', 4)).rejects.toThrow('POLICY_CHANGED');
+    await models.SitterRankingPolicy.updateOne({ version: 3 }, { $set: { 'weights.fit': 30 } });
+    await expect(repository.ranking()).rejects.toThrow('Invalid fixed ranking policy');
   });
 
   test('POST /ranking-policies/simulate is strictly read-only and returns real rank deltas', async () => {

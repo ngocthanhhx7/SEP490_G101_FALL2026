@@ -1,12 +1,11 @@
 import { Types } from 'mongoose';
 import { createAiRepository } from './matching.repository.js';
-import { scoreSitter } from './scoring.service.js';
+import { createRankingSession, M2_ERRORS } from './m2-runtime.js';
 import { roundBreakdownToTotal } from '../../utils/score-breakdown.js';
 import { cachedMatrix } from './routing.service.js';
 import { planInsertion, precheckInsertion, requiredPoints, localDay } from './scheduling.service.js';
 
-const FEATURE_KEYS = ['fit', 'travel', 'quality', 'reliability', 'workload'];
-const RECOVERABLE_RANK_ERRORS = ['ROUTING_UNAVAILABLE', 'ROUTING_LIMIT', 'STATISTICS_LIMIT', 'STATISTICS_INVALID'];
+const RECOVERABLE_RANK_ERRORS = [...M2_ERRORS, 'ROUTING_UNAVAILABLE', 'ROUTING_LIMIT', 'STATISTICS_LIMIT', 'STATISTICS_INVALID'];
 
 function unavailableEvaluation(reason, policyVersion, evaluatedAt) {
   return {
@@ -86,6 +85,7 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
     const { policy } = await repository.ranking();
     const policyVersion = policy.version ?? 1;
     const data = await repository.candidates(context, slot);
+    const session = createRankingSession({ policy, context, slot, signal });
     const scores = new Map();
     const unavailableReasons = new Map();
     const profilesBySitter = new Map(data.profiles.map(profile => [String(profile.userId), profile]));
@@ -134,12 +134,7 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
             continue;
           }
           const statistics = await repository.statistics(profile, context, data.statisticsSnapshot);
-          const scored = scoreSitter({
-            ...statistics,
-            extraTravelMinutes: plan.extraTravelMinutes,
-            busyMinutes: plan.busyMinutes,
-            weights: policy.weights
-          });
+          const scored = await session.score({ statistics, plan, profile, blocks, matrix });
           scores.set(sitterId, { scored, plan, statistics });
         } catch (error) {
           if (signal?.aborted) throw error;
@@ -148,8 +143,18 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
         }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(4, profiles.length) }, worker));
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, profiles.length) }, worker));
+    } finally {
+      await session.close();
+    }
     signal?.throwIfAborted();
+    // Never favor early candidates if an infrastructure deadline cut a batch short.
+    const interrupted = [...unavailableReasons.values()].find(code => code === 'M2_TIMEOUT' || code === 'M2_BUSY');
+    if (interrupted) {
+      for (const id of scores.keys()) unavailableReasons.set(id, interrupted);
+      scores.clear();
+    }
     const originalIndex = new Map(sitterIds.map((sitterId, index) => [sitterId, index]));
     const ranked = [...sitterIds].sort((a, b) => {
       const hasA = scores.has(a);
@@ -228,11 +233,11 @@ export function createOperationalRanker({ connection, routingProvider, clock = D
       unavailableReason: null,
       evaluationsBySitterId,
       featureSnapshot: {
-        version: 'PWC_MATCH_FEATURES_V1',
+        version: session.version,
         decisionAt,
         slotStartAt: new Date(visit.startAt).toISOString(),
         slotEndAt: new Date(visit.endAt).toISOString(),
-        featuresAsOf: Object.fromEntries(FEATURE_KEYS.map(key => [key, decisionAt])),
+        featuresAsOf: Object.fromEntries(session.keys.map(key => [key, decisionAt])),
         candidates: [...scores].map(([sitterId, entry]) => ({ sitterId, features: entry.scored.features })),
         policyVersion,
         modelVersion: null

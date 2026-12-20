@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LEGACY_FACTORS, M2_ALGORITHM, rankingKeys } from '../../../utils/ranking-factors.js';
 import { Button, Dialog, Notice } from '../../../components/ui/index.js';
 import { formatOrderDateTime } from '../../../utils/product-format.js';
 
@@ -7,10 +8,12 @@ export const RANKING_LABELS = {
   travel: 'Di chuyển (T)',
   quality: 'Chất lượng (Q)',
   reliability: 'Tin cậy (R)',
-  workload: 'Khối lượng việc (W)'
+  workload: 'Khối lượng việc (W)',
+  robustness: 'Độ bền của lịch (H)',
+  capacityRetention: 'Khả năng nhận thêm ca (C)'
 };
 
-export const FACTOR_KEYS = ['fit', 'travel', 'quality', 'reliability', 'workload'];
+export const FACTOR_KEYS = LEGACY_FACTORS;
 const numFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 function RankingSampleNotice({ sample }) {
@@ -35,15 +38,19 @@ export function OverviewAndAnalyticsTab({ mode = 'overview', analyticsState, onR
         <section className="ai-models__status">
           <h2>Chính sách xếp hạng phiên bản {statusData.policyVersion}</h2>
           <dl>
-            {FACTOR_KEYS.map((key) => (
+            {rankingKeys(statusData.policyWeights).map((key) => (
               <div key={key}>
                 <dt>{RANKING_LABELS[key]}</dt>
                 <dd>{numFormat.format(statusData.policyWeights[key])}%</dd>
               </div>
             ))}
           </dl>
+          {statusData.algorithm === M2_ALGORITHM && <p>
+            H đo khả năng giữ lịch khi thời gian đi lại hoặc phục vụ tăng. C đo khả năng nhận thêm ca qua 32 tình huống giả lập.
+            Tỷ trọng hiển thị được làm tròn đến hai chữ số thập phân.
+          </p>}
           <p>
-            Hệ thống kiểm tra toàn bộ điều kiện bắt buộc (hợp đồng, năng lực, lịch trống, vùng phục vụ, thời gian di chuyển) trước khi tính điểm xếp hạng 5 thành phần. Trọng số không bao giờ vượt qua điều kiện nhận ca.
+            Hệ thống kiểm tra toàn bộ điều kiện bắt buộc (hợp đồng, năng lực, lịch trống, vùng phục vụ, thời gian di chuyển) trước khi tính điểm xếp hạng {rankingKeys(statusData.policyWeights).length} thành phần. Trọng số không bao giờ vượt qua điều kiện nhận ca.
           </p>
         </section>
       )}
@@ -434,7 +441,7 @@ export function DataQualityTab({ analyticsState, onRetryAnalytics }) {
   );
 }
 
-export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraft, onRollbackVersion, busy }) {
+export function PolicyHistoryTab({ readOnly, policiesState, onRetryPolicies, onApproveDraft, onRollbackVersion, busy }) {
   const [rollbackTarget, setRollbackTarget] = useState(null);
   const [rollbackReason, setRollbackReason] = useState('');
   const [rollbackError, setRollbackError] = useState('');
@@ -476,7 +483,7 @@ export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraf
                   <tr>
                     <th>Phiên bản</th>
                     <th>Trạng thái</th>
-                    <th>Bộ trọng số (F/T/Q/R/W)</th>
+                    <th>Bộ trọng số {readOnly ? '(F/T/Q/R/W/H/C)' : '(F/T/Q/R/W)'}</th>
                     <th>Hiệu lực</th>
                     <th>Lý do</th>
                     <th>Thao tác</th>
@@ -491,17 +498,17 @@ export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraf
                       </td>
                       <td>{({ DRAFT: 'Bản nháp', APPROVED: 'Đã duyệt', ARCHIVED: 'Đã lưu trữ', ACTIVE: 'Đang áp dụng', REJECTED: 'Đã từ chối' })[row.status] ?? 'Chưa xác định'}</td>
                       <td>
-                        {row.weights.fit}/{row.weights.travel}/{row.weights.quality}/{row.weights.reliability}/{row.weights.workload}
+                        {row.algorithm === M2_ALGORITHM ? 'M2 · ' : ''}{rankingKeys(row.weights).map(key => numFormat.format(row.weights[key])).join('/')}
                       </td>
                       <td>{formatOrderDateTime(row.effectiveAt)}</td>
                       <td>{row.reason}</td>
                       <td>
-                        {row.status === 'DRAFT' && (
+                        {!readOnly && row.status === 'DRAFT' && (
                           <Button type="button" variant="primary" disabled={busy} onClick={() => onApproveDraft(row.version)}>
                             Phê duyệt bản nháp
                           </Button>
                         )}
-                        {row.canRollback && (
+                        {!readOnly && row.canRollback && (
                           <Button type="button" variant="secondary" disabled={busy} onClick={() => { setRollbackTarget(row); setRollbackReason(''); setRollbackError(''); }}>
                             Khôi phục thành bản mới
                           </Button>
@@ -516,7 +523,7 @@ export function PolicyHistoryTab({ policiesState, onRetryPolicies, onApproveDraf
         </section>
       )}
 
-      {rollbackTarget && (
+      {!readOnly && rollbackTarget && (
         <Dialog
           open
           onClose={() => !busy && setRollbackTarget(null)}

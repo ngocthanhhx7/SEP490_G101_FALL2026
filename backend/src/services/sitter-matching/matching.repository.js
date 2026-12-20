@@ -1,3 +1,4 @@
+import { assertPolicy } from './m2-policy.js';
 import { hasCompletedCustomerCare } from '../customer-care-history.service.js';
 import { matchingModels } from '../../models/sitter-matching.model.js';
 import { petCareModels } from '../../models/pet-care.model.js';
@@ -257,10 +258,12 @@ export function createAiRepository(connection, clock = Date.now, { employeeSched
     async ranking() {
       const now = new Date(clock());
       const policy = await models.SitterRankingPolicy.findOne(approvedAt(now))
-        .sort({ version: -1 })
+        // An in-flight legacy admin request must never supersede an active M2 policy.
+        .sort({ algorithm: -1, version: -1 })
         .lean();
       if (!policy || (!policy.approvedBy && !policy.approvalSource))
         fail('RANKING_POLICY_UNAVAILABLE', 'Approve ranking policy first', 409);
+      assertPolicy(policy);
       return { policy };
     }
   };
