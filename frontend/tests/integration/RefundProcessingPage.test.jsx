@@ -309,7 +309,7 @@ test('BOOK10 renders simulated fixture badge, validates transfer fields, submits
     lateFeeVnd: 0,
     comboDiscountAdjustmentVnd: 0,
     reason: 'Huỷ mô phỏng BOOK10',
-    recordedAt: '2026-12-06T03:05:00.000Z',
+    recordedAt: '2024-12-06T03:05:00.000Z',
     customer: { id: 'cust-fixture-1', displayName: 'Trần Hải Đăng' },
     booking: { id: bookingId, state: 'CANCELLED', serviceName: 'Chăm sóc tại nhà', paidTotalVnd: 150000 }
   });
@@ -341,6 +341,12 @@ test('BOOK10 renders simulated fixture badge, validates transfer fields, submits
 
   fireEvent.change(refInput, { target: { value: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test' } });
   fireEvent.change(screen.getByLabelText('Mã chứng từ / sao kê'), { target: { value: 'stmt-book10-001' } });
+  const paidAtField = screen.getByLabelText('Thời điểm chuyển khoản (giờ Việt Nam)');
+  fireEvent.change(paidAtField, { target: { value: '2024-12-06T10:04' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
+  expect(await screen.findByText(/không được trước lúc ghi nhận/)).toBeVisible();
+  expect(api.recordBookingRefundTransfer).not.toHaveBeenCalled();
+  fireEvent.change(paidAtField, { target: { value: '2024-12-06T10:05' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận đối soát hoàn tiền' }));
 
   expect(await screen.findByText('Đã ghi nhận chứng từ chi trả hoàn tiền.')).toBeVisible();
@@ -350,7 +356,7 @@ test('BOOK10 renders simulated fixture badge, validates transfer fields, submits
     outcome: 'CONFIRMED',
     amountVnd: 150000,
     transferReference: 'COURSEWORK_SIMULATION_ONLY:refund:book10-test',
-    evidenceReference: 'stmt-book10-001'
+    paidAt: '2024-12-06T03:05:00.000Z', evidenceReference: 'stmt-book10-001'
   }));
   expect(await screen.findAllByText('Đã chi trả hoàn tiền')).toHaveLength(2);
 });

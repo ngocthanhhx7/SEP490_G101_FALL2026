@@ -5,7 +5,7 @@ Các đường dẫn dưới đây có tiền tố `/api/v1`. Module dùng phiê
 | Lệnh | Quyền | Input và kết quả |
 | --- | --- | --- |
 | `GET /bookings/:bookingId/change-options` | Chủ booking | Trả `serverNow`, `canChangeBooking`, `slotNumbers` và buổi tương lai có `canSelect`, `keepsOldTime`, `pendingChange`, giờ, người chăm sóc, giá đã lưu. `unavailableReason` giải thích khi lịch chưa đủ điều kiện. |
-| `POST /bookings/:bookingId/change-requests` | Chủ booking | Một buổi gửi `scope: VISIT`, `visitId` và `startAt` có múi giờ. Cả lịch gửi `scope: BOOKING`, `firstDay` theo `YYYY-MM-DD` và `times` chứa một giờ Việt Nam `HH:mm` cho buổi đầu đủ điều kiện. Trả 201 và `MSG53`. |
+| `POST /bookings/:bookingId/change-requests` | Chủ booking | Một buổi gửi `scope: VISIT`, `visitId` và `startAt` có múi giờ, tròn phút. Cả lịch gửi `scope: BOOKING`, `firstDay` theo `YYYY-MM-DD` và `times` chứa một giờ Việt Nam `HH:mm` cho buổi đầu đủ điều kiện. Trả 201 và `MSG53`. |
 | `GET /staff/booking-change-requests` | Staff/Admin | Danh sách chờ theo hạn, lọc tùy chọn `bookingId`, `limit` tối đa 50 và `cursor`. `nextCursor` đi tiếp qua dữ liệu đang được đối chiếu hạn. |
 | `GET /staff/booking-change-requests/:id` | Staff/Admin | Trả booking, khách, giờ gửi, hạn, giá, giờ cũ/mới và `AVAILABLE`, `BUSY`, `UNASSIGNED` hoặc `CHANGED` cho các buổi chờ. |
 | `POST /staff/booking-change-requests/:id/decision` | Staff/Admin | Gửi `action: APPROVE\|REJECT` và `expectedVersion`. Trả 200 và `MSG126` hoặc `MSG127`. |
@@ -18,6 +18,7 @@ Khi đổi cả lịch, các buổi đủ điều kiện cùng dời theo chênh
 
 | Mã | Kết quả |
 | --- | --- |
+| `422 BOOKING_CHANGE_UNCHANGED` | Không buổi nào đổi giờ. Nếu chỉ một số buổi đổi giờ, các buổi giữ nguyên nằm trong `keptVisitIds` và không mất lượt đổi. |
 | `422 MSG54` | Không đạt mốc 24 giờ trước giờ cũ hoặc 2 giờ trước giờ mới. |
 | `409 MSG55` | Buổi đã được dời qua một yêu cầu đã duyệt. |
 | `409 MSG149` | Buổi có yêu cầu đổi giờ của khách đang chờ nhân viên duyệt. |

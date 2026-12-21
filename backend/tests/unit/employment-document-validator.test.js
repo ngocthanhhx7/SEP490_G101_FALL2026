@@ -72,3 +72,20 @@ test.each([undefined, null, '  '])('requires a fixed contract end date for %p', 
 test('rejects indefinite terms even when an end date is supplied', () => {
  expect(rejected({ termType: 'INDEFINITE', endsOn: '2027-10-15' })).toMatchObject({ status: 422, details: { fields: { termType: 'INVALID' } } });
 });
+
+test('uses the Vietnamese birthday across leap years and accepts the inclusive lower bound', () => {
+  const at = Date.parse('2028-03-01T01:00:00+07:00');
+  for (const dateOfBirth of ['2010-03-01', '1900-01-01']) {
+    expect(employmentTermsInput(employmentTerms({ dateOfBirth }), at).dateOfBirth).toBe(dateOfBirth);
+  }
+  for (const dateOfBirth of ['2010-03-02', '1899-12-31']) {
+    expect(() => employmentTermsInput(employmentTerms({ dateOfBirth }), at)).toThrow();
+  }
+});
+test('checks both contacts and allows the explicit absent email marker', () => {
+  const invalid = rejected({ employerEmail: 'x', employeeEmail: 'x', employerPhone: 'x', employeePhone: 'x' });
+  expect(invalid.details.fields).toEqual({ employerEmail: 'INVALID_EMAIL', employeeEmail: 'INVALID_EMAIL',
+    employerPhone: 'INVALID_TEL', employeePhone: 'INVALID_TEL' });
+  const valid = { employerPhone: '024 1234 5678', employeePhone: '+84912345678', employeeEmail: 'Không có' };
+  expect(employmentTermsInput(employmentTerms(valid), now)).toMatchObject(valid);
+});

@@ -66,7 +66,7 @@ export function useContactMessageForm(send) {
       consent: form.consent,
     };
     const fieldErrors = { ...nameCheck.errors };
-    if (payload.phone && !/^[+0-9 ()-]{8,20}$/.test(payload.phone)) fieldErrors.phone = 'Kiểm tra lại số điện thoại.';
+    if (payload.phone && (!/^\+?[0-9 ()-]{8,20}$/.test(payload.phone) || !/^\d{8,15}$/.test(payload.phone.replace(/\D/g, '')))) fieldErrors.phone = 'Kiểm tra lại số điện thoại.';
     if (payload.message.length < 10) fieldErrors.message = shortErrors.message;
     const firstError = Object.keys(fieldErrors)[0];
     setErrors(fieldErrors);

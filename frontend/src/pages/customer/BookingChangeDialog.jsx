@@ -87,8 +87,18 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
   function submit(event) {
     event.preventDefault();
     if (locked || inFlight.current || !date || !time) return;
+    const startAt = date + 'T' + time + ':00+07:00';
+    const proposed = Date.parse(startAt);
+    if (!Number.isFinite(proposed) || proposed - Date.parse(options.serverNow) < MIN_NEW_VISIT_LEAD_MS) {
+      setError(bookingChangeLeadTime);
+      return;
+    }
+    if (proposed === Date.parse((single ? selected : first).startAt)) {
+      setError(bookingChangeError({ code: 'BOOKING_CHANGE_UNCHANGED' }));
+      return;
+    }
     const body = single
-      ? { scope, visitId: selected.id, startAt: date + 'T' + time + ':00+07:00' }
+      ? { scope, visitId: selected.id, startAt }
       : { scope, firstDay: date, times: [time] };
     operation.current = { body, key: globalThis.crypto.randomUUID() };
     void execute();
@@ -121,7 +131,6 @@ export function BookingChangeDialog({ booking, options, initialVisitId, api, onC
             }}>
               {selectable.map(visit => <option key={visit.id} value={visit.id}>{bookingChangeVisitLabel(visit)}</option>)}
             </select>
-            <ChevronDown size={16} aria-hidden="true" />
           </span>
         </label> : kept.length > 0 && <section className="booking-change-kept">
           <strong>Giữ giờ cũ</strong>

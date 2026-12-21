@@ -1,3 +1,4 @@
+import { isMailbox } from '../../utils/mailbox.js';
 import { PrintDocument } from '../common/PrintDocument.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -36,6 +37,8 @@ function contractErrorText(reason) {
     REQUIRED: 'Trường này là bắt buộc.',
     WHOLE_NUMBER: 'Chọn giá trị hợp lệ hoặc nhập số nguyên trong giới hạn.',
     INVALID: 'Chọn một giá trị hợp lệ.',
+    INVALID_TEL: 'Nhập số di động hoặc số cố định Việt Nam, bắt đầu bằng 0 hoặc +84.',
+    INVALID_EMAIL: 'Nhập email hợp lệ hoặc ghi “Không có”.',
     INVALID_GENDER: 'Chọn Nam, Nữ hoặc Khác theo giấy tờ; không nhập văn bản tự do.',
     CALENDAR_DATE: 'Nhập ngày có thực theo lịch.',
     SIGN_BEFORE_EFFECTIVE: 'Ngày ký phải bằng hoặc trước ngày bắt đầu hiệu lực.',
@@ -74,6 +77,8 @@ function validateContractDraft(form, months, kind) {
       errors[key] = 'REQUIRED';
       continue;
     }
+    if (key.endsWith('Phone') && !/^(?:0|\+84)(?:[35789]\d{8}|2\d{9})$/.test(trimmed.replace(/[ .-]/g, ''))) errors[key] = 'INVALID_TEL';
+    if (key.endsWith('Email') && trimmed !== 'Không có' && !isMailbox(trimmed)) errors[key] = 'INVALID_EMAIL';
     if (key === 'gender') {
       const normalized = contractGender(trimmed);
       if (!normalized) errors.gender = 'INVALID_GENDER';
@@ -99,6 +104,9 @@ function validateContractDraft(form, months, kind) {
     }
     terms[key] = raw;
   }
+  const today = vietnamDate();
+  const adultLimit = String(Number(today.slice(0, 4)) - 18) + today.slice(4);
+  if (terms.dateOfBirth && (terms.dateOfBirth < '1900-01-01' || terms.dateOfBirth > adultLimit)) errors.dateOfBirth = 'ADULT_REQUIRED';
   const rawRegion = String(data.get('workplaceRegion') ?? '').trim();
   if (!rawRegion) errors.workplaceRegion = 'REQUIRED';
   else if (!/^[1-4]$/.test(rawRegion)) errors.workplaceRegion = 'WHOLE_NUMBER';

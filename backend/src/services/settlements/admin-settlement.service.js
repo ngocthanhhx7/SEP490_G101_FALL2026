@@ -1,3 +1,4 @@
+import { instant } from '../../validators/pet-care.validator.js';
 import { createHash } from 'node:crypto';
 import { AppError } from '../../utils/app-error.js';
 
@@ -115,10 +116,8 @@ export function createAdminSettlementService({ unitOfWork, repository, policy, c
       if (input.amountVnd !== undefined && (!Number.isSafeInteger(input.amountVnd) || input.amountVnd <= 0)) fail(422, 'VALIDATION_FAILED');
       let paidAt = null;
       if (outcome === 'CONFIRMED') {
-        if (!Number.isSafeInteger(input.amountVnd) || input.amountVnd <= 0
-          || typeof input.paidAt !== 'string' || !/(Z|[+-]\d{2}:\d{2})$/.test(input.paidAt)
-          || !Number.isFinite(Date.parse(input.paidAt))) fail(422, 'VALIDATION_FAILED');
-        paidAt = new Date(input.paidAt).toISOString();
+        if (!Number.isSafeInteger(input.amountVnd) || input.amountVnd <= 0) fail(422, 'VALIDATION_FAILED');
+        paidAt = new Date(instant(input.paidAt)).toISOString();
       }
       return command({ ...input, operation: 'SETTLEMENT_TRANSFER',
         payload: { outcome, reference, evidenceReference, amountVnd: input.amountVnd, paidAt },

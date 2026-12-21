@@ -28,11 +28,21 @@ export function visitSlots(visits) {
   });
 }
 
+function changedVisits(proposed, keptVisitIds) {
+  const selected = [];
+  for (const item of proposed) {
+    if (+item.startAt === +item.visit.startAt) keptVisitIds.push(String(item.visit._id));
+    else selected.push(item);
+  }
+  if (!selected.length) throw new AppError(422, 'BOOKING_CHANGE_UNCHANGED', 'Chọn giờ mới khác giờ hiện tại.');
+  return { selected, keptVisitIds };
+}
+
 export function chooseChange(input, visits, now) {
   if (input.scope === 'VISIT') {
     const visit = visits.find(row => String(row._id) === input.visitId);
     if (!visit) throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Buổi không có trong lịch đặt.');
-    return { selected: [{ visit, startAt: input.startAt }], keptVisitIds: [] };
+    return changedVisits([{ visit, startAt: input.startAt }], []);
   }
   const slots = visitSlots(visits).filter(({ visit }) => futureVisit(visit, now));
   const eligible = slots.filter(({ visit }) => hasOldVisitChangeLeadTime(visit, now));
@@ -57,10 +67,8 @@ export function chooseChange(input, visits, now) {
       return { visit, startAt: new Date(newDay + 'T' + input.times[slotOrder.indexOf(slot)] + ':00+07:00') };
     });
   }
-  return {
-    selected,
-    keptVisitIds: slots.filter(({ visit }) => !hasOldVisitChangeLeadTime(visit, now)).map(({ visit }) => String(visit._id))
-  };
+  const kept = slots.filter(({ visit }) => !hasOldVisitChangeLeadTime(visit, now));
+  return changedVisits(selected, kept.map(({ visit }) => String(visit._id)));
 }
 
 export function checkLeadTime(selected, now) {

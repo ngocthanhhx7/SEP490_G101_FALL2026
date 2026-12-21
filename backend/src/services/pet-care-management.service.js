@@ -214,7 +214,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       privateAccessNotes: body.privateAccessNotes ?? '', point: { type: 'Point', coordinates: body.coordinates },
       pointConfirmedAt: new Date(clock()) };
   }
-  async function petValues(body) {
+  async function petValues(body, keepZeroAge = false) {
     text(body.name); text(body.breedCode, 80); number(body.weightKg, 0.1, 150);
     if (!['DOG', 'CAT'].includes(body.species) || typeof body.careNeedsConfirmed !== 'boolean') fail('VALIDATION_FAILED', 'Invalid pet');
     if (!body.careNeedsConfirmed) fail('PET_CONFIRMATION_REQUIRED', 'Confirm pet information');
@@ -227,7 +227,7 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
     ]);
     if (!breed || count !== traits.length) fail('VALIDATION_FAILED', 'Unknown breed or trait');
     return { name: body.name.trim(), species: body.species, breedCode: body.breedCode, weightKg: body.weightKg,
-      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body, { now: clock() }) };
+      traits, careNeedsConfirmed: body.careNeedsConfirmed, ...careProfileInput(body, { now: clock(), keepZeroAge }) };
   }
   async function assertNewAddress(ownerId, values, session) {
     // Serialize creates per owner so concurrent transactions cannot both pass the duplicate check.
@@ -383,11 +383,11 @@ export function createPetCareManagement({ repository, clock = Date.now, coverage
       exact(body, [...(isPet ? petKeys : addressKeys), 'expectedVersion'], ['expectedVersion']);
       number(body.expectedVersion, 0, Number.MAX_SAFE_INTEGER, true);
       return command(ownerId, `UPDATE_${kind}:${resourceId}`, key, body, async session => {
-        const existing = await Model.findById(resourceId, { ownerId: 1 }).session(session).lean();
+        const existing = await Model.findById(resourceId, isPet ? { ownerId: 1, ageMonths: 1 } : { ownerId: 1 }).session(session).lean();
         if (existing && String(existing.ownerId) !== String(ownerId)) {
           fail('FORBIDDEN', 'You do not have permission to open this page.', 403);
         }
-        const values = isPet ? await petValues(body) : await addressValues(body, true);
+        const values = isPet ? await petValues(body, existing?.ageMonths === 0) : await addressValues(body, true);
         const update = { $set: values, $inc: { version: 1 } };
         if (isPet && body.ageMonths === undefined) update.$unset = { ageMonths: 1 };
         const doc = await Model.findOneAndUpdate({ _id: resourceId, ownerId, state: 'ACTIVE',

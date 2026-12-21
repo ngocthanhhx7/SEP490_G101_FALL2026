@@ -49,6 +49,26 @@ function show(api, path, user = customer) {
 }
 
 describe('Product List', () => {
+  test('validates the price ceiling and sends exclusive preset boundaries in whole VND', async () => {
+    const api = fakeApi();
+    show(api, '/products', null);
+    await screen.findByText('Thức ăn · Chó');
+    const max = screen.getByLabelText('Giá tối đa');
+    const enter = value => {
+      fireEvent.change(max, { target: { value } });
+      fireEvent.keyDown(max, { key: 'Enter' });
+    };
+    enter('100000001');
+    expect(screen.getByText(/Nhập giá nguyên/)).toBeVisible();
+    expect(api.listProducts).toHaveBeenCalledTimes(1);
+    enter('100000000');
+    await waitFor(() => expect(api.listProducts.mock.lastCall[0].maxPrice).toBe('100000000'));
+    fireEvent.click(screen.getByText('Dưới 100k'));
+    await waitFor(() => expect(api.listProducts.mock.lastCall[0].maxPrice).toBe('99999'));
+    fireEvent.click(screen.getByText('Trên 300k'));
+    await waitFor(() => expect(api.listProducts.mock.lastCall[0].minPrice).toBe('300001'));
+  });
+
   test('UC55 displays category/pet tag on product card without inline description toggles or photo-credits link', async () => {
     const long = 'Mô tả dài của sản phẩm. '.repeat(8);
     const api = fakeApi({ listProducts: jest.fn().mockResolvedValue({ data: [

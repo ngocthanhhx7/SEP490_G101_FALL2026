@@ -42,6 +42,17 @@ function fillForm() {
   fireEvent.change(screen.getByRole('textbox', { name: 'Nội dung' }), { target: { value: 'Please explain the available pet care services.' } });
   fireEvent.click(screen.getByRole('checkbox'));
 }
+test('rejects a phone with no digits before sending a contact request', () => {
+  const send = jest.fn();
+  render(<MemoryRouter><ContactPage send={send} /></MemoryRouter>);
+  fillForm();
+  const phone = screen.getByRole('textbox', { name: /Số điện thoại/ });
+  fireEvent.change(phone, { target: { value: '--------' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Gửi lời nhắn' }));
+  expect(phone).toHaveFocus();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test('contact sends consented details, prevents duplicate in-flight submits, and clears only after acceptance', async () => {
   let accept; const send = jest.fn(() => new Promise(resolve => { accept = resolve; }));
   render(<MemoryRouter><ContactPage send={send} /></MemoryRouter>);

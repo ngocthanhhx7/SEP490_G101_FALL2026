@@ -105,7 +105,10 @@ test('real session/CSRF runtime creates one shared pet across concurrent retries
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(other, 'synthetic-pet-other-stale')).send({ ...pet, expectedVersion: 99 }).expect(403);
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(staff, 'synthetic-pet-staff-01')).send({ ...pet, expectedVersion: 0 }).expect(403);
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(admin, 'synthetic-pet-admin-01')).send({ ...pet, expectedVersion: 0 }).expect(403);
-  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-update-01')).send({ ...pet, name: 'Updated fixture', expectedVersion: 0 }).expect(200);
+  await request(app).post('/api/v1/pet-care/pets').set(headers(owner, 'synthetic-pet-create-zero')).send({ ...pet, ageMonths: 0 }).expect(422);
+  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-new-zero')).send({ ...pet, ageMonths: 0, expectedVersion: 0 }).expect(422);
+  await connection.models.Pet.updateOne({ _id: petId }, { $set: { ageMonths: 0 } });
+  await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-update-01')).send({ ...pet, ageMonths: 0, name: 'Updated fixture', expectedVersion: 0 }).expect(200);
   await request(app).patch(`/api/v1/pet-care/pets/${petId}`).set(headers(owner, 'synthetic-pet-stale-01')).send({ ...pet, expectedVersion: 0 }).expect(409);
   const withoutAge = { ...pet, expectedVersion: 1 };
   delete withoutAge.ageMonths;

@@ -5,7 +5,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 const proposal = {
   id: '0123456789abcdef01234567', sourceRef: { type: 'CANCELLATION', id: 'booking-1' },
   amountVnd: 25000, currency: 'VND', status: 'PROPOSED', version: 0,
-  reason: 'Hủy dịch vụ theo yêu cầu', createdAt: '2026-10-14T10:00:00.000Z'
+  reason: 'Hủy dịch vụ theo yêu cầu', createdAt: '2024-10-14T10:00:00.000Z'
 };
 
 describe('AdminRefundsPage', () => {
@@ -57,11 +57,11 @@ describe('AdminRefundsPage', () => {
     fireEvent.change(screen.getByLabelText('Số tiền chuyển (VND)'), { target: { value: '25000' } });
     fireEvent.change(screen.getByLabelText('Mã giao dịch'), { target: { value: 'bank-ref-2' } });
     fireEvent.change(screen.getByLabelText('Mã chứng từ'), { target: { value: 'receipt-2' } });
-    fireEvent.change(screen.getByLabelText(/Thời điểm chuyển \(giờ Việt Nam\)/), { target: { value: '2026-10-14T17:00' } });
+    fireEvent.change(screen.getByLabelText(/Thời điểm chuyển \(giờ Việt Nam\)/), { target: { value: '2024-10-14T17:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả đối soát' }));
     await waitFor(() => expect(api.recordTransfer).toHaveBeenCalledWith(proposal.id, {
       outcome: 'CONFIRMED', expectedVersion: 1, amountVnd: 25000, transferReference: 'bank-ref-2',
-      evidenceReference: 'receipt-2', paidAt: '2026-10-14T10:00:00.000Z'
+      evidenceReference: 'receipt-2', paidAt: '2024-10-14T10:00:00.000Z'
     }, { idempotencyKey: 'admin-key-0003' }));
     expect(await screen.findByText('Đã ghi nhận đã chuyển')).toBeInTheDocument();
   });

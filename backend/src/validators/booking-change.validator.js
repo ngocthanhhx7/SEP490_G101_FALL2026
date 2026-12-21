@@ -4,7 +4,9 @@ import { exact, fail, id, instant, number } from './pet-care.validator.js';
 export function bookingChangeInput(body) {
   if (body?.scope === 'VISIT') {
     exact(body, ['scope', 'visitId', 'startAt'], ['scope', 'visitId', 'startAt']);
-    return { scope: body.scope, visitId: id(body.visitId).toLowerCase(), startAt: new Date(instant(body.startAt)) };
+    const startAt = new Date(instant(body.startAt));
+    if (+startAt % 60000 !== 0) fail('VALIDATION_FAILED', 'Choose a whole minute');
+    return { scope: body.scope, visitId: id(body.visitId).toLowerCase(), startAt };
   }
   exact(body, ['scope', 'firstDay', 'times'], ['scope', 'firstDay', 'times']);
   if (body.scope !== 'BOOKING' || typeof body.firstDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.firstDay) ||

@@ -124,6 +124,8 @@ test('UC-18: saved checks and a passed interview gate approval without invalidat
   await signedContract(instance, admin, id);
   await approve().expect(409).expect(res => expect(res.body.error.code).toBe('APPLICATION_INTERVIEW_REQUIRED'));
   const callAt = new Date(clockNow).toISOString();
+  await save('assessment-missing-call', assessmentInput(2, 2, { callAt: null, outcome: 'PASSED' })).expect(422);
+  await save('assessment-future-call', assessmentInput(2, 2, { callAt: new Date(clockNow + 1).toISOString(), outcome: 'PASSED' })).expect(422);
   await save('assessment-invalid-time', assessmentInput(2, 2, { callAt: '2026-02-30T09:00:00+07:00', outcome: 'PASSED' })).expect(422);
   await save('assessment-not-passed', assessmentInput(2, 2, { callAt, outcome: 'NOT_PASSED' })).expect(200);
   await approve().expect(409).expect(res => expect(res.body.error.code).toBe('APPLICATION_INTERVIEW_REQUIRED'));
@@ -133,6 +135,11 @@ test('UC-18: saved checks and a passed interview gate approval without invalidat
     expect(res.body.data.assessment).toEqual({ checklist: completeChecklist, callAt, outcome: 'PASSED', version: 4 });
   });
   await request(instance).get(root).set('Cookie', customer.cookie).expect(403);
+  // Older assessments could contain a result for a call that has not happened yet.
+  const { SitterApplication } = sitterApplicationModels(connection);
+  await SitterApplication.updateOne({ _id: id }, { $set: { 'assessment.callAt': new Date(clockNow + 1) } });
+  await approve().expect(409).expect(res => expect(res.body.error.code).toBe('APPLICATION_INTERVIEW_REQUIRED'));
+  await SitterApplication.updateOne({ _id: id }, { $set: { 'assessment.callAt': new Date(clockNow) } });
   await approve().expect(200).expect(res => expect(res.body.data.state).toBe('APPROVED'));
 });
 

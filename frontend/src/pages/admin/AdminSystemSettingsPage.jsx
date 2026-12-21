@@ -1,3 +1,4 @@
+import { parseVietnamLocal } from '../../utils/calendar-date.js';
 import { StorefrontDirectorySettings } from './StorefrontDirectorySettings.jsx';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -64,7 +65,7 @@ function PickupSettingsForm({ data, apiRequest, onSaved, onSuccessToast }) {
 
     let isoEffectiveAt;
     if (effectiveAtTouched) {
-      const parsedDate = new Date(effectiveAt);
+      const parsedDate = parseVietnamLocal(effectiveAt);
       if (!effectiveAt || !Number.isFinite(parsedDate.getTime())) {
         setEffectiveError('Chọn thời điểm hiệu lực hợp lệ.');
         return;
@@ -277,7 +278,7 @@ function PickupSettingsForm({ data, apiRequest, onSaved, onSuccessToast }) {
 
         <div className="admin-settings-datetime-group">
           <Input
-            label="Thời điểm hiệu lực đón thú"
+            label="Thời điểm hiệu lực đón thú (giờ Việt Nam)"
             type="datetime-local"
             required
             value={effectiveAt}
@@ -468,7 +469,7 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
 
     let isoEffectiveAt;
     if (effectiveAtTouched) {
-      const date = new Date(effectiveAt);
+      const date = parseVietnamLocal(effectiveAt);
       if (!effectiveAt || !Number.isFinite(date.getTime())) {
         setCatalogEffectiveError('Chọn thời điểm hiệu lực hợp lệ.');
         return;
@@ -708,7 +709,7 @@ export function AdminSystemSettingsPage({ apiRequest: suppliedRequest }) {
 
                   <div className="admin-settings-datetime-group">
                     <Input
-                      label="Thời điểm hiệu lực"
+                      label="Thời điểm hiệu lực (giờ Việt Nam)"
                       type="datetime-local"
                       required
                       value={effectiveAt}

@@ -714,6 +714,9 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
           throw new AppError(409, 'VERSION_CONFLICT', 'Application assessment changed');
         }
         if (!allowedStates.includes(current.state)) throw new AppError(409, 'APPLICATION_STAGE_REQUIRED', 'Assessment is unavailable at this stage');
+        if (assessment.outcome && (!assessment.callAt || assessment.callAt.getTime() > clock())) {
+          throw new AppError(422, 'VALIDATION_FAILED', 'Interview results require a call time that has passed');
+        }
         // The signed contract references the application version. Assessment has an independent revision.
         const saved = await Applicant.findOneAndUpdate({
           _id: id, state: current.state, version: expectedVersion,
@@ -813,7 +816,7 @@ export function createSitterApplicationService({ connection, Applicant, User, Au
         let user = null;
         if (action === 'APPROVE') {
           requireApplicationChecklist(current.assessment);
-          if (!current.assessment.callAt || current.assessment.outcome !== 'PASSED') {
+          if (!current.assessment.callAt || !(new Date(current.assessment.callAt).getTime() <= now) || current.assessment.outcome !== 'PASSED') {
             throw new AppError(409, 'APPLICATION_INTERVIEW_REQUIRED', 'Record the interview call time and a passing result');
           }
           if (current.ownerUserId) {

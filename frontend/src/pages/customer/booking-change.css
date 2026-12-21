@@ -137,8 +137,7 @@
   font-weight: 600;
 }
 
-.booking-change-field__input > svg,
-.booking-change-field__select > svg {
+.booking-change-field__input > svg {
   position: absolute;
   inset-inline-end: 1rem;
   top: 50%;
@@ -157,7 +156,12 @@
   font: 600 0.95rem var(--pwc-font-body);
 }
 
+.booking-change-field select::-ms-expand { display: none; }
+
 .booking-change-field select {
+  min-height: 44px;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   text-overflow: ellipsis;
 }

@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -46,7 +47,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
 
   const [draftWeights, setDraftWeights] = useState(DEFAULT_WEIGHTS);
   const [reason, setReason] = useState('');
-  const [effectiveAt, setEffectiveAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [effectiveAt, setEffectiveAt] = useState(vietnamDateTime);
   const [extraTravel, setExtraTravel] = useState(15);
   const [busyMinutes, setBusyMinutes] = useState(120);
   const [mutationBusy, setMutationBusy] = useState(false);
@@ -118,7 +119,7 @@ export function SitterRankingPolicyPage({ api: suppliedApi, fullWorkspace }) {
         nextVersion = listRes.data?.nextVersion;
       }
       nextVersion = nextVersion || (resource.data?.policyVersion ?? 0) + 1;
-      const isoEffective = effectiveAt ? new Date(effectiveAt).toISOString() : new Date().toISOString();
+      const isoEffective = effectiveAt ? parseVietnamLocal(effectiveAt).toISOString() : new Date().toISOString();
       await api.createPolicy({
         version: nextVersion,
         status,

@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { ServiceLocationsEditor } from './ServiceLocationsEditor.jsx';
 import { ServiceSurchargeEditor } from './ServiceSurchargeEditor.jsx';
 import { SERVICE_LOCATIONS } from '../../constants/service-locations.js';
@@ -23,12 +24,11 @@ const LOCATION_GROUPS = [
   { key: 'OUTDOOR', title: 'Dịch vụ ngoài trời', test: row => row.locations?.includes('OUTDOOR') },
   { key: 'NONE', title: 'Chưa cấu hình nơi thực hiện', test: row => !row.locations?.length }
 ];
-const localTime = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const money = value => Number.isSafeInteger(value) ? value.toLocaleString('vi-VN') + ' ₫' : 'Chưa có giá';
 const date = value => new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 const blank = () => ({
   code: '', name: '', description: '', scope: '', tasks: [], species: ['DOG', 'CAT'],
-  locations: [], durationMinutes: '', state: 'ACTIVE', effectiveAt: localTime(), reason: ''
+  locations: [], durationMinutes: '', state: 'ACTIVE', effectiveAt: vietnamDateTime(), reason: ''
 });
 function feedbackText(error) {
   if (error.status === 409) return 'Dữ liệu đã thay đổi hoặc chưa có chính sách được duyệt. Tải lại để kiểm tra.';
@@ -46,7 +46,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
     locations: [...(service.locations ?? [])],
     durationMinutes: Number.isSafeInteger(service.durationMinutes) ? String(service.durationMinutes) : '',
     state: mode === 'archive' ? 'ARCHIVED' : service.state,
-    effectiveAt: localTime(), reason: ''
+    effectiveAt: vietnamDateTime(), reason: ''
   } : blank());
   const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -107,7 +107,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
         ? {
             name: form.name, description: form.description, scope: form.scope, tasks: form.tasks,
             species: form.species, state: 'ARCHIVED',
-            effectiveAt: new Date(form.effectiveAt).toISOString(),
+            effectiveAt: parseVietnamLocal(form.effectiveAt).toISOString(),
             reason, expectedVersion: service.version
           }
         : {
@@ -116,7 +116,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
             tasks: form.tasks.map(task => ({ label: task.label.trim(), required: task.required })),
             species: form.species, locations: form.locations,
             ...(needsDuration ? { durationMinutes: Number(form.durationMinutes) } : {}),
-            state: form.state, effectiveAt: new Date(form.effectiveAt).toISOString(), reason
+            state: form.state, effectiveAt: parseVietnamLocal(form.effectiveAt).toISOString(), reason
           };
       const result = await request('/services/admin' + (service ? '/' + service.id : ''), { method: service ? 'PUT' : 'POST', body });
       if (result.pending) setError('Yêu cầu đang xử lý. Tải lại để xác nhận.'); else onSaved();
@@ -191,7 +191,7 @@ function ServiceEditor({ service, mode, request, onSaved, onClose }) {
         onChange={e => field('durationMinutes', e.target.value)} />}
       <Select label="Trạng thái" value={form.state} onChange={e => field('state', e.target.value)}>{Object.entries(states).map(([key, value]) => <option value={key} key={key}>{value}</option>)}</Select>
     </>}
-    <Input label="Thời điểm hiệu lực" type="datetime-local" required value={form.effectiveAt}
+    <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={form.effectiveAt}
       error={fieldErrors.effectiveAt} onChange={e => field('effectiveAt', e.target.value)} />
     <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={form.reason}
       error={fieldErrors.reason} onChange={e => field('reason', e.target.value)} />
@@ -206,7 +206,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
   const resource = useApiResource(load);
   const [amount, setAmount] = useState(''), [unit, setUnit] = useState(service.price?.unitLabel ?? '');
   const [perVisit, setPerVisit] = useState(''), [maximum, setMaximum] = useState('');
-  const [effectiveAt, setEffectiveAt] = useState(localTime), [reason, setReason] = useState('');
+  const [effectiveAt, setEffectiveAt] = useState(vietnamDateTime), [reason, setReason] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const clearFieldError = key => setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
@@ -228,7 +228,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
     let bannerError = '';
     const trimmedUnit = unit.trim();
     const trimmedReason = reason.trim();
-    const date = effectiveAt ? new Date(effectiveAt) : null;
+    const date = effectiveAt ? parseVietnamLocal(effectiveAt) : null;
     if (mode === 'combo') {
       if (!validComboInputs) bannerError = 'Nhập tỷ lệ hợp lệ từ 0% đến 10%, tối đa 2 chữ số thập phân.';
       else if (comboExceedsMax) bannerError = 'Mức giảm mỗi lượt không được lớn hơn mức giảm tối đa.';
@@ -297,7 +297,7 @@ function VersionEditor({ service, mode, request, onSaved }) {
             <Input label="Đơn vị áp dụng" required minLength={2} maxLength={80} value={unit}
               error={fieldErrors.unit}
               onChange={e => { setUnit(e.target.value); clearFieldError('unit'); }} /></>}
-        <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt}
+        <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={effectiveAt}
           error={fieldErrors.effectiveAt}
           onChange={e => { setEffectiveAt(e.target.value); clearFieldError('effectiveAt'); }} />
         <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason}
@@ -433,7 +433,7 @@ function ServicePhotosEditor({ service, request, onChanged }) {
 
 function PolicyEditor({ service, request, onSaved }) {
   const [title, setTitle] = useState(service.policy?.title ?? ''), [body, setBody] = useState(service.policy?.body ?? '');
-  const [effectiveAt, setEffectiveAt] = useState(localTime), [reason, setReason] = useState('');
+  const [effectiveAt, setEffectiveAt] = useState(vietnamDateTime), [reason, setReason] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const clearFieldError = key => setFieldErrors(previous => (previous[key] ? { ...previous, [key]: undefined } : previous));
@@ -441,13 +441,13 @@ function PolicyEditor({ service, request, onSaved }) {
     event.preventDefault(); if (busy) return; setBusy(true); setError('');
     try {
       const result = await request('/services/admin/' + service.id + '/policies', { method: 'POST', body: { expectedVersion: service.latestPolicyVersion ?? 0,
-        state: 'PUBLISHED', title, body, effectiveAt: new Date(effectiveAt).toISOString(), reason } });
+        state: 'PUBLISHED', title, body, effectiveAt: parseVietnamLocal(effectiveAt).toISOString(), reason } });
       if (result.pending) setError('Đang chờ xác nhận.'); else onSaved();
     } catch (failure) { setError(feedbackText(failure)); } finally { setBusy(false); }
   }}>
     <Input label="Tiêu đề chính sách" required minLength={2} maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
     <label>Nội dung chính sách<textarea required minLength={3} maxLength={10000} rows={6} value={body} onChange={e => setBody(e.target.value)} /></label>
-    <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
+    <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={effectiveAt} onChange={e => setEffectiveAt(e.target.value)} />
     <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
     {error && <Notice state="error" title="Chưa lưu thay đổi">{error}</Notice>}
     <Button type="submit" loading={busy}>Xuất bản chính sách</Button>

@@ -106,6 +106,7 @@ describe('P14 customer profile service against isolated MongoDB', () => {
     const { data: initial } = (await request(app).get(path).set(customerRequest()).expect(200)).body;
     expect(initial).toMatchObject({ displayName: 'Linh Customer', familyAndMiddleName: null, givenName: null, birthDate: null, gender: null });
     const fields = { familyAndMiddleName: 'Nguyễn  Ngọc', givenName: 'An Nhiên', birthDate: '2000-02-29', gender: 'UNDISCLOSED', expectedVersion: 0 };
+    await request(app).patch(path).set(customerRequest()).send({ ...fields, birthDate: '1899-12-31' }).expect(422);
     await request(app).patch(path).set(customerRequest()).send({ ...fields, birthDate: '2001-02-29' }).expect(422);
     await request(app).patch(path).set(customerRequest()).send(fields).expect(200);
     await request(app).patch(path).set(customerRequest()).send(fields).expect(409);

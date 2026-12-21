@@ -45,10 +45,10 @@ export function addressContactInput(body, { requirePhone = false, requireName = 
   return result;
 }
 
-export function careProfileInput(body, { now = Date.now() } = {}) {
+export function careProfileInput(body, { now = Date.now(), keepZeroAge = false } = {}) {
   const result = {};
   const todayVn = vietnamToday(now);
-  if (body.ageMonths !== undefined) result.ageMonths = number(body.ageMonths, 0, 600, true);
+  if (body.ageMonths !== undefined) result.ageMonths = number(body.ageMonths, keepZeroAge ? 0 : 1, 600, true);
   if (body.sex !== undefined) {
     if (!['MALE', 'FEMALE', 'UNKNOWN'].includes(body.sex)) fail('VALIDATION_FAILED', 'Invalid sex');
     result.sex = body.sex;
