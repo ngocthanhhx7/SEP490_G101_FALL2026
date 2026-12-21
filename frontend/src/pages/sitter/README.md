@@ -37,7 +37,7 @@ P18 components use the P04 controls and accept API ports as props. They do not r
 
 - P24 adds `SitterAssignmentsPage.jsx` and `SitterVisitDetailsPage.jsx` with bounded offer/visit projections, deadline decisions, private-note window messaging, and operational withdrawal feedback. Their API adapter is `src/services/sitter-operations-api.js`.
 - The pages intentionally accept an injected adapter and do not register routes here. P34 must connect the adapter to the authenticated runtime and add `/sitter/assignments` and `/sitter/visits/:visitId` routes.
-- Offer and visit detail projections do not include addresses, contact data, payment data, or private access notes. Access notes are fetched only through the explicit window-authorized endpoint. `INTEGRATION_PENDING`: route registration, Mongo repository, scheduler/provider wiring and handover command remain external dependencies.
+- Offers omit private contact data. The assigned summary displays the service address and, from check-in opening until the scheduled end or earlier checkout, a call button for the active booking address. It never substitutes a profile phone. Access notes are fetched only through the explicit window-authorized endpoint. `INTEGRATION_PENDING`: route registration, Mongo repository, scheduler/provider wiring and handover command remain external dependencies.
 
 `SitterVisitCarePage` is the P26 / WBS-036 handover-facing screen. It requires
 the Sitter to acknowledge the current care-instruction version and asks the
