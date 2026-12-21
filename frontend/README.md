@@ -191,3 +191,5 @@ fallback trả HTML. Cài trên Safari iPhone/iPad và Chrome Android thật, m�
 icon, kiểm tra điều hướng sau đăng nhập và thử mất mạng rồi kết nối lại. Khi
 worker có bản mới, kiểm tra trang đang mở chỉ tải lại sau khi chính tab đó chọn
 cập nhật. Đối chiếu Cache Storage chỉ chứa trang fallback tĩnh.
+
+SitterSchedule và SitterVisitCard hiển thị travelMinutes từ API dashboard theo giờ đã đặt. Bỏ dòng di chuyển khi chưa có ước tính hợp lệ.

@@ -622,6 +622,7 @@ test('employeeDispatch and reassignment isolate fixture visits from real sitter 
     EmployeeVisitOffer: 'employeevisitoffers',
     EmployeeScheduleEvent: 'employeescheduleevents',
     EmployeeScheduleProposal: 'employeescheduleproposals',
+    SitterDayPlan: 'sitterdayplans',
     EmployeeVisitTravel: 'employeevisittravels',
     EmployeeDayOffRequest: 'employeedayoffrequests'
   };

@@ -1,3 +1,4 @@
+import { requestDailyTravel } from '../employee-scheduling/daily-travel.service.js';
 import { readVerifiedBookingReceipts } from '../settlements/verified-booking-receipts.js';
 import { Types } from 'mongoose';
 import { hasSimulatedPaymentData, isFixtureBooking, isFixtureKey, isFixtureUserDoc } from '../fixture-isolation.service.js';
@@ -483,6 +484,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
             { session }
           );
           if (updated.matchedCount !== 1) fail('VERSION_CONFLICT', 'Visit changed while cancelling', 409);
+          await requestDailyTravel(col, session, visit.sitterId, visit.startAt, at);
         }
 
         // Capture open invitations before revoking them so those sitters can be notified too.
@@ -735,6 +737,7 @@ export function createBookingCancellationService({ connection, clock = Date.now,
           { session }
         );
         if (updated.matchedCount !== 1) fail('VERSION_CONFLICT', 'Visit changed while cancelling', 409);
+        await requestDailyTravel(col, session, visit.sitterId, visit.startAt, at);
 
         const pendingOffers = await col('employeevisitoffers').find(
           { visitId: visit._id, state: 'PENDING' },

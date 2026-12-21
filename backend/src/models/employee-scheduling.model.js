@@ -1,6 +1,11 @@
 import { Schema } from 'mongoose';
 import { ACCESS_NOTE_VIEWED, VISIT_CHANGE_AUDIT_TYPES } from '../constants/access-note-audit.js';
 
+export const dailyTravelIndexes = [
+  { key: { dueAt: 1 }, name: 'dueAt_1', partialFilterExpression: { dueAt: { $exists: true } } },
+  { key: { expiresAt: 1 }, name: 'expiresAt_1', expireAfterSeconds: 0 }
+];
+
 export function employeeSchedulingModels(connection) {
   const options = { strict: 'throw', bufferCommands: false, versionKey: false };
   const availability = new Schema({ _id: String, zone: String, workingWindows: [Schema.Types.Mixed],
@@ -55,7 +60,13 @@ export function employeeSchedulingModels(connection) {
   dayOff.index({ sitterId: 1, sentAt: -1, _id: -1 });
   dayOff.index({ state: 1, startDate: 1, _id: 1 });
   dayOff.index({ sitterId: 1, state: 1, startDate: 1, endDate: 1 });
-  const definitions = { EmployeeAvailability: availability, EmployeeAvailabilityRevision: revision,
+  const plan = new Schema({
+    _id: String, token: String, sitterId: Schema.Types.ObjectId, start: Date,
+    dueAt: Date, expiresAt: Date, calculatedAt: Date, fingerprint: String,
+    stops: { type: [new Schema({ visitId: String, minutes: Number }, { _id: false })], default: undefined }
+  }, options);
+  for (const { key, ...settings } of dailyTravelIndexes) plan.index(key, settings);
+  const definitions = { SitterDayPlan: plan, EmployeeAvailability: availability, EmployeeAvailabilityRevision: revision,
     EmployeeScheduleCommand: command, EmployeeVisitOffer: offer, EmployeeScheduleEvent: event, EmployeeScheduleProposal: proposal,
     EmployeeVisitTravel: travel, EmployeeDayOffRequest: dayOff };
   return Object.fromEntries(Object.entries(definitions).map(([name, schema]) => [name,

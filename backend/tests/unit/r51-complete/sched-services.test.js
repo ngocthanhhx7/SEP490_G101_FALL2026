@@ -77,7 +77,7 @@ function makeFakeDbConnection() {
   for (const n of [
     'EmployeeAvailability', 'EmployeeAvailabilityRevision', 'EmployeeVisitOffer',
     'EmployeeDayOrigin', 'EmployeeScheduleCommand', 'EmployeeScheduleEvent',
-    'EmployeeScheduleProposal', 'EmployeeVisitTravel',
+    'EmployeeScheduleProposal', 'EmployeeVisitTravel', 'SitterDayPlan',
     'PayrollStatement', 'SalaryAdvance', 'PayrollServiceCredit',
     'PayrollAdjustment', 'PayrollSourceClaim', 'PayrollCommand', 'PayrollEvent'
   ]) register(n);
