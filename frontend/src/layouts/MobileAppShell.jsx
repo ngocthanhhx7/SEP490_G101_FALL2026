@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigationType } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Bell, CalendarDays, ClipboardList, HeartHandshake, House, PawPrint, ShoppingBag, UserRound, Wallet } from 'lucide-react';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
@@ -43,8 +43,7 @@ function stableTab(route, role, source, tabs) {
 export function MobileAppShell({ route, children, lookupRoute }) {
   const session = useSession();
   const { unreadCount } = useNotifications();
-  const { pathname, search, hash, state } = useLocation();
-  const navigationType = useNavigationType();
+  const { pathname, search, state } = useLocation();
   const [incoming, setIncoming] = useState(null);
   const [keyboard, setKeyboard] = useState(false);
   const enabled = Boolean(route);
@@ -103,10 +102,6 @@ export function MobileAppShell({ route, children, lookupRoute }) {
   const back = candidateIsCurrent ? (fallback === path ? null : fallback) : candidate;
   const showTabs = enabled && (route.kind !== 'task' || route.id === 'N02');
   const count = Number.isInteger(unreadCount) && unreadCount > 0 ? unreadCount : 0;
-
-  useEffect(() => {
-    if (enabled && !hash && navigationType !== 'POP' && !state?.restoreServiceScroll) window.scrollTo(0, 0);
-  }, [enabled, pathname, hash, navigationType, state?.restoreServiceScroll]);
 
   useEffect(() => {
     const viewport = window.visualViewport;

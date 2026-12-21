@@ -1,6 +1,6 @@
 // Synthetic adapter tests: these do not prove backend authentication or RBAC.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { App } from '../../src/app/App.jsx';
 import { AppErrorBoundary } from '../../src/app/AppErrorBoundary.jsx';
 import { SessionProvider, useSession } from '../../src/contexts/SessionContext.jsx';
@@ -125,4 +125,33 @@ test('render errors show safe recovery without stack details', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Không thể hiển thị trang');
     expect(screen.queryByText('sensitive synthetic stack')).not.toBeInTheDocument();
   } finally { spy.mockRestore(); }
+});
+
+test('DEMO2112 resets new pages but preserves history, fragments, local filters and catalog returns', async () => {
+  const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  let navigate;
+  function Driver() {
+    navigate = useNavigate();
+    return null;
+  }
+  try {
+    render(<MemoryRouter initialEntries={['/about']}><Driver /><App sessionAdapter={{ resolve: async () => ({ status: 'guest' }) }} /></MemoryRouter>);
+    const move = async (to, options, resets = 0) => {
+      scroll.mockClear();
+      await act(async () => { await navigate(to, options); });
+      expect(scroll).toHaveBeenCalledTimes(resets);
+      if (resets) expect(scroll).toHaveBeenCalledWith(0, 0);
+    };
+    await move('/contact', {}, 1);
+    await move('/contact?tab=help');
+    await move('/about#team');
+    await move(-1);
+    await move(1);
+    await move('/services', { state: { restoreServiceScroll: true } });
+    scroll.mockClear();
+    fireEvent.click(document.querySelector('footer a[href^="/services?q="]'));
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, 0));
+    await move('/products', { state: { restoreProductScroll: true } });
+    await move('/about', { replace: true }, 1);
+  } finally { scroll.mockRestore(); }
 });

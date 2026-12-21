@@ -84,7 +84,7 @@ export function PublicHeader({ notificationTo } = {}) {
     </div>
     {searchOpen && <form className="pwc-header-search" id="pwc-header-search" role="search"
       onKeyDown={event => { if (event.key === 'Escape') { setSearchOpen(false); searchTrigger.current?.focus(); } }}
-      onSubmit={event => { event.preventDefault(); navigate('/services?q=' + encodeURIComponent(query.trim())); }}>
+      onSubmit={event => { event.preventDefault(); navigate('/services?q=' + encodeURIComponent(query.trim()), { state: { scrollToTop: true } }); }}>
       <label htmlFor="pwc-site-search">Tìm dịch vụ cho bé</label>
       <input id="pwc-site-search" ref={searchInput} type="search" maxLength={120} value={query}
         onChange={event => setQuery(event.target.value)} placeholder="Dắt chó đi dạo, chăm sóc mèo…" />
