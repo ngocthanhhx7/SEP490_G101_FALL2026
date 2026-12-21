@@ -59,7 +59,8 @@ function DashboardContent({ api, kind, Schedule }) {
     {resource.status === 'success' && <section><div className="workspace-page-heading"><h2>{kind === 'customer' ? 'Lịch chăm sóc' : 'Danh sách buổi chăm sóc'}</h2><Link to={target}>Xem tất cả <ArrowRight size={15} /></Link></div>
       <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Buổi chăm sóc</th><th>Thời gian</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
         {data.items.map(row => <tr key={row.id}><td><strong>#{row.id.slice(-8).toUpperCase()}</strong></td>
-          <td>{new Date(row.startsAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</td>
+          <td>{new Date(row.startsAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+            {kind === 'sitter' && Number.isInteger(row.travelMinutes) && <div>Di chuyển từ buổi trước khoảng {row.travelMinutes} phút</div>}</td>
           <td><span className={'workspace-status workspace-status--' + row.state}>{states[row.state] ?? row.state}</span></td>
           <td><Link to={target}>Mở công việc</Link></td></tr>)}
         {!data.items.length && <tr><td colSpan={4} className="workspace-empty">Chưa có buổi chăm sóc</td></tr>}

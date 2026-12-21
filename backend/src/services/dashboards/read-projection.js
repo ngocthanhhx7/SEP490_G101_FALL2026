@@ -102,7 +102,9 @@ export function visitRows(snapshot, scope, ownerField) {
       ...(ownerField && text(row.serviceName, 250) ? { serviceName: row.serviceName } : {}),
       ...(ownerField && text(row.sitterName, 160) ? { sitterName: row.sitterName } : {}),
       ...(ownerField && Array.isArray(row.petNames) ? { petNames: row.petNames.filter(name => text(name, 100)).slice(0, 30) } : {}),
-      ...(ownerField === 'sitterId' && row.handoverPending === true ? { handoverPending: true } : {}),
+      ...(ownerField === 'sitterId' && Number.isSafeInteger(row.travelMinutes) && row.travelMinutes >= 0
+          ? { travelMinutes: row.travelMinutes } : {}),
+        ...(ownerField === 'sitterId' && row.handoverPending === true ? { handoverPending: true } : {}),
       ...(ownerField === 'customerId' && typeof row.late === 'boolean' ? { late: row.late } : {}),
       ...(ownerField && row.overdue === true ? { overdue: true } : {}) };
   });

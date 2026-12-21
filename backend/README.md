@@ -198,3 +198,5 @@ Customer shop (catalog, cart, product orders) is off unless `PRODUCT_SALES_ENABL
 Home-care coverage is managed through Admin service areas and a versioned source registry. See [coverage contract and rollout](../doc/api/home-care-coverage.md).
 
 Service Workflow extends Services, checkout snapshots, Sitter execution, private media, Customer reports and Staff monitoring. Read [API](../doc/api/service-workflows.md) and [storage plan](../doc/database/service-workflow-plan.md). Development history provisioning and 13 DRAFT seed proposals are explicit; no production migration/publication occurs at startup.
+
+JOB-06 dùng services/employee-scheduling/daily-travel.service.js để tính lịch ngày, lưu vào sitterdayplans và kiểm tra lại nguồn trước khi hiển thị. Xem [quy trình JOB-06](../doc/testing/job06.md).

@@ -1,3 +1,4 @@
+import { createDailyTravel } from '../services/employee-scheduling/daily-travel.service.js';
 import { createSitterOriginService } from '../services/employee-scheduling/sitter-origin.service.js';
 import { Router } from 'express';
 import { createEmployeeSchedulingController } from '../controllers/employee-scheduling.controller.js';
@@ -145,6 +146,7 @@ export function employeeSchedulingRuntimeModule({ config, connection, env = {}, 
   }
   return { name: 'employee-scheduling', mount: '/api/v1/employee-scheduling', router, repository, dispatch, carePlans, proposals,
     visitReminders: createVisitRemindersService({ connection, clock }),
+    dailyTravel: createDailyTravel({ connection, clock, routingProvider }),
     lateCheckInAlerts: createLateCheckInAlerts({ repository, clock }),
     completionMonitor: createVisitCompletionMonitor({ repository, clock }) };
 }

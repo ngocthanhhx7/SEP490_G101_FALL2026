@@ -89,7 +89,7 @@ function wrapConn(rawModels = {}, db = {}) {
   for (const n of [
     'EmployeeAvailability', 'EmployeeAvailabilityRevision', 'EmployeeVisitOffer',
     'EmployeeDayOrigin', 'EmployeeScheduleCommand', 'EmployeeScheduleEvent',
-    'EmployeeScheduleProposal', 'EmployeeVisitTravel',
+    'EmployeeScheduleProposal', 'EmployeeVisitTravel', 'SitterDayPlan',
     'PayrollMonthGuard', 'EmploymentContract', 'PayrollStatement', 'SalaryAdvance',
     'PayrollServiceCredit', 'PayrollAdjustment', 'PayrollSourceClaim', 'PayrollCommand', 'PayrollEvent'
   ]) ensure(n, n === 'PayrollMonthGuard' ? { findOneAndUpdate: () => chain({ version: 1 }) } : {});

@@ -51,6 +51,7 @@ function Visits({ items, today = false }) {
   return <ul>{items.map(row => <li key={row.id}>
     <Link to={'/sitter/visits/' + row.id} className="sitter-overview__visit">
       <strong>{time(row.startsAt, !today)}{row.endsAt && ' – ' + time(row.endsAt)}</strong>
+      {Number.isInteger(row.travelMinutes) && <span>Di chuyển từ buổi trước khoảng {row.travelMinutes} phút</span>}
       {today && row.state !== 'COMPLETED'
         ? <div><strong>{row.customerName}</strong><span>{row.serviceAddress}</span></div>
         : <div><strong>{row.serviceName}</strong></div>}
