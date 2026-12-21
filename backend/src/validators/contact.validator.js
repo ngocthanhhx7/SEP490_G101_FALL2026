@@ -18,8 +18,8 @@ export function validateContactInput(body) {
     !isMailbox(body.email) ||
     body.consent !== true ||
     typeof body.phone !== 'string' ||
-    (body.phone !== '' && !/^[+0-9 ()-]{8,20}$/.test(body.phone)) ||
-    !Object.hasOwn(topics, body.topic) ||
+    (body.phone !== '' && (!/^\+?[0-9 ()-]{8,20}$/.test(body.phone) || !/^\d{8,15}$/.test(body.phone.replace(/\D/g, '')))) ||
+    typeof body.topic !== 'string' || !Object.hasOwn(topics, body.topic) ||
     typeof body.message !== 'string' ||
     body.message.trim().length < 10 ||
     body.message.length > 3000 ||

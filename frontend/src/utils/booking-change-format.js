@@ -54,6 +54,7 @@ export function bookingChangePrice(visits) {
 const messages = {
   MSG20: 'Một lịch đặt kéo dài tối đa 30 ngày.',
   MSG54: bookingChangeLeadTime,
+  BOOKING_CHANGE_UNCHANGED: 'Chọn giờ mới khác giờ hiện tại.',
   MSG55: 'Buổi này đã được đổi giờ một lần và không thể đổi lại.',
   MSG67: 'Trước khi thanh toán hoá đơn đầu tiên, bạn chỉ có thể đặt lịch tối đa 7 ngày và có một lịch chưa thanh toán tại một thời điểm.',
   MSG149: 'Buổi này đã có yêu cầu đổi giờ đang chờ nhân viên duyệt.',

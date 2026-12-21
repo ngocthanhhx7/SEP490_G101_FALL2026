@@ -132,3 +132,10 @@ test('unowned evidence and active holds prevent transfer or approval before mone
   expect(f.state().paid).toBe(0);
   expect(f.state().reserved).toBe(123000);
 });
+
+test.each(['2026-10-13T24:00:00Z', '2026-10-13T13:00:00', '2026-10-13'])('rejects invalid settlement time %s', async paidAt => {
+  const f = setup();
+  await f.service.decide(f.decide);
+  await expect(f.service.recordTransfer({ ...f.transfer, paidAt })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  expect(f.state().paid).toBe(0);
+});

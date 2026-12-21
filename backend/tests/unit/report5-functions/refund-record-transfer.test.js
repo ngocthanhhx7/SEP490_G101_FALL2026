@@ -10,7 +10,7 @@ function fixture({ status = 'PROPOSED', amount = 30000, available = 100000,
   billPaid = true } = {}) {
   let committed = { records: new Map([['synthetic-refund', { id: 'synthetic-refund',
     sourceRef: SOURCE, amountVnd: amount, reason: 'Bồi hoàn sự cố chăm sóc',
-    evidenceRefs: ['synthetic-evidence'], status, version: 0, createdAt: NOW }]]),
+    evidenceRefs: ['synthetic-evidence'], status, version: 0, createdAt: '2026-11-12T02:00:00.000Z' }]]),
     commands: new Map(), events: [], ledger: [], available,
     reservation: status === 'APPROVED' ? amount : 0, paid: 0,
     bill: { paid: billPaid, totalVnd: 100000 } };

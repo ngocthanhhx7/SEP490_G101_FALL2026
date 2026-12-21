@@ -26,6 +26,7 @@ test('sends only to the configured project inbox and confirms provider acceptanc
 test.each([
   { ...valid, to: 'attacker@example.test' }, { ...valid, consent: false },
   { ...valid, email: 'invalid' }, { ...valid, name: 'Header\r\nBcc: other@example.test' },
+  { ...valid, phone: '--------' }, { ...valid, topic: ['SERVICE'] },
   { ...valid, phone: '<script>' }, { ...valid, message: 'x'.repeat(3001) },
   { ...valid, topic: '__proto__' }, { ...valid, message: 'short' },
 ])('rejects invalid or unconsented contact payload %# without sending', async body => {

@@ -1,4 +1,4 @@
-import { exact, number, fail } from './pet-care.validator.js';
+import { exact, number, fail, instant } from './pet-care.validator.js';
 
 export const CLOSURE_REASON_MAX_LENGTH = 1000;
 
@@ -42,8 +42,7 @@ export function visitClosureVerificationInput(value) {
     }
     return base;
   }
-  if (typeof value.actualEndedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.actualEndedAt)
-    || !Number.isFinite(Date.parse(value.actualEndedAt))) {
+  if (typeof value.actualEndedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.actualEndedAt)) {
     fail('VALIDATION_FAILED', 'Verified actual end is required');
   }
   if (value.reportsComplete !== undefined && typeof value.reportsComplete !== 'boolean') {
@@ -51,7 +50,7 @@ export function visitClosureVerificationInput(value) {
   }
   return {
     ...base,
-    actualEndedAt: new Date(value.actualEndedAt),
+    actualEndedAt: new Date(instant(value.actualEndedAt)),
     reportsComplete: value.reportsComplete ?? false
   };
 }

@@ -130,6 +130,11 @@ test('an older interview opens for editing and requires a saved call time and pa
   const approval = () => screen.getByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' });
   expect(await screen.findByRole('button', { name: 'Duyệt và cấp quyền Pet Sitter' })).toBeDisabled();
   for (const label of checkLabels) fireEvent.click(screen.getByRole('checkbox', { name: label }));
+  fireEvent.change(screen.getByLabelText('Thời gian gọi (giờ Việt Nam)'), { target: { value: '2099-01-01T09:00' } });
+  fireEvent.change(screen.getByLabelText('Kết quả phỏng vấn'), { target: { value: 'PASSED' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));
+  expect(await screen.findByText(/Nhập thời gian đã gọi/)).toBeVisible();
+  expect(api.saveAssessment).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Thời gian gọi (giờ Việt Nam)'), { target: { value: '2026-11-27T09:00' } });
   fireEvent.change(screen.getByLabelText('Kết quả phỏng vấn'), { target: { value: 'UNREACHABLE' } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thẩm định' }));

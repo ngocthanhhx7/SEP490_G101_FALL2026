@@ -265,3 +265,15 @@ describe('refund service', () => {
       reason: 'Đủ căn cứ', expectedVersion: 1, idempotencyKey: 'decision-key-0009' }), 'VERSION_CONFLICT');
   });
 });
+
+test.each(['2000', '2026-10-14', '2026-10-14T10:00:00', '2026-02-30T10:00:00+07:00',
+  '2026-10-14T09:59:59Z', '2026-10-14T10:00:01Z'])('rejects invalid refund payment time %s before settlement', async paidAt => {
+  const { service, state } = createHarness();
+  const proposal = await propose(service);
+  await service.decide({ actor: ADMIN, refundId: proposal.id, decision: 'APPROVE',
+    reason: 'Đủ căn cứ', expectedVersion: 0, idempotencyKey: 'decision-key-time' });
+  await expect(service.recordTransfer({ actor: ADMIN, refundId: proposal.id, outcome: 'CONFIRMED',
+    amountVnd: 30000, transferReference: 'bank-ref-01', evidenceReference: 'proof-01',
+    paidAt, expectedVersion: 1, idempotencyKey: 'transfer-key-time' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  expect(state().ledger).toHaveLength(1);
+});

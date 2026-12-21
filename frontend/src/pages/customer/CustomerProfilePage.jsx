@@ -135,7 +135,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
   const birthDateInput = useRef(null);
   const birthDateText = personal.birthDate ?? formatBirthDate(profile.data?.birthDate);
   const birthDateValue = parseBookingDateTime(birthDateText + ' 00:00').slice(0, 10);
-  const birthDateError = birthDateText && (!birthDateValue || birthDateValue.startsWith('0000'))
+  const birthDateError = birthDateText && (!birthDateValue || birthDateValue < '1900-01-01')
     ? 'Nhập ngày sinh hợp lệ theo định dạng DD/MM/YYYY.'
     : birthDateValue > vietnamDate() ? 'Ngày sinh không thể là ngày trong tương lai.' : '';
   const canSave = hasPersonalDraft && (!namesChanged || nameValidation.valid)
@@ -391,7 +391,7 @@ export function CustomerProfilePage({ apiRequest, renderContactSettings }) {
           <CalendarDays size={18} aria-hidden="true" />
         </button>
         <input
-          ref={birthDateInput}
+          ref={birthDateInput} min="1900-01-01" max={vietnamDate()}
           className="customer-profile-birth-date__native"
           type="date"
           aria-label="Lịch ngày sinh"

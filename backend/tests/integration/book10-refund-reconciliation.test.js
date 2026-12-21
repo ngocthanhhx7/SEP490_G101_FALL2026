@@ -307,6 +307,17 @@ describe('BOOK10 booking refund transfer reconciliation', () => {
       });
     expect(futurePaidAtRes.status).toBe(422);
 
+    for (const [index, paidAt] of ['2026-02-30T10:00:00+07:00', '2000', new Date(BASE_NOW - 7200000).toISOString()].entries()) {
+      const invalid = await request(app)
+        .post(`/api/v1/refunds/${fixtureRefundId}/transfer-records`)
+        .set(authHeaders(adminSession, { idempotencyKey: `book10-invalid-time-${index}` }))
+        .send({ outcome: 'CONFIRMED', amountVnd: 240000, expectedVersion: 1, paidAt,
+          transferReference: 'COURSEWORK_SIMULATION_ONLY:BOOK10-PAID-01',
+          evidenceReference: 'COURSEWORK_SIMULATION_ONLY:BOOK10-EVID-01' });
+      expect(invalid.status).toBe(422);
+      expect(invalid.body.error.code).toBe('VALIDATION_FAILED');
+    }
+
     const confirmBody = {
       outcome: 'CONFIRMED',
       amountVnd: 240000,

@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { useCallback, useMemo, useState } from 'react';
 import { BrandLogo, Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -64,15 +65,13 @@ const STATES = [
   { value: 'DRAFT', label: 'Bản nháp' }, { value: 'ACTIVE', label: 'Đang cung cấp' },
   { value: 'INACTIVE', label: 'Tạm ngừng' }, { value: 'ARCHIVED', label: 'Lưu trữ' }
 ];
-const localDateTime = (value = new Date()) =>
-  new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const toUtc = value => {
-  const date = new Date(value);
+  const date = parseVietnamLocal(value);
   return Number.isFinite(date.getTime()) ? date.toISOString() : '';
 };
 const blankService = () => ({ code: '', name: '', description: '', scope: '', species: ['DOG', 'CAT'],
-  state: 'DRAFT', effectiveAt: localDateTime(), reason: '' });
-const blankPolicy = () => ({ title: '', body: '', effectiveAt: localDateTime(), reason: '' });
+  state: 'DRAFT', effectiveAt: vietnamDateTime(), reason: '' });
+const blankPolicy = () => ({ title: '', body: '', effectiveAt: vietnamDateTime(), reason: '' });
 const getErrorMessage = error => {
   if (error?.status === 401) return 'Phiên làm việc đã hết hạn. Đăng nhập lại rồi thử tiếp.';
   if (error?.status === 403) return 'Tài khoản hiện tại không có quyền thay đổi dịch vụ.';
@@ -103,7 +102,7 @@ export function AdminServicesPage({ apiRequest: suppliedRequest }) {
   const choose = service => {
     setSelectedId(service.id);
     setForm({ name: service.name, description: service.description, scope: service.scope,
-      species: [...service.species], state: service.state, effectiveAt: localDateTime(), reason: '' });
+      species: [...service.species], state: service.state, effectiveAt: vietnamDateTime(), reason: '' });
     setPolicyForm(blankPolicy());
     setEditing(false);
     setFeedback(null);
@@ -200,7 +199,7 @@ export function AdminServicesPage({ apiRequest: suppliedRequest }) {
             <h2>{editing ? 'Tạo phiên bản dịch vụ' : selected?.name ?? (isAdmin ? 'Tạo dịch vụ' : 'Chọn dịch vụ')}</h2></div>
           {selected && isAdmin && !editing && <Button variant="secondary" onClick={() => {
             setForm({ name: selected.name, description: selected.description, scope: selected.scope, species: [...selected.species],
-              state: selected.state, effectiveAt: localDateTime(), reason: '' });
+              state: selected.state, effectiveAt: vietnamDateTime(), reason: '' });
             setEditing(true); setFeedback(null);
           }}>Tạo phiên bản mới</Button>}
         </div>
@@ -235,7 +234,7 @@ export function AdminServicesPage({ apiRequest: suppliedRequest }) {
           <Select label="Trạng thái" value={form.state} onChange={event => setForm({ ...form, state: event.target.value })}>
             {STATES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
           </Select>
-          <Input label="Thời điểm hiệu lực" type="datetime-local" required value={form.effectiveAt}
+          <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={form.effectiveAt}
             onChange={event => setForm({ ...form, effectiveAt: event.target.value })} />
           <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={form.reason}
             onChange={event => setForm({ ...form, reason: event.target.value })} />
@@ -251,7 +250,7 @@ export function AdminServicesPage({ apiRequest: suppliedRequest }) {
             onChange={event => setPolicyForm({ ...policyForm, title: event.target.value })} />
           <label className="admin-service-field"><span>Nội dung chính sách</span><textarea required minLength={3} maxLength={10000}
             rows="5" value={policyForm.body} onChange={event => setPolicyForm({ ...policyForm, body: event.target.value })} /></label>
-          <Input label="Thời điểm hiệu lực" type="datetime-local" required value={policyForm.effectiveAt}
+          <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={policyForm.effectiveAt}
             onChange={event => setPolicyForm({ ...policyForm, effectiveAt: event.target.value })} />
           <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={policyForm.reason}
             onChange={event => setPolicyForm({ ...policyForm, reason: event.target.value })} />

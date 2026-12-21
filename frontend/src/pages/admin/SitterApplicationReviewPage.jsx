@@ -141,7 +141,7 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
   const noteUpdated = application?.state === 'INTERVIEW' && assessment.interviewNote !== savedFields.interviewNote;
   const assessmentDirty = updatedChecks || assessment.callAt !== savedFields.callAt || assessment.outcome !== savedFields.outcome || noteUpdated;
   const checksComplete = Object.values(savedFields.checklist).every(Boolean);
-  const interviewPassed = Boolean(savedFields.callAt) && savedFields.outcome === 'PASSED';
+  const interviewPassed = Boolean(savedAssessment?.callAt) && Date.parse(savedAssessment.callAt) <= Date.now() && savedFields.outcome === 'PASSED';
   const assessmentEditable = ['UNDER_REVIEW', 'INTERVIEW'].includes(application?.state);
 
   function updateAssessment(changes) {
@@ -150,6 +150,10 @@ export function SitterApplicationReviewPage({ api = sitterApplicationAdminApi, a
 
   async function saveAssessment() {
     if (busy || !assessmentDirty) return;
+    if (assessment.outcome && !(Date.parse(assessment.callAt + ':00+07:00') <= Date.now())) {
+      setNotice({ state: 'error', message: 'Nhập thời gian đã gọi trước khi ghi kết quả. Nếu mới hẹn gọi, hãy để trống kết quả phỏng vấn.' });
+      return;
+    }
     const payload = { applicationId, expectedVersion: version, expectedAssessmentVersion: assessmentVersion,
       checklist: assessment.checklist, callAt: assessment.callAt ? `${assessment.callAt}:00+07:00` : null,
       outcome: assessment.outcome || null,

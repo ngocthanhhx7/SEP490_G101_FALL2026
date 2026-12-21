@@ -1,3 +1,5 @@
+import { isMailbox } from '../utils/mailbox.js';
+import { vietnamToday } from './customer-care.validator.js';
 import { fail } from './pet-care.validator.js';
 import { AppError } from '../utils/app-error.js';
 const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
@@ -42,6 +44,12 @@ export function employmentTermsInput(value, now) {
   const fields = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) contractFieldError({ terms: 'REQUIRED' });
   for (const key of CONTRACT_TEXT_FIELDS) if (!text(value[key])) fields[key] = 'REQUIRED_TEXT';
+  for (const key of ['employerPhone', 'employeePhone']) {
+    if (!fields[key] && !/^(?:0|\+84)(?:[35789]\d{8}|2\d{9})$/.test(value[key].trim().replace(/[ .-]/g, ''))) fields[key] = 'INVALID_TEL';
+  }
+  for (const key of ['employerEmail', 'employeeEmail']) {
+    if (!fields[key] && value[key].trim() !== 'Không có' && !isMailbox(value[key].trim())) fields[key] = 'INVALID_EMAIL';
+  }
   const gender = normalizeContractGender(value.gender);
   if (!gender) fields.gender = 'INVALID_GENDER';
   for (const key of numeric) if (!Number.isSafeInteger(value[key]) || value[key] < (key === 'monthlyAllowanceVnd' ? 0 : 1) || value[key] > (key === 'workplaceRegion' ? 4 : 1000000000)) fields[key] = 'WHOLE_NUMBER';
@@ -55,9 +63,10 @@ export function employmentTermsInput(value, now) {
     }
     try { dates[key] = contractDate(value[key]); } catch { fields[key] = 'CALENDAR_DATE'; }
   }
-  const adultLimit = new Date(now); adultLimit.setUTCFullYear(adultLimit.getUTCFullYear() - 18);
+  const today = vietnamToday(now);
+  const adultLimit = String(Number(today.slice(0, 4)) - 18) + today.slice(4);
   if (dates.plannedSigningOn > dates.effectiveOn) fields.plannedSigningOn = 'SIGN_BEFORE_EFFECTIVE';
-  if (dates.dateOfBirth > adultLimit || dates.dateOfBirth < new Date('1900-01-01')) fields.dateOfBirth = 'ADULT_REQUIRED';
+  if (dates.dateOfBirth && (value.dateOfBirth > adultLimit || value.dateOfBirth < '1900-01-01')) fields.dateOfBirth = 'ADULT_REQUIRED';
   if (dates.identityIssuedOn > now || dates.identityIssuedOn < dates.dateOfBirth) fields.identityIssuedOn = 'IDENTITY_DATE';
   if (dates.effectiveOn < new Date('2026-01-01T00:00:00+07:00')) fields.effectiveOn = 'EFFECTIVE_DATE';
   if (typeof value.identityNumber === 'string' && value.identityNumber.trim() && !/^[A-Za-z0-9]{8,20}$/.test(value.identityNumber.trim())) fields.identityNumber = 'IDENTITY_NUMBER';

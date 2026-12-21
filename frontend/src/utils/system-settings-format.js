@@ -1,3 +1,5 @@
+import { vietnamDateTime } from './calendar-date.js';
+
 const EPSILON_SCALE = 16;
 
 function sameNumber(left, right) {
@@ -8,7 +10,7 @@ function sameNumber(left, right) {
 export function formatLocalDateTimeInput(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  return vietnamDateTime(date);
 }
 
 /** Formats an ISO timestamp for Vietnam operational display. */

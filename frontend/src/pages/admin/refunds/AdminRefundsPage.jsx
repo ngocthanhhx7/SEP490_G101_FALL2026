@@ -1,3 +1,4 @@
+import { parseVietnamLocal } from '../../../utils/calendar-date.js';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Notice } from '../../../components/ui/index.js';
 import '../../financial/refunds.css';
@@ -38,7 +39,7 @@ function formatVietnamDate(value) {
 
 function vietnamTimestamp(value) {
   if (!value) return undefined;
-  const parsed = new Date(`${value}+07:00`);
+  const parsed = parseVietnamLocal(value);
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
 }
 
@@ -112,6 +113,10 @@ function RefundReviewCard({ refund, api, createIdempotencyKey, onChanged }) {
       const timestamp = vietnamTimestamp(paidAt);
       if (!command.amountVnd || !command.transferReference || !command.evidenceReference || !timestamp) {
         setNotice({ state: 'error', text: 'Xác nhận đã chuyển cần đủ số tiền, mã giao dịch, mã chứng từ và thời điểm giờ Việt Nam.' });
+        return;
+      }
+      if (Date.parse(timestamp) > Date.now() || Date.parse(timestamp) < Date.parse(refund.decision?.decidedAt ?? refund.createdAt)) {
+        setNotice({ state: 'error', text: 'Thời điểm chuyển phải từ lúc duyệt hoàn tiền đến hiện tại.' });
         return;
       }
       command.paidAt = timestamp;
@@ -188,7 +193,7 @@ function RefundReviewCard({ refund, api, createIdempotencyKey, onChanged }) {
       <Input label="Mã chứng từ" value={evidenceReference} maxLength={160}
         onChange={event => setEvidenceReference(event.target.value)} autoComplete="off" />
       {outcome === 'CONFIRMED' && <Input label="Thời điểm chuyển (giờ Việt Nam)" type="datetime-local"
-        value={paidAt} onChange={event => setPaidAt(event.target.value)} required />}
+        step="1" value={paidAt} onChange={event => setPaidAt(event.target.value)} required />}
       <Button type="submit" disabled={!enabled} loading={busy} loadingLabel="Đang lưu…">Lưu kết quả đối soát</Button>
     </form>}
     {notice && <Notice state={notice.state} title={notice.state === 'success' ? 'Đã cập nhật'

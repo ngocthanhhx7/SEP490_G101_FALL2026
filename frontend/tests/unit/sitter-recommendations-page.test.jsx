@@ -70,3 +70,12 @@ test('successful address acknowledgement remains visible after setup reloads', a
   expect(screen.getByText('Đã lưu thông tin.')).toBeInTheDocument();
   expect(api.createAddress).toHaveBeenCalledTimes(1);
 });
+
+test('explains when travel and waiting do not fit the veterinary appointment', async () => {
+  const api = apiFor(jest.fn().mockRejectedValue({ code: 'VET_TIME_CONFLICT' }));
+  render(<SitterRecommendationsForm api={api} />);
+  await screen.findByRole('checkbox', { name: 'Miu' });
+  fill();
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm sitter' }));
+  await screen.findByText(/Không đủ thời gian di chuyển và chờ khám/);
+});
