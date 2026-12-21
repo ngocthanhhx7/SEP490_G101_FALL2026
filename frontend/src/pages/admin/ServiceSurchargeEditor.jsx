@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Notice, Select } from '../../components/ui/index.js';
 import { useApiResource } from '../../hooks/useApiResource.js';
@@ -5,10 +6,6 @@ import './service-surcharge-editor.css';
 
 const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
 const SPECIES_LABELS = { DOG: 'Chó', CAT: 'Mèo' };
-const localTime = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
 const money = value => Number.isSafeInteger(value) ? value.toLocaleString('vi-VN') + ' ₫' : '0 ₫';
 
 function isWeightRule(rule) {
@@ -63,7 +60,7 @@ function SurchargeForm({ service, data, request, onSaved, onReload }) {
   const [traitDraft, setTraitDraft] = useState({ traitCode: '', percent: '', flatVnd: '' });
   const [traitErrors, setTraitErrors] = useState({});
 
-  const [effectiveAt, setEffectiveAt] = useState(localTime);
+  const [effectiveAt, setEffectiveAt] = useState(vietnamDateTime);
   const [reason, setReason] = useState('');
   const [saveErrors, setSaveErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -184,7 +181,7 @@ function SurchargeForm({ service, data, request, onSaved, onReload }) {
         method: 'POST',
         body: {
           expectedVersion: data.latestVersion,
-          effectiveAt: new Date(effectiveAt).toISOString(),
+          effectiveAt: parseVietnamLocal(effectiveAt).toISOString(),
           reason: trimmedReason,
           rules
         }
@@ -279,7 +276,7 @@ function SurchargeForm({ service, data, request, onSaved, onReload }) {
 
     {otherRules.length > 0 && <p className="workspace-muted">Giữ nguyên {otherRules.length} quy tắc phụ phí khác (ví dụ theo giống) trong bảng giá hiện hành.</p>}
 
-    <Input label="Thời điểm hiệu lực" type="datetime-local" required disabled={busy}
+    <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required disabled={busy}
       value={effectiveAt} error={saveErrors.effectiveAt}
       onChange={e => { setEffectiveAt(e.target.value); setSaveErrors(prev => ({ ...prev, effectiveAt: undefined })); }} />
     <Input label="Lý do thay đổi" required minLength={3} maxLength={500} disabled={busy}

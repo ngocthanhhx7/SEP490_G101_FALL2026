@@ -255,7 +255,7 @@ export function WeightsAndFormulaTab({
             />
           </label>
           <label className="ai-models__field">
-            <span>Thời điểm hiệu lực</span>
+            <span>Thời điểm hiệu lực (giờ Việt Nam)</span>
             <input
               type="datetime-local"
               value={effectiveAt}

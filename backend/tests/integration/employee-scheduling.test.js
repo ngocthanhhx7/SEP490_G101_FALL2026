@@ -3524,3 +3524,42 @@ test('daily origins preserve distant starts while replacing and adding within th
   expect(after.items.find(item => item.localDate === '2026-11-02').coordinates).toEqual([105.83, 21.01]);
   expect((await profiles.findOne(query)).starts.filter(item => item.localDate > after.maxDate)).toEqual(distant);
 });
+
+test('assigned-summary limits the address phone to the assigned sitter and the check-in through visit window', async () => {
+  const sitter = await employee();
+  const row = await visit();
+  const addressId = oid();
+  const visits = connection.collection('visits');
+  const addresses = connection.collection('customeraddresses');
+  await addresses.insertOne({ _id: addressId, ownerId: row.customerId, state: 'ACTIVE',
+    location: row.snapshots.serviceAddress, contactName: 'Trần Mai', contactPhone: '+84900000001', privateAccessNotes: 'secret' });
+  const change = fields => visits.updateOne({ _id: row._id }, { $set: fields });
+  await change({ addressId, location: 'OUTDOOR', state: 'ASSIGNED', sitterId: new mongoose.Types.ObjectId(sitter.userId) });
+  await connection.collection('bookings').updateOne({ _id: row.bookingId }, { $set: { state: 'ASSIGNED' } });
+  let at = +row.startAt - 1800001;
+  const service = createBookingFinanceSourceService({ connection, clock: () => at });
+  const read = (user = sitter) => service.readAssignedVisitSummary(user, String(row._id));
+  const hidden = () => expect(read()).resolves.not.toHaveProperty('addressContact');
+  await hidden();
+  at++;
+  const contact = { name: 'Trần Mai', phone: '+84900000001' };
+  expect((await read()).addressContact).toEqual(contact);
+  await expect(read(actor('PET_SITTER'))).rejects.toMatchObject({ status: 404 });
+  await expect(read(customer)).rejects.toMatchObject({ status: 403 });
+  await change({ handoverRequired: true });
+  await hidden();
+  await change({ handoverAccepted: true, location: 'HOME', state: 'IN_PROGRESS', checkInAt: row.startAt });
+  at = +row.endAt;
+  expect((await read()).addressContact).toEqual(contact);
+  at++;
+  await hidden();
+  at = +row.startAt;
+  for (const fields of [{ state: 'ARCHIVED' }, { state: 'ACTIVE', location: 'Changed' },
+    { location: row.snapshots.serviceAddress, contactPhone: '' }, { contactPhone: contact.phone, ownerId: oid() }]) {
+    await addresses.updateOne({ _id: addressId }, { $set: fields });
+    await hidden();
+  }
+  await addresses.updateOne({ _id: addressId }, { $set: { ownerId: row.customerId } });
+  await change({ state: 'COMPLETED', checkOutAt: row.startAt });
+  await hidden();
+});

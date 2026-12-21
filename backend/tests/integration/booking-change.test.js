@@ -126,6 +126,20 @@ const detail = change => request(app).get(staffPath + '/' + change.id).set(heade
 const errorCode = response => response.body.error.code;
 
 describe('UC-84 customer requests', () => {
+  test('rejects unchanged and sub-minute requests without claiming a visit', async () => {
+    const first = BASE + DAY + 8 * HOUR;
+    const record = await booking([first, first + 3 * HOUR]);
+    for (const input of [single(record.visits[0], first), whole('2030-01-03', '08:00')]) {
+      expect(errorCode(await submit(record, input).expect(422))).toBe('BOOKING_CHANGE_UNCHANGED');
+    }
+    await submit(record, single(record.visits[0], first + 33000)).expect(422);
+    expect(await col('bookingchangerequests').countDocuments()).toBe(0);
+    const result = await submit(record, whole('2030-01-03', '08:00', '12:00')).expect(201);
+    expect(result.body.data.keptVisitIds).toEqual([String(record.visits[0]._id)]);
+    expect(result.body.data.items.map(item => item.visitId)).toEqual([String(record.visits[1]._id)]);
+    await submit(record, single(record.visits[0], first + HOUR)).expect(201);
+  });
+
   test('provisions one new collection and uses an indexed unique pending-visit claim', async () => {
     const names = (await connection.db.listCollections({}, { nameOnly: true }).toArray()).map(row => row.name);
     expect(names.filter(name => name.startsWith('bookingchange'))).toEqual(['bookingchangerequests']);

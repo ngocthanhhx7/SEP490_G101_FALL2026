@@ -15,6 +15,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createVisitEmailService } from './services/notifications/visit-email.service.js';
 import { parseWebOrigin } from './config/web-origin.js';
 import { createPorts } from './config/ports.js';
+import { mountPerfMetrics } from './middlewares/perf-metrics.js';
 import { requestId, notFound, errorHandler } from './middlewares/http.js';
 import { errorPayload } from './utils/app-error.js';
 import { healthModule } from './routes/health.routes.js';
@@ -79,6 +80,7 @@ export function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxyHops);
   app.use(requestId, helmet());
+  if (env.PERF_METRICS === 'true') mountPerfMetrics(app);
   const ipBudget = (windowMs, limit) => rateLimit({
       windowMs, limit,
       standardHeaders: 'draft-8',

@@ -20,12 +20,12 @@ Key scope = actor + operation + aggregate + key. Server lưu fingerprint, result
 | GET /api/v1/bookings/{id}/financial-summary | Customer owner; Staff scope vận hành; Admin | Paid, allocated, retained, refundDue/refunded, billing state, decision blockers; không bank/PII khác |
 | POST /api/v1/refund-proposals | Staff/Admin; cancellation/case reference, evidence | Proposed; liên kết eligibility, không vượt còn lại; Customer không tự tạo Paid refund |
 | POST /api/v1/refunds/{id}/decisions | Admin; approve/reject, version | Approve atomically reserves refund amount; reject không Paid; duplicate không reserve lần hai |
-| POST /api/v1/refunds/{id}/transfer-records | Admin; reference, paidAt, evidence reference, version | Record thực ngoài hệ thống → Paid khi đủ evidence/đối soát; unknown transfer → pending, không tự gửi tiền |
+| POST /api/v1/refunds/{id}/transfer-records | Admin; reference, paidAt, evidence reference, version | `paidAt` phải là ngày giờ hợp lệ có múi giờ, từ lúc duyệt (hoặc lúc tạo nếu tự duyệt) đến thời điểm ghi nhận. Record thực ngoài hệ thống → Paid khi đủ evidence/đối soát; unknown transfer → pending, không tự gửi tiền |
 | GET /api/v1/me/earnings | Sitter | Chỉ earnings của session, accrued/available/reserved/paid/held tách riêng |
 | POST /api/v1/settlement-requests | Sitter; earningIds, expectedVersions | Submitted + request-week server + reservation atomic, FIN-07 gate; client không gửi weekKey/amount có hiệu lực |
 | POST /api/v1/settlement-requests/{id}/withdrawals | Sitter owner; version | Chỉ trước transfer theo FIN-08-EDIT; release đủ điều kiện, quota vẫn dùng |
 | POST /api/v1/settlement-requests/{id}/decisions | Admin; approve/reject, version | Approval riêng với Paid; reject giữ quota, release chỉ khi không có transfer unresolved |
-| POST /api/v1/settlement-requests/{id}/transfer-records | Admin; reference, paidAt, evidence reference | Paid dựa evidence, chuyển reserved → paid một lần; không payout API |
+| POST /api/v1/settlement-requests/{id}/transfer-records | Admin; reference, paidAt, evidence reference | `paidAt` khi xác nhận phải là ngày giờ hợp lệ có múi giờ, từ lúc gửi yêu cầu đến thời điểm ghi nhận. Paid dựa evidence, chuyển reserved → paid một lần; không payout API |
 | GET /api/v1/payroll | Admin; pagination/filter | Payroll scope Admin; Staff forbidden, Sitter dùng /me/earnings |
 
 Codes đề xuất: 401 UNAUTHENTICATED; 403 FORBIDDEN; 404 RESOURCE_NOT_FOUND (P01 thống nhất cách tránh enumeration); 422 INVALID_VISITS/DUPLICATE_VISIT_IDS/INVALID_SLOT; 409 VERSION_CONFLICT/DEADLINE_PASSED/INVALID_STATE/ALREADY_CANCELLED/WEEK_QUOTA_USED/EARNING_RESERVED/DECISION_REQUIRED; 202 PAYMENT_RECONCILING/TRANSFER_PENDING/COMMAND_PENDING; 503 PROVIDER_UNAVAILABLE. Error phải chỉ ra decision IDs khi chưa đủ policy, không trả success với số tiền 0 thay cho chưa biết. Provider outage không tự Paid hoặc Overdue.

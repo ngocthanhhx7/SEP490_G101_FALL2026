@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { useCallback, useMemo, useState } from 'react';
 import { BrandLogo, Button, Input, Notice } from '../../components/ui/index.js';
 import { useSession } from '../../contexts/SessionContext.jsx';
@@ -6,8 +7,6 @@ import { createApiClient } from '../../services/api-client.js';
 import './admin-service-prices.css';
 
 const REQUIRED_MESSAGE = 'Trường này là bắt buộc.';
-const localDateTime = (value = new Date()) =>
-  new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const errorMessage = error => {
   if (error?.status === 401) return 'Phiên làm việc đã hết hạn. Đăng nhập lại rồi thử tiếp.';
   if (error?.status === 403) return 'Chỉ quản trị viên được thay đổi cấu hình giá.';
@@ -26,7 +25,7 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
   const [selectedId, setSelectedId] = useState('');
   const [amountText, setAmountText] = useState('');
   const [unitLabel, setUnitLabel] = useState('');
-  const [effectiveAt, setEffectiveAt] = useState(localDateTime());
+  const [effectiveAt, setEffectiveAt] = useState(vietnamDateTime());
   const [reason, setReason] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [pending, setPending] = useState(false);
@@ -73,7 +72,7 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
     } else if (trimmedUnit.length < 2 || trimmedUnit.length > 80) {
       nextErrors.unitLabel = 'Nhập đơn vị áp dụng từ 2 đến 80 ký tự.';
     }
-    const date = effectiveAt ? new Date(effectiveAt) : null;
+    const date = effectiveAt ? parseVietnamLocal(effectiveAt) : null;
     if (!effectiveAt) {
       nextErrors.effectiveAt = REQUIRED_MESSAGE;
     } else if (!Number.isFinite(date.getTime())) {
@@ -101,7 +100,7 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
       if (response.pending) setFeedback({ state: 'pending', text: 'Yêu cầu đang xử lý. Tải lại để xác nhận.' });
       else {
         setFeedback({ state: 'success', text: 'Đã lưu phiên bản giá mới.' });
-        setAmountText(''); setUnitLabel(''); setReason(''); setEffectiveAt(localDateTime()); setFieldErrors({});
+        setAmountText(''); setUnitLabel(''); setReason(''); setEffectiveAt(vietnamDateTime()); setFieldErrors({});
         resetHistory();
       }
     } catch (error) {
@@ -178,7 +177,7 @@ export function AdminServicePricesPage({ apiRequest: suppliedRequest }) {
             error={fieldErrors.unitLabel}
             onChange={event => { setUnitLabel(event.target.value); clearFieldError('unitLabel'); }}
             hint="Dùng đơn vị tính đã được nhóm thống nhất cho dịch vụ." />
-          <Input label="Thời điểm hiệu lực" type="datetime-local" required value={effectiveAt}
+          <Input label="Thời điểm hiệu lực (giờ Việt Nam)" type="datetime-local" required value={effectiveAt}
             error={fieldErrors.effectiveAt}
             onChange={event => { setEffectiveAt(event.target.value); clearFieldError('effectiveAt'); }} />
           <Input label="Lý do thay đổi" required minLength={3} maxLength={500} value={reason}

@@ -1,0 +1,188 @@
+SERVER METRICS AT END:
+├─ Total Requests:      73081
+├─ Total Errors:        0
+├─ Overall Error Rate:  0.00%
+├─ Requests/sec:        242.70451760314302
+├─ Active Connections:  0
+├─ Heap Used:           285.54 MB
+└─ Heap Total:          411.90 MB
+p50 latency: 2185.7769 ms
+p95 latency: 3398.034 ms
+p99 latency: 3690.3679 ms
+Completed (autocannon): 72581
+Cancelled before response (server): 494
+Authenticated: 500/500
+
+{
+  "machine": {
+    "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+    "logicalCPUs": 16,
+    "ramBytes": 16518000640,
+    "node": "v24.22.1",
+    "os": "Windows 11 Pro",
+    "arch": "x64"
+  },
+  "users": 500,
+  "duration": 300,
+  "mongoVersion": "8.0.34",
+  "database": "pwc_perf_test",
+  "services": 13,
+  "products": 8,
+  "bookingsPerCustomer": 1,
+  "authenticated": 500,
+  "login": "one POST /api/v1/sessions per user, OTP challenges prepared in memory before load",
+  "getWeightsPercent": {
+    "services": 30,
+    "detail": 25,
+    "products": 30,
+    "bookings": 15
+  },
+  "ipLimitPerSecond": 10000,
+  "serverTimeoutSeconds": 30,
+  "clientTimeoutSeconds": 35,
+  "start": {
+    "totalRequests": 0,
+    "totalErrors": 0,
+    "timeouts": 0,
+    "cancelled": 0,
+    "inFlight": 0,
+    "statuses": {},
+    "activeConnections": 0,
+    "heapUsed": 99884168,
+    "heapTotal": 227164160
+  },
+  "end": {
+    "totalRequests": 73081,
+    "totalErrors": 0,
+    "timeouts": 0,
+    "cancelled": 494,
+    "inFlight": 0,
+    "statuses": {
+      "200": 72587
+    },
+    "activeConnections": 0,
+    "heapUsed": 299419624,
+    "heapTotal": 431915008
+  },
+  "elapsedMs": 301111,
+  "requestsPerSecond": 242.70451760314302,
+  "errorPercent": 0,
+  "latencyMs": {
+    "p50": 2185.7769,
+    "p95": 3398.034,
+    "p99": 3690.3679
+  },
+  "outcomes": {
+    "POST /api/v1/sessions": {
+      "200": 500
+    },
+    "GET /api/v1/products": {
+      "200": 21478
+    },
+    "GET /api/v1/bookings": {
+      "200": 10869
+    },
+    "GET /api/v1/services": {
+      "200": 21763
+    },
+    "GET /api/v1/services?workflowFor=<id>": {
+      "200": 17971
+    }
+  },
+  "errors": [],
+  "autocannon": {
+    "url": "http://127.0.0.1:65337",
+    "connections": 500,
+    "sampleInt": 1000,
+    "pipelining": 1,
+    "duration": 301.11,
+    "samples": 300,
+    "start": "2026-12-17T16:27:16.179Z",
+    "finish": "2026-12-17T16:32:17.290Z",
+    "errors": 0,
+    "timeouts": 0,
+    "mismatches": 0,
+    "non2xx": 0,
+    "resets": 0,
+    "1xx": 0,
+    "2xx": 72581,
+    "3xx": 0,
+    "4xx": 0,
+    "5xx": 0,
+    "statusCodeStats": {
+      "200": {
+        "count": 72581
+      }
+    },
+    "latency": {
+      "average": 2064.68,
+      "mean": 2064.68,
+      "stddev": 868.36,
+      "min": 647,
+      "max": 4091,
+      "p0_001": 647,
+      "p0_01": 754,
+      "p0_1": 783,
+      "p1": 834,
+      "p2_5": 869,
+      "p10": 917,
+      "p25": 1033,
+      "p50": 2185,
+      "p75": 2804,
+      "p90": 3217,
+      "p97_5": 3560,
+      "p99": 3690,
+      "p99_9": 3984,
+      "p99_99": 4082,
+      "p99_999": 4091,
+      "totalCount": 72581
+    },
+    "requests": {
+      "average": 241.94,
+      "mean": 241.94,
+      "stddev": 29.13,
+      "min": 169,
+      "max": 451,
+      "total": 72581,
+      "p0_001": 0,
+      "p0_01": 0,
+      "p0_1": 0,
+      "p1": 172,
+      "p2_5": 189,
+      "p10": 209,
+      "p25": 231,
+      "p50": 244,
+      "p75": 257,
+      "p90": 268,
+      "p97_5": 286,
+      "p99": 292,
+      "p99_9": 451,
+      "p99_99": 451,
+      "p99_999": 451,
+      "sent": 73081
+    },
+    "throughput": {
+      "average": 4191126.19,
+      "mean": 4191126.19,
+      "stddev": 548247.08,
+      "min": 691724,
+      "max": 5184553,
+      "total": 1257353748,
+      "p0_001": 0,
+      "p0_01": 0,
+      "p0_1": 0,
+      "p1": 994815,
+      "p2_5": 3123199,
+      "p10": 3684351,
+      "p25": 3966975,
+      "p50": 4276223,
+      "p75": 4493311,
+      "p90": 4706303,
+      "p97_5": 4935679,
+      "p99": 5038079,
+      "p99_9": 5185535,
+      "p99_99": 5185535,
+      "p99_999": 5185535
+    }
+  }
+}

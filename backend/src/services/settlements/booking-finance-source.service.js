@@ -147,7 +147,19 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
       || !booking.visitIds.some(id => String(id) === visitId)
       || !['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CLOSED', ...(booking?.checkoutSnapshot?.policyVersion === 'PWC-CHECKOUT-2026-10-30-v1' ? ['DISPATCH_PENDING'] : [])].includes(booking.state)) fail(409, 'INVALID_STATE');
     if (booking.originalVisitCount > 1 && booking.paymentMode !== 'PREPAY') fail(409, 'PREPAYMENT_REQUIRED');
-    return { visit, booking };
+    return { visit, booking, activeSitter: Boolean(activeStatus) };
+  }
+  async function addressContact(visit, booking, session, at) {
+    if (!['HOME', 'OUTDOOR'].includes(visit.location) || !visit.addressId || !visit.customerId
+      || String(visit.customerId) !== String(booking.customerId) || handoverPending(visit)
+      || visit.checkOutAt || !(at >= +visit.startAt - CHECK_IN_EARLY_MS && at <= visit.endAt)
+      || !visit.snapshots?.serviceAddress) return null;
+    const address = await col('customeraddresses').findOne({
+      _id: visit.addressId, ownerId: visit.customerId, state: 'ACTIVE', location: visit.snapshots.serviceAddress
+    }, { projection: { _id: 0, contactName: 1, contactPhone: 1 }, session, maxTimeMS: 2000 });
+    const phone = typeof address?.contactPhone === 'string' ? address.contactPhone.trim() : '';
+    if (!/^(?:0|\+84)[35789]\d{8}$/u.test(phone)) return null;
+    return { name: typeof address.contactName === 'string' ? address.contactName.trim() : '', phone };
   }
   async function bindMedia(mediaId, visit, current, kind, session) {
     if (typeof mediaId !== 'string' || !/^[a-f0-9]{64}$/.test(mediaId)) fail(422, 'VALIDATION_FAILED');
@@ -359,7 +371,7 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
     async readAssignedVisitSummary(current, visitId) {
       actor(current, 'PET_SITTER');
       return unitOfWork.run(async session => {
-        const { visit, booking } = await visitContext(current, visitId, session);
+        const { visit, booking, activeSitter } = await visitContext(current, visitId, session);
         const isActiveVisit = ['ASSIGNED', 'IN_PROGRESS'].includes(visit.state);
         const address = visit.snapshots?.serviceAddress;
         const canSeeAddress = isActiveVisit && typeof address === 'string';
@@ -387,12 +399,18 @@ export function createBookingFinanceSourceService({ connection, clock = () => ne
             }
           }
         }
+        const serverNow = now();
+        const contact = isActiveVisit && activeSitter ? await addressContact(visit, booking, session, serverNow) : null;
         const serviceDisplayName = visitServiceDisplayName({ ...visit.snapshots, location: visit.location });
         return { visitId, state: visit.state, startAt: visit.startAt, endAt: visit.endAt,
           ...(visit.state === 'ASSIGNED' && !visit.checkInAt && handoverPending(visit) && { handoverPending: true }),
           ...(visit.state === 'ASSIGNED' && hasPendingWithdrawal(visit) && { withdrawalPending: true }),
           ...(serviceDisplayName && { serviceDisplayName }),
           ...(visit.location && { location: visit.location }),
+          ...(isActiveVisit && visit.addressId && ['HOME', 'OUTDOOR'].includes(visit.location) && {
+            serverNow, checkInOpensAt: new Date(+visit.startAt - CHECK_IN_EARLY_MS),
+            ...(contact && { addressContact: contact })
+          }),
           customerDisplayName,
           serviceAreaLabel,
           serviceName: visit.snapshots?.serviceName ?? null, serviceAddress: canSeeAddress ? address.slice(0, 500) : null };

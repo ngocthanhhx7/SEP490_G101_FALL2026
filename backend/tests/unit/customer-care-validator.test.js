@@ -32,3 +32,9 @@ describe('customer-care vaccination date validation in Vietnam timezone', () => 
     }, { now: dec7LateVn }).careProfile.vaccination).toEqual({ status: 'KNOWN', value: '5in1 — 2026-12-07' });
   });
 });
+
+test('zero months is reserved for preserving a legacy pet age', () => {
+  expect(() => careProfileInput({ ageMonths: 0 })).toThrow();
+  expect(careProfileInput({ ageMonths: 1 })).toEqual({ ageMonths: 1 });
+  expect(careProfileInput({ ageMonths: 0 }, { keepZeroAge: true })).toEqual({ ageMonths: 0 });
+});

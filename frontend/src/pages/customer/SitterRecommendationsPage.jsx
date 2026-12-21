@@ -16,6 +16,7 @@ function message(error, minimumHours = 2) {
     RESOURCE_NOT_FOUND: 'Thông tin đã thay đổi hoặc không còn thuộc tài khoản này. Hãy tải lại.',
     CSRF_NOT_READY: 'Phiên bảo mật chưa sẵn sàng. Hãy đăng nhập lại.',
     TIMEOUT: 'Chưa nhận được kết quả. Bạn có thể yêu cầu gợi ý lại.',
+    VET_TIME_CONFLICT: 'Không đủ thời gian di chuyển và chờ khám. Hãy đổi giờ hẹn hoặc kéo dài buổi chăm sóc.',
     SLOT_INVALID: `Chọn giờ trong cùng ngày, trước ít nhất ${minimumHours} giờ và thời lượng tối đa 6 giờ.`,
     VALIDATION_FAILED: 'Kiểm tra lại thông tin lịch và thú cưng.' })[error?.code]
     ?? 'Chưa thực hiện được yêu cầu. Vui lòng kiểm tra thông tin hoặc thử lại sau.';

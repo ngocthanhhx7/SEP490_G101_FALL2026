@@ -60,6 +60,13 @@ export function vietnamDateTime(now = new Date()) {
   return new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 }
 
+// datetime-local fields carry Vietnam wall time, independently of the operator's device.
+export function parseVietnamLocal(value) {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:[0-5]\d)?$/.test(value)
+    || !parseBookingDateTime(value.slice(0, 16))) return new Date(NaN);
+  return new Date(value + '+07:00');
+}
+
 // Booking drafts use timezone-free Vietnam local ISO values internally.
 export function formatBookingDateTime(value) {
   return value ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)} ${value.slice(11, 16)}` : '';

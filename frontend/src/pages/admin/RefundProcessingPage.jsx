@@ -1,3 +1,4 @@
+import { parseVietnamLocal, vietnamDateTime } from '../../utils/calendar-date.js';
 import { bookingDisplayCode } from '../../utils/visit-schedule-format.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -302,9 +303,8 @@ function bookingRefundLabel(item) {
 }
 
 function defaultLocalPaidAtInput() {
-  const safePast = new Date(Date.now() - 60_000);
-  const pad = n => String(n).padStart(2, '0');
-  return `${safePast.getFullYear()}-${pad(safePast.getMonth() + 1)}-${pad(safePast.getDate())}T${pad(safePast.getHours())}:${pad(safePast.getMinutes())}`;
+  const now = new Date();
+  return vietnamDateTime(now) + ':' + String(now.getUTCSeconds()).padStart(2, '0');
 }
 
 function transferRecordError(error) {
@@ -359,10 +359,12 @@ function BookingRefundTransferForm({ item, api, onTransferRecorded }) {
           nextErrors.transferReference = 'Không được dùng mã đối soát mô phỏng cho hoàn tiền thật.';
         }
         if (!evValue) nextErrors.evidenceReference = 'Trường này là bắt buộc.';
-        const parsedTime = Date.parse(paidAtInput);
+        const parsedTime = parseVietnamLocal(paidAtInput).getTime();
         if (!paidAtInput || !Number.isFinite(parsedTime)) {
           nextErrors.paidAt = 'Chọn thời điểm chuyển khoản hợp lệ.';
-        } else if (parsedTime > Date.now() + 30_000) {
+        } else if (parsedTime < Date.parse(item.recordedAt)) {
+          nextErrors.paidAt = 'Thời điểm chuyển khoản không được trước lúc ghi nhận khoản hoàn.';
+        } else if (parsedTime > Date.now()) {
           nextErrors.paidAt = 'Thời điểm chi trả không được ở tương lai.';
         } else {
           paidAtIso = new Date(parsedTime).toISOString();
@@ -446,8 +448,8 @@ function BookingRefundTransferForm({ item, api, onTransferRecorded }) {
       {errors.evidenceReference && <p className="refund-processing__error" role="alert">{errors.evidenceReference}</p>}
     </div>
     {outcome === 'CONFIRMED' && <div>
-      <label htmlFor="refund-transfer-paid-at">Thời điểm chuyển khoản</label>
-      <input id="refund-transfer-paid-at" type="datetime-local" value={paidAtInput} disabled={busy}
+      <label htmlFor="refund-transfer-paid-at">Thời điểm chuyển khoản (giờ Việt Nam)</label>
+      <input id="refund-transfer-paid-at" type="datetime-local" step="1" value={paidAtInput} disabled={busy}
         aria-invalid={Boolean(errors.paidAt)}
         onChange={event => { setPaidAtInput(event.target.value); setErrors(prev => ({ ...prev, paidAt: null })); }} />
       {errors.paidAt && <p className="refund-processing__error" role="alert">{errors.paidAt}</p>}

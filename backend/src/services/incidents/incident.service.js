@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { instant as parseInstant } from '../../validators/pet-care.validator.js';
 import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
 import { workflowTasks } from '../care/workflow-snapshot.service.js';
@@ -129,10 +130,9 @@ function instant(value, field, { optional = false, now } = {}) {
     if (optional) return null;
     invalid(field, `${field} is required`);
   }
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))
-    invalid(field, `${field} is invalid`);
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) invalid(field, `${field} is invalid`);
+  let millis;
+  try { millis = parseInstant(value); } catch { invalid(field, `${field} is invalid`); }
+  const date = new Date(millis);
   if (now !== undefined && date.getTime() > now + 5 * 60 * 1000)
     invalid(field, `${field} cannot be in the future`);
   return date.toISOString();

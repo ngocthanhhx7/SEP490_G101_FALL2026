@@ -30,9 +30,9 @@ export function PublicFooter({ policyReading = false }) {
       </div>
       <nav className="pwc-footer-column" aria-label="Dịch vụ">
         <h2>DỊCH VỤ</h2>
-        <Link to="/services?q=dắt chó">Dắt chó đi dạo</Link>
+        <Link to="/services?q=dắt chó" state={{ scrollToTop: true }}>Dắt chó đi dạo</Link>
         <Link to="/services/vet-escort">Đưa thú cưng đến lịch hẹn thú y</Link>
-        <Link to="/services?q=chăm sóc">Chăm sóc thú cưng tại nhà</Link>
+        <Link to="/services?q=chăm sóc" state={{ scrollToTop: true }}>Chăm sóc thú cưng tại nhà</Link>
       </nav>
       <nav className="pwc-footer-column" aria-label="Liên kết hỗ trợ">
         <h2>HỖ TRỢ</h2>

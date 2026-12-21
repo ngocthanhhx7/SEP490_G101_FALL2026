@@ -50,3 +50,5 @@ eligibility and approved prices. The scope revision is subject to PR review.
 `calendar-date.js` also provides pure Vietnam-timezone (`Asia/Ho_Chi_Minh`) time and range formatters (`formatVietnamTime`, `formatVietnamTimeDate`, `formatVietnamTimeRange`) used across sitter visit and care views without network or state side effects.
 
 `ranking-factors.js` distinguishes M2 seven-factor breakdowns from historic five-factor policies. Display and simulation use the weights returned by the API.
+
+`mailbox.js` validates email syntax and length for contact fields before submission.

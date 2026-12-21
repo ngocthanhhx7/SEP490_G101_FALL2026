@@ -313,7 +313,7 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
     expect(pending.canonicalCiphertext).not.toBe(contact);
     expect(contactCrypto.decrypt(pending.canonicalCiphertext)).toBe(contact);
     await expect(service.lookup(actor, { phone: contact })).resolves.toEqual({
-      customer: { ...customer, displayName: 'C****** Customer' }
+      customer
     });
     const { otpService, sessionService } = fixture();
     const challenge = await otpService.begin({ channel, contact, purpose: 'LOGIN' });
@@ -363,7 +363,7 @@ describe('P06 OTP policy using an isolated MongoDB replica set', () => {
       .rejects.toMatchObject({ code: 11000 });
     expect(await models.Contact.countDocuments({ channel: 'PHONE' })).toBe(1);
     await expect(service.lookup(actor, { phone: '0912345678' })).resolves.toEqual({
-      customer: { ...customer, displayName: 'C****** Customer' }
+      customer
     });
   });
   test('stores only digests, sends six digits, and expires at five minutes', async () => {

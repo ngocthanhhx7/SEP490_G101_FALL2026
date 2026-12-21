@@ -1,3 +1,4 @@
+import { instant } from '../../validators/pet-care.validator.js';
 import { createHash } from 'node:crypto';
 import { hasRole } from '../../utils/roles.js';
 import { AppError } from '../../utils/app-error.js';
@@ -116,13 +117,6 @@ function timestamp(clock) {
   if (!Number.isFinite(date.getTime()))
     throw new TypeError('Refund clock must return a valid date');
   return date.toISOString();
-}
-
-function normalizedPaidAt(value) {
-  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
-    fail(422, 'VALIDATION_FAILED', 'paidAt must be a valid timestamp');
-  }
-  return new Date(value).toISOString();
 }
 
 function publicRefund(refund) {
@@ -568,7 +562,7 @@ export function createRefundService({
     const transferAmountVnd =
       amountVnd === undefined ? undefined : safeAmount(amountVnd);
     const paidAtIso =
-      paidAt === undefined ? undefined : normalizedPaidAt(paidAt);
+      paidAt === undefined ? undefined : new Date(instant(paidAt)).toISOString();
     if (
       outcome === 'CONFIRMED' &&
       (!transferAmountVnd || !transferRef || !evidenceRef || !paidAtIso)
@@ -632,6 +626,13 @@ export function createRefundService({
         const occurredAt = timestamp(clock);
         if (paidAtIso && Date.parse(paidAtIso) > Date.parse(occurredAt)) {
           fail(422, 'VALIDATION_FAILED', 'paidAt cannot be in the future');
+        }
+        if (paidAtIso) {
+          // Automatically approved refunds have no separate decision.
+          const earliest = Date.parse(refund.decision?.decidedAt ?? refund.createdAt);
+          if (!Number.isFinite(earliest) || Date.parse(paidAtIso) < earliest) {
+            fail(422, 'VALIDATION_FAILED', 'paidAt cannot precede refund approval');
+          }
         }
         await validateTransfer({
           actor,

@@ -6,6 +6,7 @@ import { usePhoneApp } from '../../hooks/usePhoneApp.js';
 import { useProductCart } from '../../hooks/useProductCart.js';
 import { Notice, Button, Dialog, Pagination, Toast } from '../../components/ui/index.js';
 import { ProductCard } from '../../components/product/ProductCard.jsx';
+import { PRODUCT_FORM_LIMITS } from '../../constants/product-management.js';
 import { productMessage } from '../../utils/product-format.js';
 import '../../styles/public-catalog-system.css';
 import '../../components/product/product-shop.css';
@@ -21,17 +22,17 @@ const SORT_OPTIONS = [
   ['newest', 'Mới nhất']
 ];
 const PRICE_PRESETS = [
-  { id: 'under-100', label: 'Dưới 100k', minPrice: '', maxPrice: '100000' },
+  { id: 'under-100', label: 'Dưới 100k', minPrice: '', maxPrice: '99999' },
   { id: '100-300', label: '100k – 300k', minPrice: '100000', maxPrice: '300000' },
-  { id: 'over-300', label: 'Trên 300k', minPrice: '300000', maxPrice: '' }
+  { id: 'over-300', label: 'Trên 300k', minPrice: '300001', maxPrice: '' }
 ];
 
 const allowed = (value, options) => (options.some(([code]) => code === value) ? value : '');
-const digitsOnly = (value) => (/^\d{1,9}$/.test(value ?? '') ? value : '');
+const validPrice = value => /^\d{1,9}$/.test(value) && Number(value) <= PRODUCT_FORM_LIMITS.priceMax;
 
 function parsePriceRange(rawMin, rawMax) {
-  const minPrice = digitsOnly(rawMin);
-  const maxPrice = digitsOnly(rawMax);
+  const minPrice = validPrice(rawMin) ? rawMin : '';
+  const maxPrice = validPrice(rawMax) ? rawMax : '';
   if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) {
     return { minPrice: '', maxPrice: '' };
   }
@@ -183,8 +184,12 @@ export function ProductListPage() {
   }, [currentUrl]);
 
   const applyPriceRange = (nextMin = minInput, nextMax = maxInput) => {
-    const cleanMin = nextMin.trim().replace(/\D/g, '');
-    const cleanMax = nextMax.trim().replace(/\D/g, '');
+    const cleanMin = nextMin.trim();
+    const cleanMax = nextMax.trim();
+    if ((cleanMin && !validPrice(cleanMin)) || (cleanMax && !validPrice(cleanMax))) {
+      setPriceError('Nhập giá nguyên từ 0 đến 100.000.000 đồng.');
+      return;
+    }
     if (cleanMin && cleanMax && Number(cleanMin) > Number(cleanMax)) {
       setPriceError('Giá tối thiểu không được lớn hơn giá tối đa.');
       return;
@@ -304,7 +309,7 @@ export function ProductListPage() {
               placeholder="Từ"
               aria-label="Giá tối thiểu"
               value={minInput}
-              onChange={(event) => setMinInput(event.target.value.replace(/\D/g, '').slice(0, 9))}
+              onChange={(event) => setMinInput(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyPriceRange(); } }}
             />
           </div>
@@ -318,7 +323,7 @@ export function ProductListPage() {
               placeholder="Đến"
               aria-label="Giá tối đa"
               value={maxInput}
-              onChange={(event) => setMaxInput(event.target.value.replace(/\D/g, '').slice(0, 9))}
+              onChange={(event) => setMaxInput(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyPriceRange(); } }}
             />
           </div>
