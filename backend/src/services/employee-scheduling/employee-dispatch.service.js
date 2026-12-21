@@ -1,3 +1,4 @@
+import { requestDailyTravel } from './daily-travel.service.js';
 import { readVerifiedBookingReceipt } from '../settlements/verified-booking-receipts.js';
 import { createDispatchWorkspaceService } from './dispatch-workspace.service.js';
 import { displayBookingCode } from '../../utils/booking-code.js';
@@ -346,6 +347,7 @@ export function createEmployeeDispatchService({ repository, clock = Date.now, ra
               ...(accepted.featureSnapshot ? { assignedFeatureSnapshot: accepted.featureSnapshot } : {}) },
               $unset: { withdrawalDispatch: 1, withdrawalRequest: 1, dispatchPreferredFallback: 1, offerVersionChain: 1 }, $inc: { version: 1, assignmentVersion: 1 } }, { session });
           if (!assigned.matchedCount) fail('SLOT_UNAVAILABLE', 'Visit changed', 409);
+          await requestDailyTravel(col, session, sitterId, visit.startAt, assignedAt);
           await col('bookings').updateOne({ _id: visit.bookingId }, { $inc: { version: 1, financeGuardVersion: 1 } }, { session });
           const pending = await col('visits').countDocuments({ bookingId: visit.bookingId, state: 'SCHEDULED' }, { session });
           if (!pending) await col('bookings').updateOne({ _id: visit.bookingId, state: 'DISPATCH_PENDING' }, { $set: { state: 'ASSIGNED' } }, { session });

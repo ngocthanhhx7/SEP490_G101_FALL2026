@@ -26,6 +26,7 @@ export function SitterVisitCard({ visit, back, primary = false }) {
         {validEnd && <> – <time dateTime={visit.endsAt}>{clock.format(end)}{!sameDay && ' · ' + day.format(end)}</time></>}
       </span>
     </div>}
+    {Number.isInteger(visit.travelMinutes) && <span>Di chuyển từ buổi trước khoảng {visit.travelMinutes} phút</span>}
     {visit.petNames?.length > 0 && <div className="sitter-visit-card__meta"><PawPrint size={17} aria-hidden="true" /><span>{visit.petNames.join(', ')}</span></div>}
     {visit.state === 'ASSIGNED' && visit.handoverPending === true &&
       <Link className="sitter-workspace-link" to={'/sitter/visits/' + visit.id + '/handover'}>Cần xác nhận bàn giao</Link>}

@@ -1,4 +1,5 @@
-import { employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
+import { isDeepStrictEqual } from 'node:util';
+import { dailyTravelIndexes, employeeSchedulingModels } from '../../models/employee-scheduling.model.js';
 import { AppError } from '../../utils/app-error.js';
 
 export const schedulingSourceIndexes = [
@@ -29,4 +30,20 @@ export async function assertEmployeeSchedulingStorage(connection) {
       !indexes.some(row => row.expireAfterSeconds === options.expireAfterSeconds && JSON.stringify(row.key) === JSON.stringify(key))))
       throw new AppError(409, 'SCHEDULING_STORAGE_NOT_READY', 'Provision employee location retention index first');
   }
+}
+
+// Separate additive migration before a reviewed release. Never drop or replace existing indexes.
+export async function provisionDailyTravel(connection, { apply = false } = {}) {
+  const name = 'sitterdayplans';
+  const collection = connection.db.collection(name);
+  let exists = (await connection.db.listCollections({ name }, { nameOnly: true }).toArray()).length > 0;
+  if (apply) {
+    if (!exists) await connection.db.createCollection(name);
+    await collection.createIndexes(dailyTravelIndexes);
+    exists = true;
+  }
+  const indexes = exists ? await collection.listIndexes().toArray() : [];
+  const ready = dailyTravelIndexes.every(expected => indexes.some(actual => isDeepStrictEqual(actual, { v: 2, ...expected })));
+  if (apply && !ready) throw new Error('Daily travel storage mismatch');
+  return { name, exists, ready };
 }

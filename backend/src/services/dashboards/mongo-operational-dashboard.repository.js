@@ -1,3 +1,4 @@
+import { readDailyTravel } from '../employee-scheduling/daily-travel.service.js';
 import { handoverPending } from '../care/visit-handover-policy.service.js';
 import { isAssignedVisitLate } from '../care/visit-late-notice.service.js';
 import { Types } from 'mongoose';
@@ -64,7 +65,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
     if (query.search) throw new AppError(422, 'VALIDATION_FAILED', 'Operational search is not supported');
     const requestedCollections = ['staff-dashboard', 'admin-dashboard'].includes(scope.kind)
       ? [...new Set([...required, ...overviewSources])]
-      : required;
+      : scope.kind === 'sitter-dashboard' ? [...required, 'sitterdayplans'] : required;
     const existing = await connection.db.listCollections({ name: { $in: requestedCollections } }, { nameOnly: true }).toArray();
     const existingNames = new Set(existing.map(row => row.name));
     if (required.some(name => !existingNames.has(name))) return { ready: false };
@@ -137,13 +138,15 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       }
       const open = ['SCHEDULED', 'ASSIGNED'];
       const groups = {
-        agenda: {},
+        agenda: scope.kind === 'sitter-dashboard' ? { state: { $in: ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED'] } } : {},
         upcoming: { state: { $in: open }, startAt: { $gte: asOf } },
         ongoing: { $or: [{ state: 'IN_PROGRESS' }, { state: { $in: open }, startAt: { $lt: asOf } }] },
         history: { state: { $in: ['COMPLETED', 'STAFF_CLOSED', 'CANCELLED', 'SUPERSEDED'] } },
         next: { state: { $in: [...open, 'IN_PROGRESS'] } }
       };
-      const groupFilter = query.group ? [{ $match: groups[query.group] }] : [];
+      const listFilter = query.group ? groups[query.group]
+        : scope.kind === 'sitter-dashboard' && query.page !== undefined ? groups.agenda : null;
+      const groupFilter = listFilter ? [{ $match: listFilter }] : [];
       const descending = query.group === 'history';
       const comparison = descending ? '$lt' : '$gt';
       const direction = descending ? -1 : 1;
@@ -152,7 +155,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
       const offset = query.page !== undefined ? [{ $skip: (query.page - 1) * query.limit }] : [];
       const priority = query.group === 'next' ? [{ $set: { _activePriority: { $cond: [{ $eq: ['$state', 'IN_PROGRESS'] }, 0, 1] } } }] : [];
       if (query.group === 'next' && position) throw new AppError(422, 'VALIDATION_FAILED', 'Next action is not pageable');
-      const total = query.page !== undefined ? await countVisits(query.group ? groups[query.group] : {}) : undefined;
+      const total = query.page !== undefined ? await countVisits(listFilter ?? {}) : undefined;
       const rows = await visits.aggregate([{ $match: visitFilter }, ...groupFilter, ...paging, ...ownerJoin, ...priority,
         { $sort: { ...(priority.length && { _activePriority: 1 }), startAt: direction, _id: direction } }, ...offset,
         { $limit: query.group === 'next' ? 1 : query.limit + 1 },
@@ -170,6 +173,15 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
         { session, projection: { displayName: 1 }, maxTimeMS: 2000 }
       ).toArray()).map(row => [String(row._id), row.displayName])) : new Map();
       const last = page.at(-1);
+      const schedule = overviewSection?.schedule;
+      const summary = schedule ? [...schedule.today, ...schedule.next] : [];
+      const agenda = listFilter === groups.agenda || query.group === 'next'
+        ? page.map(row => ({ startsAt: row.startAt })) : [];
+      const travel = scope.kind === 'sitter-dashboard' && existingNames.has('sitterdayplans')
+        ? await readDailyTravel(connection.db, session, userId, [...summary, ...agenda], now) : new Map();
+      for (const visit of summary) {
+        if (travel.has(visit.id)) visit.travelMinutes = travel.get(visit.id);
+      }
       return { ready: true, scope, metrics, asOf: asOf.toISOString(), sourceVersion: `p01-operational/v1/${asOf.toISOString()}`,
         ...(overviewSection ?? {}),
         ...(query.page !== undefined ? { total } : {}),
@@ -186,6 +198,7 @@ export function createMongoOperationalDashboardRepository({ connection, cursorSe
           } : {}),
           ...(scope.kind === 'customer-dashboard' ? { customerId: scope.userId, late: isAssignedVisitLate(row, now) } : {}),
           ...(scope.kind === 'sitter-dashboard' ? { sitterId: String(row.sitterId),
+            ...(travel.has(String(row._id)) && { travelMinutes: travel.get(String(row._id)) }),
             ...(query.group && row.state === 'ASSIGNED' && !row.checkInAt && handoverPending(row) && { handoverPending: true }) } : {}) })),
         nextCursor: rows.length > query.limit ? codec.encode({ id: String(last._id), startAt: last.startAt.toISOString(),
           ...(query.group && { asOf: asOf.toISOString() }) }, context) : null };
