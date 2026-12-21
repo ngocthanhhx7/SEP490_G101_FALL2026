@@ -117,6 +117,11 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem;
   padding-top: .75rem; border-top: 1px solid #efe8f6;
 }
+.sitter-visit-address__contact {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem;
+  width: 100%; min-width: 0; overflow-wrap: anywhere;
+}
+.sitter-visit-address .sitter-visit-address__contact .pwc-button { min-height: 44px; }
 .sitter-visit-address__text { display: flex; align-items: flex-start; gap: .45rem; margin: 0; color: #2f1f48; font-weight: 600; min-width: 0; }
 .employee-scheduling p.sitter-visit-address__text { overflow-wrap: break-word; }
 .sitter-visit-address__text svg { flex: 0 0 auto; margin-top: .2rem; color: #583188; }

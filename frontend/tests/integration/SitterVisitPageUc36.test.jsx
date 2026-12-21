@@ -73,6 +73,8 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
           serviceName: 'Chăm sóc tại nhà',
           serviceAddress: '12 Bà Triệu, Hai Bà Trưng, Hà Nội',
           customerDisplayName: 'Nguyễn Minh Anh',
+          serverNow: '2026-12-10T01:45:00.000Z',
+          addressContact: { name: 'Trần Mai', phone: '0900000001' },
           serviceAreaLabel: 'Quận Hai Bà Trưng',
           handoverPending: false
         }
@@ -123,6 +125,8 @@ describe('UC-36 SitterVisitPage UI improvements (#840)', () => {
     expect(await screen.findByText('09:00 – 10:30 · 10/12/2026 · Giờ Việt Nam')).toBeVisible();
     expect(container.querySelector('.sitter-workspace__visit-head .sitter-visit-card__status')).toHaveTextContent('Đã nhận');
     expect(screen.getByText('Khách: Nguyễn Minh Anh · Khu vực: Quận Hai Bà Trưng')).toBeVisible();
+    expect(screen.getByText(/Trần Mai/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Gọi 0900000001' })).toHaveAttribute('href', 'tel:0900000001');
     expect(await screen.findByText('Milo · Chó · Poodle tiêu chuẩn · 8 kg')).toBeVisible();
     expect(screen.getByText('Dị ứng: Dị ứng thịt gà')).toBeVisible();
     expect(screen.getByText('Sức khỏe: Nhạy cảm tiếng ồn')).toBeVisible();

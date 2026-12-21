@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, BookOpen, MapPin, PawPrint } from 'lucide-react';
+import { AlertTriangle, BookOpen, MapPin, PawPrint, Phone } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource.js';
 import { formatVietnamTime, formatVietnamTimeRange, vietnamDate } from '../../utils/calendar-date.js';
 import { googleMapsDirections } from '../../utils/maps.js';
@@ -26,6 +26,17 @@ export function SitterVisitPage({ api, visitId }) {
   const navigate = useNavigate();
   const load = useCallback(({ signal }) => api.assignedVisitSummary(visitId, { signal }), [api, visitId]);
   const visit = useApiResource(load);
+  const { retry } = visit;
+  useEffect(() => {
+    const data = visit.data;
+    if (!data?.serverNow || data.visitId !== visitId) return undefined;
+    const at = Date.parse(data.serverNow);
+    const opensIn = Date.parse(data.checkInOpensAt) - at;
+    const delay = opensIn > 0 ? opensIn : data.addressContact ? Date.parse(data.endAt) - at + 1 : 0;
+    if (!(delay > 0)) return undefined;
+    const timer = globalThis.setTimeout(retry, Math.min(delay, 2147483647));
+    return () => globalThis.clearTimeout(timer);
+  }, [visit.data, retry, visitId]);
   const [withdrawal, setWithdrawal] = useState(false);
   const [executionReloadKey, setExecutionReloadKey] = useState(0);
   const [careData, setCareData] = useState({ pendingAck: false, requiresNewAck: false, pets: [] });
@@ -193,6 +204,8 @@ export function SitterVisitPage({ api, visitId }) {
     submit?.click();
   }
 
+  const contact = visit.status === 'success' && row.visitId === visitId && !row.handoverPending
+    && !checkInTooEarly && !checkInExpired ? row.addressContact : null;
   const addressBlock =
     row.serviceAddress || directions ? (
       <div className="sitter-visit-address">
@@ -201,6 +214,14 @@ export function SitterVisitPage({ api, visitId }) {
             <MapPin size={16} aria-hidden="true" />
             <span>{row.serviceAddress}</span>
           </p>
+        )}
+        {contact && (
+          <div className="sitter-visit-address__contact">
+            <span>Liên hệ tại địa chỉ{contact.name && <strong> · {contact.name}</strong>}</span>
+            <a className="pwc-button pwc-button--secondary sitter-workspace-btn" href={`tel:${contact.phone}`}>
+              <Phone size={16} aria-hidden="true" /> Gọi {contact.phone}
+            </a>
+          </div>
         )}
         {directions && (
           <a
