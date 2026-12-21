@@ -1,7 +1,8 @@
 import { MobileAppShell } from '../layouts/MobileAppShell.jsx';
 import { mobileRoute } from '../routes/mobile-route-metadata.js';
 import { primaryRole } from '../utils/role-access.js';
-import { useLocation } from 'react-router-dom';
+import { useLayoutEffect, useRef } from 'react';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { SessionProvider, useSession } from '../contexts/SessionContext.jsx';
 import { usePhoneApp } from '../hooks/usePhoneApp.js';
 import { NotificationProvider } from '../contexts/NotificationContext.jsx';
@@ -39,7 +40,17 @@ export function App({
 
 function AppNavigation({ publicPolicyRouteElements }) {
   const compact = usePhoneApp();
-  const { pathname } = useLocation();
+  const { pathname, hash, state } = useLocation();
+  const navigationType = useNavigationType();
+  const previousPath = useRef(pathname);
+  useLayoutEffect(() => {
+    const changed = previousPath.current !== pathname;
+    previousPath.current = pathname;
+    // Leave history, anchors and explicit public focus/list restoration to their owners.
+    if (!changed || navigationType === 'POP' || hash || state?.scrollToTop
+      || state?.restoreServiceScroll || state?.restoreProductScroll) return;
+    window.scrollTo(0, 0);
+  }, [pathname, navigationType, hash, state]);
   const { user, status } = useSession();
   const role = primaryRole(user);
   const route = compact ? mobileRoute(pathname, role) : null;
